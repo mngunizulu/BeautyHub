@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "booking_emails_enabled" boolean DEFAULT true NOT NULL;

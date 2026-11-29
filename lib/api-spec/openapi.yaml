@@ -3537,6 +3537,8 @@ components:
         displayName: { type: string, minLength: 1, maxLength: 100 }
         phone: { type: string, maxLength: 30 }
         emailNotifications: { type: boolean }
+        bookingEmailsEnabled: { type: boolean, description: Receive booking confirmations and cancellations. Defaults to true. }
+        emailLanguage: { type: string, enum: [de, en], description: Language for booking emails. Defaults to German. }
         marketingConsent: { type: boolean }
     UserProfile:
       allOf:

@@ -336,6 +336,24 @@ bookingRouter.get(calendar, async (req, res) => {
     .orderBy(asc(reservations.startsAt)));
 });
 
+bookingRouter.get(`${calendar}/upcoming`, async (req, res) => {
+  const scope = and(eq(locations.organizationId, tenantId(req)), eq(reservations.status, "confirmed"),
+    gt(reservations.endsAt, new Date()));
+  const data = await db.transaction(async (tx) => {
+    const [totals] = await tx.select({
+      count: sql<number>`count(*)::int`,
+      expectedCents: sql<number>`coalesce(sum(${reservations.priceCents}), 0)`.mapWith(Number),
+    }).from(reservations).innerJoin(locations, eq(reservations.locationId, locations.id)).where(scope);
+    const appointments = await tx.select({ ...view, salon: locations.name, employeeName: employees.displayName,
+      customerName: sql<string>`coalesce(${reservations.guestName}, ${users.displayName}, '')`, timezone: locations.timezone })
+      .from(reservations).innerJoin(locations, eq(reservations.locationId, locations.id))
+      .innerJoin(employees, eq(reservations.employeeId, employees.id)).leftJoin(users, eq(users.id, reservations.userId))
+      .where(scope).orderBy(asc(reservations.startsAt), asc(reservations.id)).limit(50);
+    return { ...totals!, appointments };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  res.json(data);
+});
+
 const internalSelection = { locationId: z.uuid(), items: selection };
 const internalMode = z.enum(["manual", "walk_in"]);
 

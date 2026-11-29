@@ -187,6 +187,8 @@ export const GetSessionResponse = zod.object({
   "displayName": zod.string().min(1).max(getSessionResponseUserOneDisplayNameMax),
   "phone": zod.string().max(getSessionResponseUserOnePhoneMax),
   "emailNotifications": zod.boolean(),
+  "bookingEmailsEnabled": zod.boolean().optional().describe('Receive booking confirmations and cancellations. Defaults to true.'),
+  "emailLanguage": zod.enum(['de', 'en']).optional().describe('Language for booking emails. Defaults to German.'),
   "marketingConsent": zod.boolean()
 }).and(zod.object({
   "id": zod.string(),
@@ -209,6 +211,8 @@ export const GetMyProfileResponse = zod.object({
   "displayName": zod.string().min(1).max(getMyProfileResponseOneDisplayNameMax),
   "phone": zod.string().max(getMyProfileResponseOnePhoneMax),
   "emailNotifications": zod.boolean(),
+  "bookingEmailsEnabled": zod.boolean().optional().describe('Receive booking confirmations and cancellations. Defaults to true.'),
+  "emailLanguage": zod.enum(['de', 'en']).optional().describe('Language for booking emails. Defaults to German.'),
   "marketingConsent": zod.boolean()
 }).and(zod.object({
   "id": zod.string(),
@@ -230,6 +234,8 @@ export const UpdateMyProfileBody = zod.object({
   "displayName": zod.string().min(1).max(updateMyProfileBodyDisplayNameMax),
   "phone": zod.string().max(updateMyProfileBodyPhoneMax),
   "emailNotifications": zod.boolean(),
+  "bookingEmailsEnabled": zod.boolean().optional().describe('Receive booking confirmations and cancellations. Defaults to true.'),
+  "emailLanguage": zod.enum(['de', 'en']).optional().describe('Language for booking emails. Defaults to German.'),
   "marketingConsent": zod.boolean()
 })
 
@@ -243,6 +249,8 @@ export const UpdateMyProfileResponse = zod.object({
   "displayName": zod.string().min(1).max(updateMyProfileResponseOneDisplayNameMax),
   "phone": zod.string().max(updateMyProfileResponseOnePhoneMax),
   "emailNotifications": zod.boolean(),
+  "bookingEmailsEnabled": zod.boolean().optional().describe('Receive booking confirmations and cancellations. Defaults to true.'),
+  "emailLanguage": zod.enum(['de', 'en']).optional().describe('Language for booking emails. Defaults to German.'),
   "marketingConsent": zod.boolean()
 }).and(zod.object({
   "id": zod.string(),
@@ -265,6 +273,8 @@ export const ExportMyDataResponse = zod.object({
   "displayName": zod.string().min(1).max(exportMyDataResponseProfileOneDisplayNameMax),
   "phone": zod.string().max(exportMyDataResponseProfileOnePhoneMax),
   "emailNotifications": zod.boolean(),
+  "bookingEmailsEnabled": zod.boolean().optional().describe('Receive booking confirmations and cancellations. Defaults to true.'),
+  "emailLanguage": zod.enum(['de', 'en']).optional().describe('Language for booking emails. Defaults to German.'),
   "marketingConsent": zod.boolean()
 }).and(zod.object({
   "id": zod.string(),

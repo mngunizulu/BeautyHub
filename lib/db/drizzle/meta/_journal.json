@@ -344,6 +344,20 @@
       "when": 1795958075345,
       "tag": "0048_platform_palette",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795976205553,
+      "tag": "0049_booking_email_language",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795976361274,
+      "tag": "0050_booking_email_preference",
+      "breakpoints": true
     }
   ]
 }

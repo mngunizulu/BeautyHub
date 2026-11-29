@@ -1700,6 +1700,17 @@ export interface SystemStatus {
   stages: Stage[];
 }
 
+/**
+ * Language for booking emails. Defaults to German.
+ */
+export type ProfileInputEmailLanguage = typeof ProfileInputEmailLanguage[keyof typeof ProfileInputEmailLanguage];
+
+
+export const ProfileInputEmailLanguage = {
+  de: 'de',
+  en: 'en',
+} as const;
+
 export interface ProfileInput {
   /**
      * @minLength 1
@@ -1709,6 +1720,10 @@ export interface ProfileInput {
   /** @maxLength 30 */
   phone: string;
   emailNotifications: boolean;
+  /** Receive booking confirmations and cancellations. Defaults to true. */
+  bookingEmailsEnabled?: boolean;
+  /** Language for booking emails. Defaults to German. */
+  emailLanguage?: ProfileInputEmailLanguage;
   marketingConsent: boolean;
 }
 

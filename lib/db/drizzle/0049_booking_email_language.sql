@@ -1,0 +1,1 @@
+ALTER TABLE "users" ADD COLUMN "email_language" text DEFAULT 'de' NOT NULL;

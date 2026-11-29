@@ -5,6 +5,7 @@
  * BeautyHub Stage 1 API. Public development catalog; bookings and account activation are deferred.
  * OpenAPI spec version: 0.1.0
  */
+import type { ProfileInputEmailLanguage } from './profileInputEmailLanguage';
 
 export interface ProfileInput {
   /**
@@ -15,5 +16,9 @@ export interface ProfileInput {
   /** @maxLength 30 */
   phone: string;
   emailNotifications: boolean;
+  /** Receive booking confirmations and cancellations. Defaults to true. */
+  bookingEmailsEnabled?: boolean;
+  /** Language for booking emails. Defaults to German. */
+  emailLanguage?: ProfileInputEmailLanguage;
   marketingConsent: boolean;
 }

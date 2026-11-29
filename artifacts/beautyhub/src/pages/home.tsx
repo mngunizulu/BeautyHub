@@ -66,8 +66,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section aria-labelledby="home-categories-heading" className="mx-auto max-w-7xl px-5 pt-6">
-        <h2 id="home-categories-heading" className="mb-5 font-display text-4xl sm:text-5xl">Nach Kategorie entdecken</h2>
+      <section aria-label="Nach Kategorie entdecken" className="mx-auto max-w-7xl px-5 pt-6">
         {categories.isError ? <ErrorState onRetry={() => categories.refetch()} />
           : categories.isPending ? <p role="status" className="text-muted-foreground">Kategorien werden geladen …</p>
           : <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

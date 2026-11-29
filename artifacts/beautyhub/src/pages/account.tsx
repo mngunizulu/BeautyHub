@@ -61,14 +61,14 @@ function ProfileForm() {
   const { openUserProfile } = useClerk();
   const { data: p } = useGetMyProfile({ query: { queryKey: getGetMyProfileQueryKey() } });
   const update = useUpdateMyProfile();
-  const [form, setForm] = useState({ displayName: '', phone: '', emailNotifications: true, marketingConsent: false });
+  const [form, setForm] = useState({ displayName: '', phone: '', emailNotifications: true, emailLanguage: 'de' as 'de' | 'en', bookingEmailsEnabled: true, marketingConsent: false });
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const init = useRef<string | null>(null);
   useEffect(() => {
     if (p && init.current !== p.id) {
       init.current = p.id;
-      setForm({ displayName: p.displayName, phone: p.phone, emailNotifications: p.emailNotifications, marketingConsent: p.marketingConsent });
+      setForm({ displayName: p.displayName, phone: p.phone, emailNotifications: p.emailNotifications, emailLanguage: p.emailLanguage ?? 'de', bookingEmailsEnabled: p.bookingEmailsEnabled ?? true, marketingConsent: p.marketingConsent });
     }
   }, [p]);
   if (!p) return null;
@@ -77,7 +77,7 @@ function ProfileForm() {
   const submit = (e: FormEvent) => {
     e.preventDefault(); setErr(null); setOk(null);
     if (nameErr || phoneErr) { setErr('Bitte prüfe die markierten Felder.'); return; }
-    update.mutate({ data: { displayName: form.displayName.trim(), phone: form.phone.trim(), emailNotifications: form.emailNotifications, marketingConsent: form.marketingConsent } }, {
+    update.mutate({ data: { displayName: form.displayName.trim(), phone: form.phone.trim(), emailNotifications: form.emailNotifications, emailLanguage: form.emailLanguage, bookingEmailsEnabled: form.bookingEmailsEnabled, marketingConsent: form.marketingConsent } }, {
       onSuccess: (u) => { qc.setQueryData(getGetMyProfileQueryKey(), u); qc.invalidateQueries({ queryKey: getGetSessionQueryKey() }); setOk('Profil gespeichert.'); },
       onError: (e2) => setErr(errorText(e2)),
     });
@@ -100,7 +100,16 @@ function ProfileForm() {
           </Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Check id="email-notifications" label="E-Mail-Benachrichtigungen" hint="Hinweise zu deinem Konto und deinen Betrieben" checked={form.emailNotifications} onChange={(v) => setForm({ ...form, emailNotifications: v })} />
+          <Check id="booking-emails" label="Buchungs-E-Mails" hint="Bestätigungen, Umbuchungen und Stornierungen per E-Mail erhalten"
+            checked={form.bookingEmailsEnabled} onChange={(v) => setForm({ ...form, bookingEmailsEnabled: v })} />
+          <Field id="email-language" label="Sprache für Buchungs-E-Mails">
+            <select id="email-language" className={inputCls} value={form.emailLanguage} onChange={(event) =>
+              setForm({ ...form, emailLanguage: event.target.value === 'en' ? 'en' : 'de' })}>
+              <option value="de">Deutsch</option>
+              <option value="en">English</option>
+            </select>
+          </Field>
+          <Check id="email-notifications" label="E-Mail-Benachrichtigungen" hint="Optionale Hinweise und Erinnerungen" checked={form.emailNotifications} onChange={(v) => setForm({ ...form, emailNotifications: v })} />
           <Check id="marketing-consent" label="Neuigkeiten von BeautyHub" hint="Jederzeit widerrufbar" checked={form.marketingConsent} onChange={(v) => setForm({ ...form, marketingConsent: v })} />
         </div>
         <FormStatus error={err} success={ok} />
@@ -140,7 +149,7 @@ function PaymentPanel() {
       </div>
       <div className="mt-4" data-testid="list-payment-methods">
         {pm.isLoading ? <div className="h-10 animate-pulse rounded-xl bg-muted" /> : pm.isError ? <p className="text-sm text-destructive">{errorText(pm.error)} <button className="underline" onClick={() => pm.refetch()}>Erneut</button></p> : pm.data?.length ? (
-          <ul className="space-y-2 text-sm">{pm.data.map((m) => <li key={m.id} className="rounded-xl border border-border px-3 py-2">{m.provider === 'beautyhub-simulated' ? 'Simulierte Zahlungsmethode · keine Abbuchung' : `${m.provider} · ${m.status}`}</li>)}</ul>
+          <ul className="space-y-2 text-sm">{pm.data.map((m) => <li key={m.id} className="rounded-xl border border-border px-3 py-2">{m.provider === 'beautyhub-simulated' ? 'Simulierte Zahlungsmethode' : `${m.provider} · ${m.status}`}</li>)}</ul>
         ) : <p className="text-sm text-muted-foreground">Keine Zahlungsreferenzen vorhanden.</p>}
       </div>
       <button disabled className="mt-4 w-full cursor-not-allowed rounded-full border border-border px-5 py-2.5 text-sm opacity-60" data-testid="button-add-card-disabled">Karte hinzufügen · folgt mit Zahlungsanbieter</button>

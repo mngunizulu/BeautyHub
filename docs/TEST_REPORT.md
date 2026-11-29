@@ -316,3 +316,7 @@ Signed-in desktop and mobile Chromium both verified that picking a date loads av
 ## Administrator palette preview
 
 Migration 0048 adds a persistent palette choice defaulting to classic. All 79 PostgreSQL-backed tests passed, including guest and non-admin write denial, stale update rejection, publication and rollback. Desktop and mobile Chromium verified that preview stays in the administrator's browser, discard restores the active theme, save changes a guest browser's search button to the requested cobalt, and switching back restores classic. Lint, type checking and the Docker application build passed.
+
+## Booking preview feedback
+
+All 79 PostgreSQL-backed tests passed. Booking tests verify stale overlapping start rejection for the same professional, the active appointment count and projected value, staff cancellation, German confirmations, English cancellations and the Resend request shape using a mocked provider. Desktop and mobile Chromium verified location-local time only, the service-to-professional-prices link, the workspace appointment summary, and persisted booking email preferences. Lint, type checking and the Docker application build passed. Live email delivery requires a configured provider and was not exercised.

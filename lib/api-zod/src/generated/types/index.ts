@@ -240,6 +240,7 @@ export * from './professionalOverrideInput';
 export * from './professionalPricingSettings';
 export * from './professionalProfileInput';
 export * from './profileInput';
+export * from './profileInputEmailLanguage';
 export * from './publicationInput';
 export * from './publicReview';
 export * from './publicReviewPage';

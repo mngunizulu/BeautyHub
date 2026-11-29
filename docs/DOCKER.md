@@ -41,3 +41,22 @@ Set the following variables on the web service.
 | `BEAUTYHUB_PREVIEW_SEED` | Optional. Set to `1` to load the fictional catalog. |
 
 The preview container applies checked-in migrations to the configured database before opening its HTTP port. The marketplace categories come from migration 0045. The optional demo seed adds fictional salons and services. A migration failure stops startup. The preview serves the frontend and API together and leaves the local Compose and production deployment procedures in place. Use a dedicated preview database. The Render URL is internet-accessible.
+
+
+### First administrator on Render
+
+Sign in to the Render preview and open Mein Konto to provision the local record.
+Verify the existing Clerk Development user and copy the User ID. Use the Render
+preview database's External Database URL when connecting from your PC.
+
+From PowerShell 7 with Docker Desktop running:
+
+```powershell
+pwsh -NoProfile -File .\scripts\bootstrap-render-admin.ps1
+```
+
+Paste the URL at the masked prompt. The wrapper runs the checked-in SQL directly
+from a read-only mount and clears the temporary environment values afterward.
+A successful first grant prints INSERT 0 1 and COMMIT. A repeat for the same
+account prints that the bootstrap was already applied, then COMMIT. The bootstrap
+is reserved for the first administrator of a database.

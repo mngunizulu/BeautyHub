@@ -32,7 +32,7 @@ export async function synchronizeIdentity(trusted: {
 export const publicProfile = (user: User) => ({
   id: user.id, email: user.email, emailVerified: user.emailVerified,
   displayName: user.displayName, phone: user.phone,
-  emailNotifications: user.emailNotifications, marketingConsent: user.marketingConsent,
+  emailNotifications: user.emailNotifications, emailLanguage: user.emailLanguage, bookingEmailsEnabled: user.bookingEmailsEnabled, marketingConsent: user.marketingConsent,
   isPlatformAdmin: user.isPlatformAdmin, deletionRequested: user.deletionRequestedAt !== null,
   deletionRequestedAt: user.deletionRequestedAt?.toISOString() ?? null,
 });

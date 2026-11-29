@@ -10,6 +10,8 @@ export const users = pgTable("users", {
   emailVerified: boolean("email_verified").notNull().default(false),
   displayName: text("display_name").notNull().default(""),
   phone: text("phone").notNull().default(""),
+  bookingEmailsEnabled: boolean("booking_emails_enabled").notNull().default(true),
+  emailLanguage: text("email_language", { enum: ["de", "en"] }).notNull().default("de"),
   emailNotifications: boolean("email_notifications").notNull().default(true),
   marketingConsent: boolean("marketing_consent").notNull().default(false),
   deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),

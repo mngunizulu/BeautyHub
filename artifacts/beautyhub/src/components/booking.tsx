@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch, getListMyPaymentMethodsQueryKey, useListMyPaymentMethods, type BusinessDetail, type MyAppointmentPaymentHistory } from '@workspace/api-client-react';
 import { Link } from 'wouter';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
-import { errorText } from '@/lib/api';
+import { errorText, statusOf } from '@/lib/api';
 import { formatCents } from '@/lib/format';
 import {
   appointmentLabel, dateInZone, getBookingData, myBookingsKey, sendBookingData, statusLabel,
@@ -67,12 +67,21 @@ export function SalonBooking({ business }: { business: BusinessDetail }) {
 
 function SlotPicker({ slots, zone, selected, onChange }: { slots: Slot[]; zone: string; selected: string; onChange: (slot: string) => void }) {
   const id = useId();
+  const format = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: zone });
+  const offset = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: zone, timeZoneName: 'shortOffset' });
+  const times = slots.map((slot) => format.format(new Date(slot.startsAt)));
   return <Field id={id} label="Verfügbare Termine">
     <select id={id} className={inputCls} value={selected} onChange={(e) => onChange(e.target.value)}>
       <option value="">Termin auswählen</option>
-      {slots.map((slot) => <option key={slotKey(slot)} value={slotKey(slot)}>
-        {appointmentLabel(slot.startsAt, zone)} · {new Date(slot.startsAt).toISOString().slice(11, 16)} UTC · {slot.mixed ? 'Mehrere Fachkräfte' : slot.employeeName}
-      </option>)}
+      {slots.map((slot, index) => {
+        const sameClock = slots.filter((entry, other) => other !== index && times[other] === times[index]);
+        const folded = sameClock.some((entry) => entry.startsAt !== slot.startsAt);
+        const needsStaff = sameClock.some((entry) => entry.startsAt === slot.startsAt);
+        return <option key={slotKey(slot)} value={slotKey(slot)}>
+          {folded ? offset.format(new Date(slot.startsAt)) : times[index]}
+          {needsStaff ? ` · ${slot.mixed ? 'Mehrere Fachkräfte' : slot.employeeName}` : ''}
+        </option>;
+      })}
     </select>
   </Field>;
 }
@@ -108,9 +117,9 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
     queryKey: [base, 'available-dates', items, weekStart],
     queryFn: () => sendBookingData<{ date: string; available: boolean }[]>(`${base}/available-dates`, { items, from: weekStart }),
   });
-  const moveWeek = (days: number) => {
+  const showNextDays = () => {
     const next = new Date(weekStart + 'T00:00:00Z');
-    next.setUTCDate(next.getUTCDate() + days);
+    next.setUTCDate(next.getUTCDate() + 7);
     setWeekStart(next.toISOString().slice(0, 10));
   };
   const waitlist = useMutation({ mutationFn: () => sendBookingData(`${base}/waitlist`, { date }) });
@@ -122,6 +131,12 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
       expectedProfessionals: slot.mixed ? slot.quote?.items.map((line) => line.employeeId) : undefined,
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: myBookingsKey }),
+    onError: (error) => {
+      if (statusOf(error) !== 409) return;
+      setSelected(''); setAccepted(false);
+      void qc.invalidateQueries({ queryKey: [base, 'available-dates'] });
+      search.mutate(date);
+    },
   });
   const calendarStatus = availableDates.isError ? 'Der Kalender konnte nicht geladen werden.'
     : availableDates.isPending ? 'Verfügbare Tage werden geladen …'
@@ -157,13 +172,9 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
       </div>}
     </section>
     <section aria-label="Kalender verfügbarer Tage" className="space-y-2">
-      <div className="flex flex-wrap gap-4 text-sm">
-        <button type="button" className="underline disabled:opacity-50" disabled={weekStart <= dateInZone(business.timezone)}
-          onClick={() => moveWeek(-7)}>Vorherige Woche</button>
-        <button type="button" className="underline" onClick={() => moveWeek(7)}>Nächste Woche</button>
-      </div>
+      <button type="button" className="text-sm underline" onClick={showNextDays}>nächsten 7 Tage</button>
       <p role="status" aria-atomic="true" className="text-sm">
-        Woche ab {spokenDate.format(new Date(weekStart))}. {calendarStatus}
+        Sieben Tage ab {spokenDate.format(new Date(weekStart))}. {calendarStatus}
       </p>
       {availableDates.isError && <button type="button" className="underline" onClick={() => availableDates.refetch()}>Kalender erneut laden</button>}
       <div className="flex flex-wrap gap-2">{availableDates.data?.map((entry) => (
@@ -178,7 +189,7 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
         </button>
       ))}</div>
     </section>
-    <Field id="booking-date" label="Wunschtermin">
+    <Field id="booking-date" label="Terminkalender">
       <input type="date" id="booking-date" className={inputCls} value={date} min={dateInZone(business.timezone)}
         disabled={confirm.isPending || waitlist.isPending}
         onChange={(e) => chooseDate(e.target.value)} />
@@ -210,7 +221,7 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
         : !result.slots.length ? <PrimaryButton type="button" testId="booking-waitlist" pending={waitlist.isPending}
           disabled={waitlist.isSuccess} onClick={() => waitlist.mutate()}>{waitlist.isSuccess ? 'Auf der Warteliste' : 'Auf die Warteliste setzen'}</PrimaryButton>
         : result.policy && <>
-          {paymentMethod ? <p>Simulierte Zahlungsmethode hinterlegt. Keine Abbuchung.</p>
+          {paymentMethod ? <p>Simulierte Zahlungsmethode hinterlegt.</p>
             : methods.isError ? <button type="button" className="underline" onClick={() => methods.refetch()}>Zahlungsmethoden erneut laden</button>
             : <PrimaryButton type="button" testId="setup-simulated-payment" pending={setupPayment.isPending} disabled={methods.isPending}
               onClick={() => setupPayment.mutate()}>Simulierte Zahlungsmethode hinterlegen</PrimaryButton>}
@@ -225,7 +236,6 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
               Online-Umbuchung: {(result.policy.rescheduleNoticeHours ?? 0) > 0 ? `bis ${result.policy.rescheduleNoticeHours} Stunden vor Terminbeginn.` : "bis zum Terminbeginn."}
               Späte Stornierung: {feeLabel(result.policy.lateFeeType, result.policy.lateFeeValue, slot ? total : undefined)}.
               Nichterscheinen: {feeLabel(result.policy.noShowFeeType, result.policy.noShowFeeValue, slot ? total : undefined)}.
-              In dieser Version erfolgt keine automatische Abbuchung.
               {result.policy.exceptions && ` ${result.policy.exceptions}`}</span>
           </label>
           <PrimaryButton type="button" testId="booking-confirm" pending={confirm.isPending} disabled={!slot || !accepted || !paymentMethod}
@@ -399,7 +409,7 @@ function BookingHistory({ booking, path }: { booking: Booking; path: string }) {
       : history.isError ? <button type="button" className="ml-3 underline" onClick={() => history.refetch()}>Verlauf erneut laden</button>
       : <ul className="mt-2 space-y-1">{history.data.map((event, index) => <li key={`${event.kind}/${event.createdAt}/${index}`}>
         {appointmentLabel(event.createdAt, booking.timezone)} · {event.kind === 'rescheduled' ? 'Umgebucht' : statusLabel[event.kind]}
-        {!!event.estimatedFeeCents && ` · Mögliche Gebühr: ${formatCents(event.estimatedFeeCents)} (keine Abbuchung)`}
+        {!!event.estimatedFeeCents && ` · Mögliche Gebühr: ${formatCents(event.estimatedFeeCents)}`}
       </li>)}</ul>)}
   </div>;
 }

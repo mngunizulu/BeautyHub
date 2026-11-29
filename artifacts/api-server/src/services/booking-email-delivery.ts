@@ -40,8 +40,25 @@ export function configuredBookingEmailProvider(): BookingEmailProvider | undefin
     if (!directory) throw new Error("Booking email capture directory is required");
     return captureBookingEmails(directory);
   }
-  if (mode !== "http") throw new Error("Unknown booking email mode");
   httpsUrl(appUrl.href, "Booking app URL");
+  if (mode === "resend") {
+    const from = process.env.BEAUTYHUB_BOOKING_EMAIL_FROM?.trim();
+    const token = process.env.RESEND_API_KEY?.trim();
+    if (!from || !token) throw new Error("Booking sender and Resend API key are required");
+    return async (key, { to, subject, text, html, calendar }) => {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        body: JSON.stringify({ from, to: [to], subject, text, html,
+          ...(calendar ? { attachments: [{ filename: "beautyhub.ics", content: Buffer.from(calendar).toString("base64") }] } : {}),
+        }),
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "Idempotency-Key": key },
+        signal: AbortSignal.timeout(8000), redirect: "error",
+      });
+      await response.body?.cancel();
+      if (!response.ok) throw new Error("Booking email provider rejected delivery");
+    };
+  }
+  if (mode !== "http") throw new Error("Unknown booking email mode");
   const endpoint = httpsUrl(process.env.BEAUTYHUB_BOOKING_EMAIL_ENDPOINT ?? "", "Booking email endpoint");
   const token = process.env.BEAUTYHUB_BOOKING_EMAIL_TOKEN;
   if (!token) throw new Error("Booking email endpoint token is required");
@@ -66,7 +83,7 @@ export async function deliverNextBookingEmail(provider: BookingEmailProvider, no
       .limit(1).for("update", { skipLocked: true });
     if (!entry) return false;
     const [context] = await tx.select({ kind: bookingEvents.kind, status: reservations.status, startsAt: reservations.startsAt,
-      marketingConsent: businessMarketingPreferences.consent, optedIn: users.emailNotifications, email: users.email, verified: users.emailVerified,
+      marketingConsent: businessMarketingPreferences.consent, optedIn: users.emailNotifications, bookingEmailsEnabled: users.bookingEmailsEnabled, email: users.email, verified: users.emailVerified,
       deletionRequestedAt: users.deletionRequestedAt })
       .from(bookingEvents).innerJoin(reservations, eq(reservations.id, bookingEvents.bookingId))
       .innerJoin(locations, eq(locations.id, reservations.locationId))
@@ -77,8 +94,9 @@ export async function deliverNextBookingEmail(provider: BookingEmailProvider, no
     const eligible = context?.kind === "reminder"
       ? process.env.BEAUTYHUB_BOOKING_EMAIL_REMINDERS === "1" && context.status === "confirmed" && +context.startsAt > +now
       : process.env.BEAUTYHUB_BOOKING_EMAIL_FOLLOW_UPS === "1" && context?.status === "completed" && context.marketingConsent;
-    if (optional && (process.env.BEAUTYHUB_BOOKING_EMAIL_MODE !== "capture" || !eligible ||
-        !context.optedIn || !context.verified || context.email !== entry.payload.to || context.deletionRequestedAt)) {
+    if ((!optional && (!context?.bookingEmailsEnabled || !context.verified || context.email !== entry.payload.to || context.deletionRequestedAt))
+      || (optional && (process.env.BEAUTYHUB_BOOKING_EMAIL_MODE !== "capture" || !eligible ||
+        !context.optedIn || (context.kind === "reminder" && !context.bookingEmailsEnabled) || !context.verified || context.email !== entry.payload.to || context.deletionRequestedAt))) {
       await tx.delete(bookingNotifications).where(eq(bookingNotifications.eventId, entry.eventId));
       return true;
     }

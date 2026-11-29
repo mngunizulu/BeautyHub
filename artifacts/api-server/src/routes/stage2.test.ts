@@ -10,7 +10,7 @@ import {
 } from "@workspace/db";
 import app from "../app";
 import { recordBookingEvent } from "../services/booking-notifications";
-import { deliverNextBookingEmail } from "../services/booking-email-delivery";
+import { configuredBookingEmailProvider, deliverNextBookingEmail } from "../services/booking-email-delivery";
 
 // Only the external identity boundary is mocked; real app authz/routes/DB are used.
 // No test impersonation header or bypass is implemented in application code.
@@ -326,6 +326,15 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect([one.status, two.status].sort()).toEqual([200, 201]);
       expect(one.body.id).toBe(two.body.id);
       const id = one.body.id;
+      const shifted = new Date(Date.parse(first.startsAt) + 15 * 60_000).toISOString();
+      expect(initial.slots).toContainEqual(expect.objectContaining({ employeeId, startsAt: shifted }));
+      expect((await authed("post", business + "/bookings", outsider).set("X-Forwarded-For", "192.0.2.89")
+        .send({ ...bookingPayload, startsAt: shifted, paymentMethodId: otherMethod.body.id, idempotencyKey: randomUUID() })).status).toBe(409);
+      const upcoming = orgPath("/booking-calendar/upcoming");
+      expect((await authed("get", upcoming).set("X-Forwarded-For", "192.0.2.89")).body).toEqual({
+        count: 1, expectedCents: one.body.priceCents, appointments: [expect.objectContaining({ id })],
+      });
+      expect((await authed("get", upcoming, outsider).set("X-Forwarded-For", "192.0.2.89")).status).toBe(403);
       const [existing] = await db.select().from(reservations).where(eq(reservations.id, id));
       const clone = { ...existing!, id: randomUUID(), idempotencyKey: randomUUID() };
       await expect(db.transaction(async (tx) => {
@@ -507,6 +516,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const notifications = await allNotifications();
       expect(notifications).toHaveLength(1);
       const confirmation = notifications[0]!.notification;
+      expect(confirmation.payload.subject).toContain("Termin bestätigt");
       expect(confirmation.payload.to).toBe(owner + "@example.com");
       expect(confirmation.payload.text).toContain("Second professional");
       expect(confirmation.payload.text).toContain("90,00");
@@ -561,13 +571,49 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         .where(eq(reservations.id, booking.body.id));
       expect((await authed("post", moveUrl + "/availability").send({ date: day })).status).toBe(409);
       expect((await authed("post", moveUrl + "/reschedule").send({ startsAt: slot.startsAt, employeeId })).status).toBe(409);
-      expect((await authed("post", moveUrl + "/cancel")).status).toBe(204);
+      const [profile] = await db.select().from(users).where(eq(users.id, ownerId));
+      const savedLanguage = await authed("patch", "/api/me").set("X-Forwarded-For", "192.0.2.89").send({
+        displayName: profile!.displayName, phone: profile!.phone, emailNotifications: profile!.emailNotifications,
+        marketingConsent: profile!.marketingConsent, emailLanguage: "en", bookingEmailsEnabled: true,
+      });
+      expect(savedLanguage.body.emailLanguage).toBe("en");
+      try {
+        expect((await authed("post", orgPath(`/booking-calendar/${booking.body.id}/status`)).set("X-Forwarded-For", "192.0.2.89")
+          .send({ status: "cancelled" })).status).toBe(204);
+        expect((await authed("get", orgPath("/booking-calendar/upcoming")).set("X-Forwarded-For", "192.0.2.89")).body)
+          .toEqual({ count: 0, expectedCents: 0, appointments: [] });
+      } finally {
+        await db.update(users).set({ emailLanguage: profile!.emailLanguage }).where(eq(users.id, ownerId));
+      }
       expect(await staff()).toEqual([]);
       const cancelledCalendar = await authed("get", moveUrl + "/calendar.ics");
       expect(cancelledCalendar.text).toContain("SEQUENCE:2");
       expect(cancelledCalendar.text).toContain("STATUS:CANCELLED");
       const lifecycle = await allNotifications();
       expect(lifecycle).toHaveLength(3);
+      const cancellation = lifecycle.find(({ event }) => event.kind === "cancelled")!.notification;
+      expect(cancellation.payload.subject).toContain("Appointment cancelled");
+      expect(cancellation.payload.html).toContain('lang="en"');
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "resend");
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "https://beautyhub.example.com/");
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_FROM", "BeautyHub <appointments@example.com>");
+      vi.stubEnv("RESEND_API_KEY", "fixture-key");
+      const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
+      vi.stubGlobal("fetch", send);
+      try {
+        await configuredBookingEmailProvider()!(cancellation.eventId, cancellation.payload);
+        expect(send).toHaveBeenCalledExactlyOnceWith("https://api.resend.com/emails", expect.objectContaining({
+          method: "POST", headers: expect.objectContaining({ "Idempotency-Key": cancellation.eventId }),
+        }));
+        const [, init] = send.mock.calls[0]!;
+        const outgoing = JSON.parse(init!.body as string);
+        expect(outgoing.to).toEqual([cancellation.payload.to]);
+        expect(Buffer.from(outgoing.attachments[0].content, "base64").toString()).toContain("STATUS:CANCELLED");
+      } finally {
+        vi.unstubAllGlobals();
+        vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
+        vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "http://localhost:18082/");
+      }
       expect(lifecycle.find(({ event }) => event.kind === "rescheduled")?.notification.payload.calendar)
         .toContain("SEQUENCE:1");
       expect(lifecycle.find(({ event }) => event.kind === "cancelled")?.notification.payload.calendar)

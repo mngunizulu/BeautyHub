@@ -1,3 +1,4 @@
+import { UpcomingAppointments } from '@/components/upcoming-appointments';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearch } from 'wouter';
 import { ArrowLeft, BarChart3, CalendarClock, Check, Circle, Clock, FileText, Images, LayoutGrid, MapPin, Package, Scissors, Settings2, ShieldCheck, Sparkles, Users } from 'lucide-react';
@@ -35,6 +36,7 @@ const SECTIONS = [
   { key: 'kunden', label: 'Kunden', icon: Users, edit: true },
   { key: 'team', label: 'Mitarbeitende', icon: Users },
   { key: 'leistungen', label: 'Leistungen', icon: Scissors },
+  { key: 'fachkraftpreise', label: 'Fachkraftpreise', icon: Settings2, edit: true },
   { key: 'zeiten', label: 'Öffnungszeiten', icon: Clock },
   { key: 'lager', label: 'Lager', icon: Package, edit: true },
   { key: 'kalender', label: 'Kalender', icon: CalendarClock, edit: true },
@@ -105,7 +107,7 @@ export default function WorkspacePage() {
         </nav>
         <div key={section} className="min-w-0 rise">
           {section === 'einrichtung' && <Onboarding ws={ws} perms={perms} onFinish={() => go('uebersicht')} />}
-          {section === 'uebersicht' && <Overview ws={ws} perms={perms} go={go} />}
+          {section === 'uebersicht' && <div className="space-y-6">{perms.canEdit && <UpcomingAppointments organizationId={ws.id} />}<Overview ws={ws} perms={perms} go={go} /></div>}
           {section === 'profil' && <ProfileSection ws={ws} perms={perms} />}
           {section === 'standorte' && <div className="space-y-6"><LocationsSection ws={ws} perms={perms} /><PublicationPanel ws={ws} perms={perms} />{perms.canEdit && <Link className="underline" href={`/unternehmen/${ws.id}?bereich=galerie`}>Galerie öffnen</Link>}</div>}
           {section === 'galerie' && perms.canEdit && <GalleryPanel ws={ws} />}
@@ -113,14 +115,18 @@ export default function WorkspacePage() {
           {section === 'marketing' && <div className="space-y-6"><MarketingCampaigns organizationId={ws.id} /><LoyaltySettings key={'loyalty-' + ws.id} organizationId={ws.id} /><BusinessPackages key={'packages-' + ws.id} organizationId={ws.id} services={ws.services} /><BusinessReviews key={ws.id} organizationId={ws.id} /></div>}
           {section === 'kunden' && <PrivateCrm organizationId={ws.id} />}
           {section === 'team' && <div className="space-y-6"><StaffSection ws={ws} perms={perms} />{perms.canEdit && <StaffOperations workspace={ws} />}</div>}
-          {section === 'leistungen' && <ServicesSection ws={ws} perms={perms} />}
+          {section === 'leistungen' && <div className="space-y-4">
+            {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Preise und Dauer pro Fachkraft festlegen</Link>}
+            <ServicesSection ws={ws} perms={perms} />
+          </div>}
+          {section === 'fachkraftpreise' && perms.canEdit && <ProfessionalPricingSettings workspace={ws} />}
           {section === 'zeiten' && <LocationPartSection ws={ws} perms={perms} part="hours" title="Öffnungszeiten" kicker="Pro Standort" />}
           {section === 'lager' && <LocationInventory workspace={ws} />}
           {section === 'kalender' && <BusinessCalendar workspace={ws} />}
           {section === 'buchung' && <div className="space-y-6">
             <LocationPartSection ws={ws} perms={perms} part="booking" title="Buchungseinstellungen" kicker="Pro Standort" />
             {perms.canEdit && <BookingSettings workspace={ws} />}
-            {perms.canEdit && <ProfessionalPricingSettings workspace={ws} />}
+            {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Fachkraftpreise öffnen</Link>}
           </div>}
           {section === 'storno' && <PolicySection ws={ws} perms={perms} />}
           {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.isOwner && <BusinessSaasPlan key={ws.id} organizationId={ws.id} />}</div>}
