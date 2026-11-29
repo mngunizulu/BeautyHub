@@ -312,3 +312,7 @@ Migration 0046 adds optional cover, service and inventory photo assignments. Gal
 Migration 0047 adds platform homepage image storage and service-specific hidden starts. All 78 PostgreSQL-backed tests passed. Coverage verifies administrator-only image management, public access only after placement, cleanup on deletion, tenant access checks for start switches, repeatable updates and server rejection of a booking at a hidden start.
 
 Signed-in desktop and mobile Chromium both verified that picking a date loads available times automatically, a business can hide and restore a start in booking settings, and a platform administrator can publish an image for the homepage hero and the Friseure tile. A guest browser verified both published placements. Lint, type checking and the Docker application build passed.
+
+## Administrator palette preview
+
+Migration 0048 adds a persistent palette choice defaulting to classic. All 79 PostgreSQL-backed tests passed, including guest and non-admin write denial, stale update rejection, publication and rollback. Desktop and mobile Chromium verified that preview stays in the administrator's browser, discard restores the active theme, save changes a guest browser's search button to the requested cobalt, and switching back restores classic. Lint, type checking and the Docker application build passed.

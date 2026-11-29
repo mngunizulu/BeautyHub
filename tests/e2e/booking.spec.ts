@@ -517,6 +517,36 @@ test("customer books and reschedules multiple services and the business calendar
       expect(fixtureSql("update users set is_platform_admin=true where id='" + ownerId + "'")).toContain("UPDATE 1");
       try {
         await business.goto("/konto");
+        if (process.env.BEAUTYHUB_E2E_PALETTE === "1") {
+          await business.getByRole("link", { name: "Plattformübersicht" }).click();
+          const cobalt = business.getByRole("radio", { name: "Kobalt, Weinrot & Eiche" });
+          const classic = business.getByRole("radio", { name: "Klassisch" });
+          const savePalette = business.getByTestId("save-platform-palette");
+          const guest = await browser.newPage({ baseURL, ...device });
+          try {
+            await guest.goto("/salons");
+            await expect(guest.locator("html")).toHaveAttribute("data-palette", "classic");
+            await cobalt.check();
+            await expect(business.locator("html")).toHaveAttribute("data-palette-preview", "cobalt");
+            await guest.reload();
+            await expect(guest.locator("html")).toHaveAttribute("data-palette", "classic");
+            await business.getByRole("button", { name: "Vorschau verwerfen" }).click();
+            await expect(classic).toBeChecked();
+            await cobalt.check();
+            await savePalette.click();
+            await expect(business.locator("html")).toHaveAttribute("data-palette", "cobalt");
+            await guest.reload();
+            await expect(guest.getByTestId("button-search")).toHaveCSS("background-color", "rgb(36, 71, 168)");
+            await classic.check();
+            await savePalette.click();
+            await expect(business.locator("html")).toHaveAttribute("data-palette", "classic");
+            await guest.reload();
+            await expect(guest.locator("html")).toHaveAttribute("data-palette", "classic");
+          } finally {
+            await guest.close();
+          }
+          await business.goto("/konto");
+        }
         if (homeSlots) {
           await business.getByRole("link", { name: "Startseitengalerie" }).click();
           const alt = "Startseitenfoto QA";

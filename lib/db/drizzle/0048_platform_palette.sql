@@ -1,0 +1,2 @@
+ALTER TABLE "platform_settings" ADD COLUMN "palette" text DEFAULT 'classic' NOT NULL;--> statement-breakpoint
+ALTER TABLE "platform_settings" ADD CONSTRAINT "platform_settings_palette" CHECK ("platform_settings"."palette" in ('classic', 'cobalt'));

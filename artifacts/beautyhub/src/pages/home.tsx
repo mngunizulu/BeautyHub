@@ -42,7 +42,7 @@ export default function Home() {
         <div className="rise">
           {s?.isDemo && <DemoBadge />}
           <h1 className="mt-6 font-display text-5xl leading-[0.95] sm:text-7xl lg:text-[5.5rem]">
-            Dein nächster<br />Salon wohnt<br /><span className="italic text-primary">um die Ecke.</span>
+            Dein nächster<br />Salon wohnt<br /><span className="brand-emphasis italic text-primary">um die Ecke.</span>
           </h1>
           <p className="mt-6 max-w-lg text-lg text-muted-foreground">Friseur, Nägel, Ruhe für den Kopf. BeautyHub zeigt dir lokale Betriebe mit klaren Preisen und Öffnungszeiten — ohne Werbelärm.</p>
           <div className="mt-8"><FilterBar value={{ q: '', city: '', category: '' }} cities={s?.cities ?? []} onChange={go} showCategories={false} /></div>

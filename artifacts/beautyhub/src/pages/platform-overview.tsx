@@ -1,3 +1,4 @@
+import { PlatformAppearance } from '@/components/platform-appearance';
 import { Link } from 'wouter';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -67,6 +68,7 @@ export default function PlatformOverview() {
         <MetricsGroup title="Supportfälle" values={[['Offen', data.support.open], ['Geschlossen', data.support.resolved]]} />
       </div>}
     </Panel>
+    <PlatformAppearance />
     <SettingsPanel />
   </div>;
 }

@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import { db, platformSettingChanges, platformSettings } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
@@ -11,6 +11,23 @@ export const platformOverviewRouter: IRouter = Router();
 // Foundation authorization protects the /admin prefix.
 const settings = "/admin/platform-settings";
 const settingsInput = z.strictObject({ businessRegistrationOpen: z.boolean(), supportIntakeOpen: z.boolean() });
+
+platformOverviewRouter.get("/marketplace/appearance", async (_req, res) => {
+  const [setting] = await db.select({ palette: platformSettings.palette }).from(platformSettings)
+    .where(eq(platformSettings.id, platformSettingsId));
+  res.set("Cache-Control", "no-store").json({ palette: setting?.palette ?? "classic" });
+});
+
+platformOverviewRouter.put("/admin/appearance", async (req, res) => {
+  const { expected, palette } = input(z.strictObject({
+    expected: z.enum(["classic", "cobalt"]), palette: z.enum(["classic", "cobalt"]),
+  }), req.body);
+  const [saved] = await db.update(platformSettings).set({ palette })
+    .where(and(eq(platformSettings.id, platformSettingsId), eq(platformSettings.palette, expected)))
+    .returning({ palette: platformSettings.palette });
+  if (!saved) throw new HttpError(409, "Die Farbpalette wurde inzwischen geändert. Bitte lade die Auswahl erneut.");
+  res.json(saved);
+});
 
 platformOverviewRouter.get(settings, async (_req, res) => {
   const view = await db.transaction(async (tx) => {

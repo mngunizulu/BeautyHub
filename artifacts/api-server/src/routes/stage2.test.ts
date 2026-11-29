@@ -1676,6 +1676,30 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     }
   });
 
+  it("allows only platform administrators to publish and revert the palette", async () => {
+    const publicPath = "/api/marketplace/appearance";
+    const adminPath = "/api/admin/appearance";
+    const headers = { "X-Forwarded-For": "192.0.2.88" };
+    const read = () => request(app).get(publicPath).set(headers);
+    const write = (actor = worker) => authed("put", adminPath, actor).set(headers);
+    expect((await read()).body).toEqual({ palette: "classic" });
+    expect((await request(app).put(adminPath).set(headers).send({ expected: "classic", palette: "cobalt" })).status).toBe(401);
+    expect((await write(owner).send({ expected: "classic", palette: "cobalt" })).status).toBe(403);
+    expect((await write(consumer).send({ expected: "classic", palette: "cobalt" })).status).toBe(403);
+    await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
+    try {
+      expect((await write().send({ expected: "classic", palette: "invalid" })).status).toBe(400);
+      expect((await write().send({ expected: "classic", palette: "cobalt" })).body).toEqual({ palette: "cobalt" });
+      expect((await read()).body).toEqual({ palette: "cobalt" });
+      expect((await write().send({ expected: "classic", palette: "classic" })).status).toBe(409);
+      expect((await write().send({ expected: "cobalt", palette: "classic" })).status).toBe(200);
+      expect((await read()).body).toEqual({ palette: "classic" });
+    } finally {
+      await db.update(platformSettings).set({ palette: "classic" });
+      await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
+    }
+  });
+
   it("denies platform endpoints to guests, consumers and business owners", async () => {
     const headers = { "X-Forwarded-For": "192.0.2.82" };
     for (const path of ["/api/admin/platform-analytics", "/api/admin/customers", "/api/admin/platform-settings"]) {

@@ -1,3 +1,4 @@
+import { PaletteSync } from '@/components/palette-sync';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ClerkProvider, Show } from '@clerk/react';
@@ -131,6 +132,7 @@ function ClerkProviderWithRoutes() {
     >
       <QueryClientProvider client={queryClient}>
         <ClerkQueryClientCacheInvalidator />
+        <PaletteSync />
         <TooltipProvider>
           <SessionExpiryWatcher />
           <PageMetadata />

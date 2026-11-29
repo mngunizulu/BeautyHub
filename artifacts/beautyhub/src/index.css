@@ -388,3 +388,42 @@ body::before { content:''; position:fixed; inset:0; pointer-events:none; z-index
 .rise { animation: rise .7s cubic-bezier(.2,.7,.2,1) both; }
 .demo-stripe { background: repeating-linear-gradient(-45deg, hsl(var(--accent)/.35) 0 8px, transparent 8px 16px); }
 @media (prefers-reduced-motion: reduce) { .rise { animation: none; } html { scroll-behavior:auto; } }
+
+/* Cobalt preview and published palette share the same tokens. */
+:root[data-palette="cobalt"]:not([data-palette-preview="classic"]),
+:root[data-palette-preview="cobalt"] {
+  --background: 35 28% 97%;
+  --foreground: 224 29% 16%;
+  --border: 30 23% 81%;
+  --card: 38 38% 99%;
+  --card-foreground: var(--foreground);
+  --card-border: 30 24% 84%;
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --popover-border: var(--border);
+  --primary: 224.0909 64.7059% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 35 32% 91%;
+  --secondary-foreground: var(--foreground);
+  --muted: 34 22% 92%;
+  --muted-foreground: 224 12% 36%;
+  --accent: 30.41096 34.2723% 58.23529%;
+  --accent-foreground: 224 29% 16%;
+  --input: 30 22% 76%;
+  --ring: var(--primary);
+  --sidebar: 35 27% 94%;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-ring: var(--ring);
+  --wine: 338.63014 43.71257% 32.7451%;
+  --chart-1: var(--primary);
+  --chart-2: var(--wine);
+  --chart-4: var(--accent);
+
+  & .brand-emphasis { color: hsl(var(--wine)); }
+  & footer { --accent: 32 58% 84%; }
+}
