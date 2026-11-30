@@ -1,7 +1,8 @@
+import { useLanguage } from '@/lib/language';
 import storeBadges from '@/assets/theme-4/stores.webp';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { ChevronDown, AlertTriangle, ArrowUpRight, Building2, FlaskConical, Flower2, LogOut, Menu, RotateCw, UserRound, X } from 'lucide-react';
+import { ChevronDown, Globe2, AlertTriangle, ArrowUpRight, Building2, FlaskConical, Flower2, LogOut, Menu, RotateCw, UserRound, X } from 'lucide-react';
 import { useAuth, useClerk, useUser } from '@clerk/react';
 import { useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey } from '@workspace/api-client-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -10,9 +11,8 @@ import { basePath } from '@/lib/auth';
 const nav = [
   { href: '/', label: 'Startseite' },
   { href: '/#kategorien', label: 'Kategorien' },
-  { href: '/salons', label: 'Salons entdecken' },
+  { href: '/salons', label: 'Services' },
   { href: '/fuer-unternehmen', label: 'Für Unternehmen' },
-  { href: '/system', label: 'Fahrplan' },
 ];
 
 export function Logo() {
@@ -37,6 +37,7 @@ function initials(name: string) {
 }
 
 function SessionChip() {
+  const { t } = useLanguage();
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const { signOut } = useClerk();
@@ -45,8 +46,8 @@ function SessionChip() {
   if (!isSignedIn) {
     return (
       <div className="flex items-center gap-2">
-        <Link href="/sign-in" className="rounded-full border border-border px-4 py-2 text-sm transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground" data-testid="link-anmelden">Anmelden</Link>
-        <Link href="/sign-up" className="market-register rounded-xl px-4 py-2 text-sm transition-transform active:scale-95" data-testid="link-registrieren">Konto erstellen</Link>
+        <Link href="/sign-in" className="rounded-full border border-border px-4 py-2 text-sm transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground" data-testid="link-anmelden">{t('Anmelden', 'Sign in')}</Link>
+        <Link href="/sign-up" className="market-register rounded-xl px-4 py-2 text-sm transition-transform active:scale-95" data-testid="link-registrieren">{t('Konto erstellen', 'Create account')}</Link>
       </div>
     );
   }
@@ -60,24 +61,25 @@ function SessionChip() {
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuLabel className="truncate font-normal text-muted-foreground">{user?.primaryEmailAddress?.emailAddress}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate('/konto')} data-testid="menu-konto"><UserRound className="mr-2 h-4 w-4" />Mein Konto</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate('/unternehmen')} data-testid="menu-unternehmen"><Building2 className="mr-2 h-4 w-4" />Meine Betriebe</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => navigate('/konto')} data-testid="menu-konto"><UserRound className="mr-2 h-4 w-4" />{t('Mein Konto', 'My account')}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => navigate('/unternehmen')} data-testid="menu-unternehmen"><Building2 className="mr-2 h-4 w-4" />{t('Meine Betriebe', 'My businesses')}</DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void signOut({ redirectUrl: basePath || '/' })} data-testid="button-logout"><LogOut className="mr-2 h-4 w-4" />Abmelden</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOut({ redirectUrl: basePath || '/' })} data-testid="button-logout"><LogOut className="mr-2 h-4 w-4" />{t('Abmelden', 'Sign out')}</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 function MobileAuthLinks({ close }: { close: () => void }) {
+  const { t } = useLanguage();
   const { isLoaded, isSignedIn } = useAuth();
   const { signOut } = useClerk();
   if (!isLoaded) return null;
-  const items = isSignedIn ? [{ href: '/konto', label: 'Mein Konto' }, { href: '/unternehmen', label: 'Meine Betriebe' }] : [{ href: '/sign-in', label: 'Anmelden' }, { href: '/sign-up', label: 'Registrieren' }];
+  const items = isSignedIn ? [{ href: '/konto', label: t('Mein Konto', 'My account') }, { href: '/unternehmen', label: t('Meine Betriebe', 'My businesses') }] : [{ href: '/sign-in', label: t('Anmelden', 'Sign in') }, { href: '/sign-up', label: t('Registrieren', 'Create account') }];
   return (
     <>
       {items.map((n) => <Link key={n.href} href={n.href} onClick={close} className="block py-3 font-display text-2xl" data-testid={`link-mobile-${n.href.slice(1)}`}>{n.label}</Link>)}
-      {isSignedIn && <button onClick={() => { close(); void signOut({ redirectUrl: basePath || '/' }); }} className="block py-3 font-display text-2xl text-primary" data-testid="button-mobile-logout">Abmelden</button>}
+      {isSignedIn && <button onClick={() => { close(); void signOut({ redirectUrl: basePath || '/' }); }} className="block py-3 font-display text-2xl text-primary" data-testid="button-mobile-logout">{t('Abmelden', 'Sign out')}</button>}
     </>
   );
 }
@@ -87,15 +89,32 @@ function FooterCities() {
   return <>{s.data?.cities.slice(0, 6).map((c) => <Link key={c} href={`/salons?city=${encodeURIComponent(c)}`} className="block hover:text-accent">{c}</Link>)}</>;
 }
 
+function LanguageSwitch() {
+  const { language, setLanguage, t } = useLanguage();
+  return <div className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border p-1 text-xs"
+    role="group" aria-label={t('Sprache', 'Language')}>
+    <Globe2 className="ml-1 size-4" aria-hidden />
+    {(['de', 'en'] as const).map((option) => <button key={option} type="button" lang={option}
+      aria-pressed={language === option} aria-label={option === 'de' ? 'Deutsch' : 'English'}
+      className="rounded-full px-2 py-1 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+      onClick={() => setLanguage(option)}>{option.toUpperCase()}</button>)}
+  </div>;
+}
+
 export function Layout({ children }: { children: ReactNode }) {
+  const { t } = useLanguage();
+  const navLabel = (label: string) => ({
+    Startseite: t('Startseite', 'Home'), Kategorien: t('Kategorien', 'Categories'),
+    'Für Unternehmen': t('Für Unternehmen', 'For businesses'),
+  })[label] ?? label;
   const [loc] = useLocation();
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   return (
     <div className={`flex min-h-[100dvh] flex-col ${loc === "/" ? "market-layout" : loc.startsWith("/salons") || loc.startsWith("/konto") || loc.startsWith("/unternehmen") || loc.startsWith("/admin") ? "market-interior" : ""}`}>
-      <a href="#inhalt" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">Zum Inhalt springen</a>
+      <a href="#inhalt" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">{t('Zum Inhalt springen', 'Skip to content')}</a>
       {loc !== '/' && <div className="demo-stripe border-b border-accent/40 bg-secondary text-center font-mono text-[11px] py-1.5 px-4" data-testid="text-stage-banner">
-        Konten, Marktplatz und Betriebsverwaltung aktiv · Demo-Betriebe sind gekennzeichnet
+        {t("Demo-Betriebe sind gekennzeichnet", "Demo businesses are marked")}
       </div>}
       <header onKeyDown={(event) => {
         if (!open || event.key !== 'Escape') return;
@@ -105,27 +124,29 @@ export function Layout({ children }: { children: ReactNode }) {
       }} className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3">
           <Logo />
-          <nav className="hidden items-center gap-4 lg:flex xl:gap-7" aria-label="Hauptnavigation">
+          <nav className="hidden items-center gap-4 lg:flex xl:gap-7" aria-label={t("Hauptnavigation", "Main navigation")}>
             {nav.map((n) => n.href === '/#kategorien' ? (
-              <a key={n.href} href={`${basePath}/#kategorien`} className="inline-flex items-center gap-1 text-sm font-semibold hover:text-primary">{n.label}<ChevronDown className="size-4" aria-hidden /></a>
+              <a key={n.href} href={`${basePath}/#kategorien`} className="inline-flex items-center gap-1 text-sm font-semibold hover:text-primary">{navLabel(n.label)}<ChevronDown className="size-4" aria-hidden /></a>
             ) : (
               <Link key={n.href} href={n.href} aria-current={loc === n.href ? "page" : undefined} data-testid={`link-nav-${n.href.slice(1)}`}
                 className={`relative text-sm after:absolute after:-bottom-1 after:left-0 after:h-px after:w-full after:origin-left after:bg-accent after:transition-transform after:duration-300 ${(n.href === '/' ? loc === '/' : loc.startsWith(n.href)) ? 'text-primary after:scale-x-100' : 'text-foreground/75 hover:text-foreground after:scale-x-0 hover:after:scale-x-100'}`}>
-                {loc === '/' && n.href === '/salons' ? 'Salons' : loc === '/' && n.href === '/fuer-unternehmen' ? 'Für Businesses' : n.label}
+                {navLabel(n.label)}
               </Link>
             ))}
             <SessionChip />
+            <LanguageSwitch />
           </nav>
-          <button ref={menuButton} type="button" className="lg:hidden rounded-full p-2 hover:bg-secondary" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="mobile-navigation" aria-label={open ? 'Menü schließen' : 'Menü öffnen'} data-testid="button-menu">
+          <button ref={menuButton} type="button" className="lg:hidden rounded-full p-2 hover:bg-secondary" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="mobile-navigation" aria-label={open ? t('Menü schließen', 'Close menu') : t('Menü öffnen', 'Open menu')} data-testid="button-menu">
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
         <nav id="mobile-navigation" hidden={!open} className="border-t border-border px-5 py-4 lg:hidden rise" aria-label="Mobile Navigation">
           {nav.map((n) => n.href === '/#kategorien' ? (
-            <a key={n.href} href={`${basePath}/#kategorien`} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl">{n.label}</a>
+            <a key={n.href} href={`${basePath}/#kategorien`} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl">{navLabel(n.label)}</a>
           ) : (
-            <Link key={n.href} href={n.href} aria-current={loc === n.href ? "page" : undefined} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl" data-testid={`link-mobile-${n.href.slice(1)}`}>{n.label}</Link>
+            <Link key={n.href} href={n.href} aria-current={loc === n.href ? "page" : undefined} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl" data-testid={`link-mobile-${n.href.slice(1)}`}>{navLabel(n.label)}</Link>
           ))}
+          <div className="my-2"><LanguageSwitch /></div>
           <MobileAuthLinks close={() => setOpen(false)} />
         </nav>
       </header>
@@ -134,24 +155,23 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto grid max-w-7xl gap-8 px-5 py-10 md:grid-cols-[1.4fr_1fr_1fr_1fr_1.2fr]">
           <div>
             <p className="flex items-center gap-2 font-display text-3xl"><Flower2 className="size-7 text-[#e7c6a2]" strokeWidth={1.4} aria-hidden />BeautyHub</p>
-            <p className="mt-4 max-w-md text-sm opacity-70">Dein Marktplatz für Beauty, Wellness und Self-Care in Deutschland.</p>
+            <p className="mt-4 max-w-md text-sm opacity-70">{t("Dein Marktplatz für Beauty, Wellness und Self-Care in Deutschland.", "Your marketplace for beauty, wellness and self-care in Germany.")}</p>
           </div>
           <div className="space-y-2 text-sm">
             <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">BeautyHub</p>
-            <Link href="/salons" className="block hover:text-accent">Alle Salons</Link>
+            <Link href="/salons" className="block hover:text-accent">{t('Alle Salons', 'All businesses')}</Link>
             <FooterCities />
           </div>
           <div className="space-y-1 text-sm">
-            <p className="font-semibold">Service</p>
-            <Link href="/konto/support" className="block hover:underline">Hilfe &amp; Support</Link>
-            <Link href="/konto" className="block hover:underline">Meine Termine</Link>
+            <p className="font-semibold">{t('Service', 'Service')}</p>
+            <Link href="/konto/support" className="block hover:underline">{t('Hilfe & Support', 'Help & support')}</Link>
+            <Link href="/konto" className="block hover:underline">{t('Meine Termine', 'My appointments')}</Link>
           </div>
           <div className="space-y-2 text-sm">
-            <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">Für Businesses</p>
-            <Link href="/fuer-unternehmen" className="block hover:text-accent">Für Unternehmen</Link>
-            <Link href="/system" className="block hover:text-accent">System & Fahrplan</Link>
-            <Link href="/konto" className="block hover:text-accent">Konto</Link>
-            <Link href="/unternehmen" className="block hover:text-accent">Meine Betriebe</Link>
+            <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">{t('Für Businesses', 'For businesses')}</p>
+            <Link href="/fuer-unternehmen" className="block hover:text-accent">{t('Für Unternehmen', 'For businesses')}</Link>
+            <Link href="/konto" className="block hover:text-accent">{t('Konto', 'Account')}</Link>
+            <Link href="/unternehmen" className="block hover:text-accent">{t('Meine Betriebe', 'My businesses')}</Link>
           </div>
           {loc === '/' && <div className="space-y-1 text-sm">
             <p className="font-semibold">BeautyHub App</p>

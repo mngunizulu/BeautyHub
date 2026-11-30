@@ -34,7 +34,7 @@ export interface Booking {
 }
 export const myBookingsKey = ['/api/me/bookings'] as const;
 export const statusLabel = { confirmed: 'Bestätigt', cancelled: 'Storniert', completed: 'Abgeschlossen', no_show: 'Nicht erschienen' };
-export const appointmentLabel = (date: string, zone: string) => new Intl.DateTimeFormat('de-DE', {
+export const appointmentLabel = (date: string, zone: string, language: 'de' | 'en' = 'de') => new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'de-DE', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: zone,
 }).format(new Date(date));
 export const dateInZone = (zone: string) => new Intl.DateTimeFormat('sv-SE', {

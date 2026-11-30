@@ -1,3 +1,4 @@
+import { useLanguage } from '@/lib/language';
 import type { ReactNode } from 'react';
 import { SignIn, SignUp, useAuth } from '@clerk/react';
 import { Redirect } from 'wouter';
@@ -21,16 +22,18 @@ function AuthFrame({ children, kicker, title }: { children: ReactNode; kicker: s
 }
 
 export function SignInPage() {
+  const { t } = useLanguage();
   return (
-    <AuthFrame kicker="Anmelden" title={<>Schön, dass du <span className="italic text-primary">wieder da bist.</span></>}>
+    <AuthFrame kicker={t("Anmelden", "Sign in")} title={<>{t("Schön, dass du ", "Glad to see you ")}<span className="italic text-primary">{t("wieder da bist.", "again.")}</span></>}>
       <SignIn routing="path" path={`${basePath}/sign-in`} signUpUrl={`${basePath}/sign-up`} fallbackRedirectUrl={`${basePath}/konto`} />
     </AuthFrame>
   );
 }
 
 export function SignUpPage() {
+  const { t } = useLanguage();
   return (
-    <AuthFrame kicker="Registrieren" title={<>Ein Konto, <span className="italic text-primary">viele Rollen.</span></>}>
+    <AuthFrame kicker={t("Registrieren", "Create account")} title={<>{t("Ein Konto, ", "One account, ")}<span className="italic text-primary">{t("viele Rollen.", "many roles.")}</span></>}>
       <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} fallbackRedirectUrl={`${basePath}/konto`} />
     </AuthFrame>
   );

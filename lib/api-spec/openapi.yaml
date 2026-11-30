@@ -3370,6 +3370,8 @@ components:
       type: object
       required: [id, slug, name, description, city, district, address, postalCode, categorySlug, categoryName, imageKey, minPriceCents, serviceCount, isDemo, timezone]
       properties:
+        latitude: { type: number, nullable: true }
+        longitude: { type: number, nullable: true }
         id: { type: string }
         slug: { type: string }
         name: { type: string }

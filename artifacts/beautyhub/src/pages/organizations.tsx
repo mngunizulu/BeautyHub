@@ -1,3 +1,4 @@
+import { useLanguage } from '@/lib/language';
 import { BusinessCategoryPicker } from '@/components/business-category-picker';
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
@@ -12,6 +13,7 @@ import { ErrorState } from '@/components/site';
 import { errorText, roleLabel, statusLabel } from '@/lib/api';
 
 export default function OrganizationsPage() {
+  const { t } = useLanguage();
   const search = useSearch();
   const [creating, setCreating] = useState(() => new URLSearchParams(search).has('neu'));
   const orgs = useListMyOrganizations({ query: { queryKey: getListMyOrganizationsQueryKey() } });
@@ -20,7 +22,7 @@ export default function OrganizationsPage() {
       <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground rise">Betriebsverwaltung</p>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="mt-2 font-display text-5xl sm:text-6xl rise">Meine <span className="italic text-primary">Betriebe</span></h1>
-        {!creating && <PrimaryButton type="button" onClick={() => setCreating(true)} testId="button-new-organization"><Plus className="h-4 w-4" />Betrieb anlegen</PrimaryButton>}
+        {!creating && <PrimaryButton type="button" onClick={() => setCreating(true)} testId="button-new-organization"><Plus className="h-4 w-4" />{t("Betrieb anlegen", "Create a business")}</PrimaryButton>}
       </div>
       {creating && <div className="mt-8 rise"><CreateOrganization onCancel={() => setCreating(false)} /></div>}
       <div className="mt-8">

@@ -53,6 +53,8 @@ export const ListBusinessesQueryParams = zod.object({
 })
 
 export const ListBusinessesResponseItem = zod.object({
+  "latitude": zod.number().nullish(),
+  "longitude": zod.number().nullish(),
   "id": zod.string(),
   "slug": zod.string(),
   "name": zod.string(),
@@ -85,6 +87,8 @@ export const GetBusinessParams = zod.object({
 })
 
 export const GetBusinessResponse = zod.object({
+  "latitude": zod.number().nullish(),
+  "longitude": zod.number().nullish(),
   "id": zod.string(),
   "slug": zod.string(),
   "name": zod.string(),

@@ -19,7 +19,7 @@ beforeAll(async () => {
   await db.insert(categories).values({ id: categoryId, slug: token, name: "Synthetische Testkategorie" });
   await db.insert(organizations).values({ id: organizationId, name: token, isDemo: true });
   await db.insert(locations).values([{
-    id: locationId, organizationId, categoryId, slug: token, name: token,
+    id: locationId, organizationId, categoryId, slug: token, name: token, latitude: 52.52, longitude: 13.405,
     description: "Integration fixture", city: "Teststadt", district: "Testbezirk",
     address: "Testweg 1", postalCode: "00000", imageKey: "hair", published: true,
   }, {
@@ -67,7 +67,7 @@ describe("foundation API and real database persistence", () => {
     const res = await request(app).get("/api/businesses").query({ q: token, category: token, city: "Teststadt" });
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
-    expect(res.body[0]).toMatchObject({ id: locationId, isDemo: true, serviceCount: 1, minPriceCents: 3200 });
+    expect(res.body[0]).toMatchObject({ id: locationId, isDemo: true, serviceCount: 1, minPriceCents: 3200, latitude: 52.52, longitude: 13.405 });
     expect(res.body[0]).not.toHaveProperty("organizationId");
   });
   it("persists records outside the inserting query/connection", async () => {
@@ -164,17 +164,17 @@ describe("foundation API and real database persistence", () => {
     expect(res.headers["cache-control"]).toBe("no-store");
   });
   it("denies anonymous business and admin access regardless of tenant manipulation", async () => {
-    for (const path of ["/api/business/workspace", "/api/admin/workspace", `/api/business/${organizationId}/customers`]) {
+    for (const path of ["/api/business/workspace", "/api/admin/workspace", "/api/admin/system", `/api/business/${organizationId}/customers`]) {
       const res = await request(app).get(path).query({ organizationId })
         .set("X-Role", "admin").set("X-User-Id", identityId);
       expect(res.status).toBe(401);
       expect(res.body.code).toBe("AUTHENTICATION_REQUIRED");
     }
   });
-  it("returns all ten planned stages and disabled future features", async () => {
+  it("keeps the public compatibility response free of the developer roadmap", async () => {
     const res = await request(app).get("/api/system");
     expect(res.body).toMatchObject({ stage: 5, bookingEnabled: true, authenticationEnabled: true, locale: "de-DE" });
-    expect(res.body.stages).toHaveLength(10);
+    expect(res.body.stages).toEqual([]);
   });
   it("does not advertise cross-origin access and sends security headers", async () => {
     const res = await request(app).get("/api/system").set("Origin", "https://untrusted.example");

@@ -1988,10 +1988,16 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect((await request(app).get(analytics)).status).toBe(401);
     expect((await call("get", analytics, owner)).status).toBe(403);
     expect((await call("put", settings, owner)).status).toBe(403);
+    expect((await call("get", "/api/admin/system", owner)).status).toBe(403);
+    expect((await call("get", "/api/admin/system", consumer)).status).toBe(403);
     await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
     const open = { businessRegistrationOpen: true, supportIntakeOpen: true };
     const closed = { businessRegistrationOpen: false, supportIntakeOpen: false };
     try {
+      const system = await call("get", "/api/admin/system", worker);
+      expect(system.status).toBe(200);
+      expect(system.body).toMatchObject({ name: "BeautyHub" });
+      expect(system.body).not.toHaveProperty("stages");
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin", dateStyle: "short" }).format(new Date());
       const report = await call("get", analytics).query({ from: date, to: date });
       expect(report.status).toBe(200);

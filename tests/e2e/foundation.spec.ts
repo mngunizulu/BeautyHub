@@ -49,7 +49,7 @@ test("keyboard navigation skips to content and exposes the current page", async 
     await button.focus();
     await page.keyboard.press("Enter");
     await expect(button).toHaveAttribute("aria-expanded", "true");
-    const current = nav.getByRole("link", { name: "Salons entdecken" });
+    const current = nav.getByRole("link", { name: "Services" });
     await expect(current).toHaveAttribute("aria-current", "page");
     await page.keyboard.press("Tab");
     await expect(nav.getByRole("link", { name: "Startseite" })).toBeFocused();
@@ -59,7 +59,7 @@ test("keyboard navigation skips to content and exposes the current page", async 
     await expect(button).toHaveAttribute("aria-expanded", "false");
   } else {
     await expect(page.getByRole("navigation", { name: "Hauptnavigation" })
-      .getByRole("link", { name: "Salons entdecken" })).toHaveAttribute("aria-current", "page");
+      .getByRole("link", { name: "Services" })).toHaveAttribute("aria-current", "page");
   }
 });
 

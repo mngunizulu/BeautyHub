@@ -1,3 +1,4 @@
+import { useLanguage } from '@/lib/language';
 import { UpcomingAppointments } from '@/components/upcoming-appointments';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearch } from 'wouter';
@@ -27,29 +28,30 @@ import { errorText, roleLabel, statusOf, useWorkspaceSync } from '@/lib/api';
 import { formatCents } from '@/lib/format';
 
 const SECTIONS = [
-  { key: 'einrichtung', label: 'Einrichtung', icon: Sparkles, edit: true },
-  { key: 'uebersicht', label: 'Übersicht', icon: LayoutGrid },
-  { key: 'profil', label: 'Profil', icon: FileText },
-  { key: 'standorte', label: 'Standorte', icon: MapPin },
-  { key: 'galerie', label: 'Galerie', icon: Images, edit: true },
-  { key: 'berichte', label: 'Berichte', icon: BarChart3, edit: true },
-  { key: 'marketing', label: 'Marketing', icon: Sparkles, edit: true },
-  { key: 'kunden', label: 'Kunden', icon: Users, edit: true },
-  { key: 'team', label: 'Mitarbeitende', icon: Users },
-  { key: 'leistungen', label: 'Leistungen', icon: Scissors },
-  { key: 'fachkraftpreise', label: 'Fachkraftpreise', icon: Settings2, edit: true },
-  { key: 'zeiten', label: 'Öffnungszeiten', icon: Clock },
-  { key: 'lager', label: 'Lager', icon: Package, edit: true },
-  { key: 'kalender', label: 'Kalender', icon: CalendarClock, edit: true },
-  { key: 'buchung', label: 'Buchungseinstellungen', icon: CalendarClock },
-  { key: 'storno', label: 'Stornierung', icon: ShieldCheck },
-  { key: 'organisation', label: 'Organisation', icon: Settings2 },
+  { key: 'einrichtung', label: 'Einrichtung', english: 'Setup', icon: Sparkles, edit: true },
+  { key: 'uebersicht', label: 'Übersicht', english: 'Overview', icon: LayoutGrid },
+  { key: 'profil', label: 'Profil', english: 'Profile', icon: FileText },
+  { key: 'standorte', label: 'Standorte', english: 'Locations', icon: MapPin },
+  { key: 'galerie', label: 'Galerie', english: 'Gallery', icon: Images, edit: true },
+  { key: 'berichte', label: 'Berichte', english: 'Reports', icon: BarChart3, edit: true },
+  { key: 'marketing', label: 'Marketing', english: 'Marketing', icon: Sparkles, edit: true },
+  { key: 'kunden', label: 'Kunden', english: 'Customers', icon: Users, edit: true },
+  { key: 'team', label: 'Mitarbeitende', english: 'Staff', icon: Users },
+  { key: 'leistungen', label: 'Leistungen', english: 'Services', icon: Scissors },
+  { key: 'fachkraftpreise', label: 'Fachkraftpreise', english: 'Staff pricing', icon: Settings2, edit: true },
+  { key: 'zeiten', label: 'Öffnungszeiten', english: 'Opening hours', icon: Clock },
+  { key: 'lager', label: 'Lager', english: 'Inventory', icon: Package, edit: true },
+  { key: 'kalender', label: 'Kalender', english: 'Calendar', icon: CalendarClock, edit: true },
+  { key: 'buchung', label: 'Buchungseinstellungen', english: 'Booking settings', icon: CalendarClock },
+  { key: 'storno', label: 'Stornierung', english: 'Cancellation', icon: ShieldCheck },
+  { key: 'organisation', label: 'Organisation', english: 'Organization', icon: Settings2 },
 ] as const;
 type SectionKey = (typeof SECTIONS)[number]['key'];
 
 const STEPS = ['Identität', 'Adresse', 'Betrieb', 'Team', 'Leistungen', 'Prüfung'];
 
 export default function WorkspacePage() {
+  const { t } = useLanguage();
   const { organizationId = '' } = useParams<{ organizationId: string }>();
   const search = useSearch();
   const [, navigate] = useLocation();
@@ -90,7 +92,7 @@ export default function WorkspacePage() {
         {ws.isDemo && <DemoBadge />}
       </header>
       <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[230px_minmax(0,1fr)]">
-        <nav aria-label="Betriebsbereiche" className="market-workspace-nav min-w-0 lg:sticky lg:top-24 lg:h-fit">
+        <nav aria-label={t("Betriebsbereiche", "Business sections")} className="market-workspace-nav min-w-0 lg:sticky lg:top-24 lg:h-fit">
           <ul className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
             {SECTIONS.filter((s) => valid.includes(s.key)).map((s) => {
               const Icon = s.icon; const on = section === s.key;
@@ -98,7 +100,7 @@ export default function WorkspacePage() {
                 <li key={s.key} className="shrink-0">
                   <button type="button" onClick={() => go(s.key)} aria-current={on ? 'page' : undefined} data-testid={`nav-section-${s.key}`}
                     className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors ${on ? 'bg-primary text-primary-foreground' : 'hover:bg-secondary'}`}>
-                    <Icon className="h-4 w-4" />{s.label}
+                    <Icon className="h-4 w-4" />{t(s.label, s.english)}
                     {s.key === 'einrichtung' && <span className="ml-auto font-mono text-[10px] opacity-70">{ws.profile.onboardingStep}/6</span>}
                   </button>
                 </li>

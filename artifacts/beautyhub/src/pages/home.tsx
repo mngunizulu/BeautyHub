@@ -1,3 +1,4 @@
+import { categoryLabel, useLanguage } from '@/lib/language';
 import { useQuery } from '@tanstack/react-query';
 import { getBookingData } from '@/lib/booking';
 import { homepageImagesPath, type HomepagePlacement } from '@/lib/homepage-images';
@@ -34,12 +35,13 @@ const testimonials = [
 ];
 
 const bookingSteps = [
-  { Icon: Search, title: 'Service finden', description: 'Vergleiche Leistungen, Preise und Salons in deiner Nähe.' },
-  { Icon: CalendarDays, title: 'Termin buchen', description: 'Wähle eine freie Uhrzeit bei einem Salon mit Onlinebuchung.' },
-  { Icon: Check, title: 'Schön fühlen', description: 'Deinen bestätigten Termin findest du in deinem Konto.' },
+  { Icon: Search, title: 'Service finden', english: 'Find a service', description: 'Vergleiche Leistungen, Preise und Salons in deiner Nähe.', englishDescription: 'Compare nearby businesses, services and prices.' },
+  { Icon: CalendarDays, title: 'Termin buchen', english: 'Book an appointment', description: 'Wähle eine freie Uhrzeit bei einem Salon mit Onlinebuchung.', englishDescription: 'Pick an available time at a business that offers online booking.' },
+  { Icon: Check, title: 'Schön fühlen', english: 'Enjoy your appointment', description: 'Deinen bestätigten Termin findest du in deinem Konto.', englishDescription: 'You’ll find your confirmed appointment in your account.' },
 ];
 
 export default function Home() {
+  const { language, t } = useLanguage();
   const [, navigate] = useLocation();
   const summary = useGetMarketplaceSummary({ query: { queryKey: getGetMarketplaceSummaryQueryKey() } });
   const list = useListBusinesses(undefined, { query: { queryKey: getListBusinessesQueryKey() } });
@@ -61,26 +63,26 @@ export default function Home() {
           alt={hero?.alt ?? ''} fetchPriority="high" className="market-hero-image" />
         <div className="market-hero-inner mx-auto max-w-7xl px-5">
           <div className="relative max-w-[42rem]">
-            <p className="market-kicker">Beauty &amp; Wellness in deiner Nähe</p>
+            <p className="market-kicker">{t("Beauty & Wellness in deiner Nähe", "Beauty & wellness near you")}</p>
             <h1 className="mt-3 max-w-[42rem] font-display text-[clamp(2.6rem,4.5vw,4.25rem)] leading-[.96]">
-              Beauty-Services<br />entdecken <span className="market-gold">&amp;</span> buchen
+              {t("Beauty-Services", "Discover")}<br />{t("entdecken", "beauty services")} <span className="market-gold">&amp;</span> {t("buchen", "book")}
             </h1>
-            <p className="mt-4 max-w-md text-base">Dein Marktplatz für Friseure, Beauty, Spa und Wellness – finde die besten Salons, vergleiche Angebote und buche deinen Wunschtermin ganz einfach online.</p>
+            <p className="mt-4 max-w-md text-base">{t("Dein Marktplatz für Friseure, Beauty, Spa und Wellness – finde die besten Salons, vergleiche Angebote und buche deinen Wunschtermin ganz einfach online.", "Find hair, beauty, spa and wellness businesses, compare their services and book online.")}</p>
             <div className="mt-6"><FilterBar value={{ q: '', city: '', category: '' }} cities={s?.cities ?? []} onChange={go} bookingAction editorial /></div>
             <ul className="market-benefits">
-              <li><CalendarDays aria-hidden />Online buchen<br />rund um die Uhr</li>
-              <li><ShieldCheck aria-hidden />Salonprofile<br />&amp; Kundenbewertungen</li>
-              <li><Diamond aria-hidden />Vielfältige Services<br />für Beauty &amp; Wellness</li>
+              <li><CalendarDays aria-hidden />{t("Online buchen", "Book online")}<br />{t("rund um die Uhr", "any time")}</li>
+              <li><ShieldCheck aria-hidden />{t("Salonprofile", "Business profiles")}<br />{t("& Kundenbewertungen", "& customer reviews")}</li>
+              <li><Diamond aria-hidden />{t("Vielfältige Services", "A range of services")}<br />{t("für Beauty & Wellness", "for beauty & wellness")}</li>
             </ul>
           </div>
         </div>
       </section>
 
-      <section id="kategorien" aria-label="Nach Kategorie entdecken" className="mx-auto max-w-7xl scroll-mt-28 px-5 pt-8">
-        <h2 className="market-section-title">Entdecke unsere <span>Kategorien</span></h2>
-        <p className="market-subtitle">Von Haare bis Wellness – buche deine Lieblings-Beauty-Services in nur wenigen Klicks.</p>
+      <section id="kategorien" aria-label={t("Nach Kategorie entdecken", "Browse by category")} className="mx-auto max-w-7xl scroll-mt-28 px-5 pt-8">
+        <h2 className="market-section-title">{t("Entdecke unsere ", "Explore our ")}<span>{t("Kategorien", "categories")}</span></h2>
+        <p className="market-subtitle">{t("Von Haare bis Wellness – buche deine Lieblings-Beauty-Services in nur wenigen Klicks.", "From hair to wellness, book your favourite beauty services in a few clicks.")}</p>
         {categories.isError ? <ErrorState onRetry={() => categories.refetch()} />
-          : categories.isPending ? <p role="status" className="text-muted-foreground">Kategorien werden geladen …</p>
+          : categories.isPending ? <p role="status" className="text-muted-foreground">{t("Kategorien werden geladen …", "Loading categories…")}</p>
           : <ul className="market-category-grid grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
             {featured.flatMap((key) => categories.data.filter(({ slug }) => slug === key)).map(({ slug, name }) => {
               const photo = placements.get('category:' + slug);
@@ -92,7 +94,7 @@ export default function Home() {
                     alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />}
                   <span className="relative flex flex-col items-center gap-2 px-2">
                     <Icon className="size-6" aria-hidden />
-                    <span className="text-balance font-display text-lg leading-tight">{slug === "nagelstudio" ? "Nägel" : name}</span>
+                    <span className="text-balance font-display text-lg leading-tight">{language === "de" && slug === "nagelstudio" ? "Nägel" : categoryLabel(slug, name, language)}</span>
                   </span>
                 </Link>
               </li>;
@@ -100,9 +102,9 @@ export default function Home() {
           </ul>}
         {!!categories.data?.some(({ slug }) => !featured.includes(slug)) && (
           <details className="market-more">
-            <summary>Weitere Kategorien</summary>
+            <summary>{t("Weitere Kategorien", "More categories")}</summary>
             <div className="flex flex-wrap gap-2 py-2">{categories.data.filter(({ slug }) => !featured.includes(slug)).map(({ slug, name }) => (
-              <Link className="rounded-full border border-border px-3 py-1" key={slug} href={`/salons?category=${encodeURIComponent(slug)}`}>{name}</Link>
+              <Link className="rounded-full border border-border px-3 py-1" key={slug} href={`/salons?category=${encodeURIComponent(slug)}`}>{categoryLabel(slug, name, language)}</Link>
             ))}</div>
           </details>
         )}
@@ -110,9 +112,9 @@ export default function Home() {
 
       <section className="mx-auto max-w-7xl px-5 pt-5">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <h2 className="font-display text-3xl sm:text-4xl">Beliebte Salons <span className="market-wine">in deiner Nähe</span></h2>
+          <h2 className="font-display text-3xl sm:text-4xl">{t("Beliebte Salons ", "Popular businesses ")}<span className="market-wine">{t("in deiner Nähe", "near you")}</span></h2>
           <Link href="/salons" data-testid="link-all-salons" className="market-wine inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-4">
-            Alle Salons anzeigen <ArrowRight className="size-4" aria-hidden />
+            {t("Alle Salons anzeigen", "View all businesses")} <ArrowRight className="size-4" aria-hidden />
           </Link>
         </div>
         {list.isError ? <ErrorState onRetry={() => list.refetch()} /> : (
@@ -124,13 +126,13 @@ export default function Home() {
       </section>
 
       <section className="mx-auto max-w-7xl px-5 py-4">
-        <h2 className="market-section-title">So <span>funktioniert’s</span></h2>
-        <p className="market-subtitle">In nur drei Schritten zu deinem nächsten Beauty-Termin.</p>
+        <h2 className="market-section-title">{t("So ", "How ")}<span>{t("funktioniert’s", "it works")}</span></h2>
+        <p className="market-subtitle">{t("In nur drei Schritten zu deinem nächsten Beauty-Termin.", "Your next beauty appointment in three steps.")}</p>
         <ol className="grid gap-5 md:grid-cols-3">
-          {bookingSteps.map(({ Icon, title, description }, index) => (
+          {bookingSteps.map(({ Icon, title, english, description, englishDescription }, index) => (
             <li key={title} className="flex items-center gap-4 py-2">
               <span className="market-step-icon grid size-11 shrink-0 place-items-center rounded-full text-white"><Icon className="size-5" aria-hidden /></span>
-              <div><h3 className="font-semibold">{index + 1}. {title}</h3><p className="mt-1 text-sm text-muted-foreground">{description}</p></div>
+              <div><h3 className="font-semibold">{index + 1}. {t(title, english)}</h3><p className="mt-1 text-sm text-muted-foreground">{t(description, englishDescription)}</p></div>
             </li>
           ))}
         </ol>
@@ -139,17 +141,17 @@ export default function Home() {
       <section className="mx-auto max-w-7xl px-5">
         <div className="market-banner relative isolate overflow-hidden rounded-2xl px-6 py-4 text-white sm:px-10">
           <img src={art("banner")} alt="" loading="lazy" className="absolute inset-y-0 right-0 -z-10 h-full w-2/3 object-cover" />
-          <p className="text-[11px] uppercase tracking-[.2em]">Mehr als nur ein Termin</p>
-          <h2 className="max-w-sm font-display text-3xl sm:text-4xl">Deine Stylist:in. Deine Zeit.</h2>
-          <p className="mt-3 max-w-xs text-sm">Wähle gezielt deine Wunschfachkraft und finde einen Termin, der in deinen Alltag passt.</p>
+          <p className="text-[11px] uppercase tracking-[.2em]">{t("Mehr als nur ein Termin", "More than an appointment")}</p>
+          <h2 className="max-w-sm font-display text-3xl sm:text-4xl">{t("Deine Stylist:in. Deine Zeit.", "Your stylist. Your time.")}</h2>
+          <p className="mt-3 max-w-xs text-sm">{t("Wähle gezielt deine Wunschfachkraft und finde einen Termin, der in deinen Alltag passt.", "Choose your preferred professional and find a time that works for you.")}</p>
           <Link href="/salons" className="market-banner-link mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2 text-sm font-semibold">
-            Jetzt Salon finden <ArrowUpRight className="size-4" aria-hidden />
+            {t("Jetzt Salon finden", "Find a business")} <ArrowUpRight className="size-4" aria-hidden />
           </Link>
         </div>
       </section>
       <section className="mx-auto max-w-7xl px-5 py-3">
-        <h2 className="market-section-title">Das sagen unsere <span>Kund:innen</span></h2>
-        <p className="market-subtitle">Beispielbewertungen aus dem Designentwurf</p>
+        <h2 className="market-section-title">{t("Das sagen unsere ", "Reviews from our ")}<span>{t("Kund:innen", "customers")}</span></h2>
+        <p className="market-subtitle">{t("Beispielbewertungen aus dem Designentwurf", "Sample reviews from the design mockup")}</p>
         <div className="grid gap-3 md:grid-cols-3">{testimonials.map(({ photo, name, text }) => (
           <figure key={name} className="flex gap-3 rounded-xl bg-secondary/40 p-3 text-sm">
             <img src={art(photo)} alt="" loading="lazy" className="size-14 shrink-0 rounded-full object-cover" />
@@ -158,7 +160,7 @@ export default function Home() {
         ))}</div>
       </section>
       {summary.isError && <div className="mx-auto max-w-7xl px-5 pt-5">
-        <button className="text-sm underline" onClick={() => summary.refetch()} data-testid="button-retry-summary">Städte erneut laden</button>
+        <button className="text-sm underline" onClick={() => summary.refetch()} data-testid="button-retry-summary">{t("Städte erneut laden", "Reload cities")}</button>
       </div>}
     </>
   );

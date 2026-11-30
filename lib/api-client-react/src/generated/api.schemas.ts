@@ -1554,6 +1554,10 @@ export interface Category {
 }
 
 export interface Business {
+  /** @nullable */
+  latitude?: number | null;
+  /** @nullable */
+  longitude?: number | null;
   id: string;
   slug: string;
   name: string;

@@ -17,6 +17,8 @@ const publicFields = {
   coverPhotoId: galleryPhotos.id,
   coverPhotoAlt: galleryPhotos.alt,
   timezone: locations.timezone,
+  latitude: locations.latitude,
+  longitude: locations.longitude,
   isDemo: organizations.isDemo,
   minPriceCents: sql<number | null>`(select min(s.price_cents) from services s where s.location_id = ${locations.id} and s.published = true and s.archived = false)`,
   serviceCount: sql<number>`(select count(*)::int from services s where s.location_id = ${locations.id} and s.published = true and s.archived = false)`,
@@ -79,7 +81,7 @@ export async function findPublicBusinesses(filters: {
 
 export async function findPublicBusiness(slug: string) {
   const [business] = await db.select({ ...publicFields, addressExtra: locations.addressExtra, country: locations.country,
-    latitude: locations.latitude, longitude: locations.longitude, phone: organizations.phone,
+    phone: organizations.phone,
     website: organizations.website, socialUrl: organizations.socialUrl, logoUrl: organizations.logoUrl,
     verified: sql<boolean>`${organizations.verifiedAt} is not null`,
   }).from(locations)

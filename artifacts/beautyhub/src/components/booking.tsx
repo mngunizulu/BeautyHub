@@ -1,3 +1,4 @@
+import { useLanguage } from '@/lib/language';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '@clerk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -13,6 +14,7 @@ import {
 } from '@/lib/booking';
 
 export function SalonBooking({ business }: { business: BusinessDetail }) {
+  const { t } = useLanguage();
   const auth = useAuth();
   const [items, setItems] = useState<SelectionItem[]>([]);
   const [date, setDate] = useState(dateInZone(business.timezone));
@@ -33,9 +35,9 @@ export function SalonBooking({ business }: { business: BusinessDetail }) {
   });
   if (!services.length) return null;
   return (
-    <Panel title="Termin buchen">
+    <Panel title={t("Termin buchen", "Book an appointment")}>
       <fieldset className="space-y-2">
-        <legend className="mb-3 font-medium">Leistungen auswählen</legend>
+        <legend className="mb-3 font-medium">{t("Leistungen auswählen", "Select services")}</legend>
         {[...groups].map(([name, group]) => <details key={name ?? ''} open className="rounded-lg border border-border px-3 py-2">
           <summary className="cursor-pointer font-medium">{name ?? 'Weitere Leistungen'}</summary>
           <div className="mt-2 space-y-3">{group.map((service) => {
@@ -52,7 +54,7 @@ export function SalonBooking({ business }: { business: BusinessDetail }) {
               <select className="rounded-lg border border-border bg-background p-2" aria-label={`Variante für ${service.name}`}
                 value={selected.variantId ?? ''} onChange={(e) => setItems(items.map((item) => item.serviceId === service.id
                   ? { serviceId: item.serviceId, variantId: e.target.value || undefined } : item))}>
-                <option value="">Standard</option>
+                <option value="">{t("Standard", "Standard")}</option>
                 {service.variants.map((variant) => <option key={variant.id} value={variant.id}>{variant.name} · {formatCents(variant.priceCents)}</option>)}
               </select>
             )}
@@ -67,13 +69,14 @@ export function SalonBooking({ business }: { business: BusinessDetail }) {
 }
 
 function SlotPicker({ slots, zone, selected, onChange }: { slots: Slot[]; zone: string; selected: string; onChange: (slot: string) => void }) {
+  const { language, t } = useLanguage();
   const id = useId();
-  const format = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: zone });
-  const offset = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: zone, timeZoneName: 'shortOffset' });
+  const format = new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'de-DE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone });
+  const offset = new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'de-DE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone, timeZoneName: 'shortOffset' });
   const times = slots.map((slot) => format.format(new Date(slot.startsAt)));
-  return <Field id={id} label="Verfügbare Termine">
+  return <Field id={id} label={t("Verfügbare Termine", "Available times")}>
     <Select value={selected} onValueChange={onChange}>
-      <SelectTrigger id={id} className="market-slot w-full"><SelectValue placeholder="Termin auswählen" /></SelectTrigger>
+      <SelectTrigger id={id} className="market-slot w-full"><SelectValue placeholder={t("Termin auswählen", "Choose a time")} /></SelectTrigger>
       <SelectContent style={{ maxHeight: 'min(18rem, var(--radix-select-content-available-height))' }}>
       {slots.map((slot, index) => {
         const sameClock = slots.filter((entry, other) => other !== index && times[other] === times[index]);
@@ -88,12 +91,13 @@ function SlotPicker({ slots, zone, selected, onChange }: { slots: Slot[]; zone: 
     </Select>
   </Field>;
 }
-const calendarDate = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-const spokenDate = new Intl.DateTimeFormat('de-DE', { dateStyle: 'full', timeZone: 'UTC' });
 
 function AvailableDays({ endpoint, items, date, busy, chooseDate }: {
   endpoint: string; items?: SelectionItem[]; date: string; busy: boolean; chooseDate: (date: string) => void;
 }) {
+  const { language, t } = useLanguage();
+  const calendarDate = new Intl.DateTimeFormat(language, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const spokenDate = new Intl.DateTimeFormat(language, { dateStyle: "full", timeZone: "UTC" });
   const [weekStart, setWeekStart] = useState(() => date);
   const availableDates = useQuery({
     queryKey: [endpoint, 'available-dates', items, weekStart],
@@ -104,16 +108,16 @@ function AvailableDays({ endpoint, items, date, busy, chooseDate }: {
     next.setUTCDate(next.getUTCDate() + 7);
     setWeekStart(next.toISOString().slice(0, 10));
   };
-  const calendarStatus = availableDates.isError ? 'Der Kalender konnte nicht geladen werden.'
-    : availableDates.isPending ? 'Verfügbare Tage werden geladen …'
-      : availableDates.data?.some((entry) => entry.available) ? 'Verfügbare Tage wurden geladen.'
-        : 'In dieser Woche sind keine Tage verfügbar.';
-  return <section aria-label="Kalender verfügbarer Tage" className="space-y-2">
-      <button type="button" className="text-sm underline" onClick={showNextDays}>nächsten 7 Tage</button>
+  const calendarStatus = availableDates.isError ? t("Der Kalender konnte nicht geladen werden.", "The calendar could not load.")
+    : availableDates.isPending ? t("Verfügbare Tage werden geladen …", "Loading available dates…")
+      : availableDates.data?.some((entry) => entry.available) ? t("Verfügbare Tage wurden geladen.", "Available dates loaded.")
+        : t("In dieser Woche sind keine Tage verfügbar.", "No dates are available this week.");
+  return <section aria-label={t("Kalender verfügbarer Tage", "Calendar of available dates")} className="space-y-2">
+      <button type="button" className="text-sm underline" onClick={showNextDays}>{t("nächsten 7 Tage", "Next 7 days")}</button>
       <p role="status" aria-atomic="true" className="text-sm">
-        Sieben Tage ab {spokenDate.format(new Date(weekStart))}. {calendarStatus}
+        {t("Sieben Tage ab", "Seven days starting")} {spokenDate.format(new Date(weekStart))}. {calendarStatus}
       </p>
-      {availableDates.isError && <button type="button" className="underline" onClick={() => availableDates.refetch()}>Kalender erneut laden</button>}
+      {availableDates.isError && <button type="button" className="underline" onClick={() => availableDates.refetch()}>{t("Kalender erneut laden", "Reload calendar")}</button>}
       <div className="flex flex-wrap gap-2">{availableDates.data?.map((entry) => (
         <button key={entry.date} type="button" disabled={!entry.available} aria-disabled={busy || undefined}
           aria-label={spokenDate.format(new Date(entry.date))}
@@ -137,6 +141,7 @@ const feeLabel = (type: 'fixed' | 'percentage', value: number, priceCents?: numb
 function BookSelection({ business, items, signedIn, date, setDate, selectedServices }: {
   business: BusinessDetail; items: SelectionItem[]; signedIn: boolean; date: string; setDate: (date: string) => void; selectedServices: QuoteLine[];
 }) {
+  const { language, t } = useLanguage();
   const qc = useQueryClient();
   const [selected, setSelected] = useState('');
   const [accepted, setAccepted] = useState(false);
@@ -183,27 +188,27 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
   const lines = slot?.quote?.items ?? selectedServices;
   const total = slot?.quote?.priceCents ?? lines.reduce((sum, line) => sum + line.priceCents, 0);
   const treatmentMinutes = lines.reduce((sum, line) => sum + line.durationMinutes, 0);
-  if (confirm.isSuccess) return <p className="mt-4" role="status">Termin bestätigt. <Link className="underline" href="/konto">Meine Termine</Link></p>;
+  if (confirm.isSuccess) return <p className="mt-4" role="status">{t("Termin bestätigt.", "Appointment confirmed.")} <Link className="underline" href="/konto">{t("Meine Termine", "My appointments")}</Link></p>;
   return <div className="market-booking-grid mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
       <AvailableDays endpoint={`${base}/available-dates`} items={items} date={date}
         busy={search.isPending || confirm.isPending || waitlist.isPending} chooseDate={chooseDate} />
-      <Field id="booking-date" label="Terminkalender">
+      <Field id="booking-date" label={t("Terminkalender", "Appointment calendar")}>
         <input type="date" id="booking-date" className={inputCls} value={date} min={dateInZone(business.timezone)}
           disabled={confirm.isPending || waitlist.isPending}
           onChange={(e) => chooseDate(e.target.value)} />
       </Field>
       <PrimaryButton type="button" testId="booking-search" pending={search.isPending} disabled={!date || confirm.isPending || waitlist.isPending}
-        onClick={() => chooseDate(date)}>Verfügbarkeit prüfen</PrimaryButton>
+        onClick={() => chooseDate(date)}>{t("Verfügbarkeit prüfen", "Check availability")}</PrimaryButton>
       <p role="status" className="sr-only">
-        {search.isPending ? 'Termine werden gesucht …' : result?.slots.length ? 'Termine gefunden.' : ''}
+        {search.isPending ? t("Termine werden gesucht …", "Looking for appointments…") : result?.slots.length ? t("Termine gefunden.", "Appointments found.") : ''}
       </p>
       {result && <>
-        {result.professionalChoice?.individual && professionals.length > 0 && <Field id="booking-professional" label="Fachkraft">
+        {result.professionalChoice?.individual && professionals.length > 0 && <Field id="booking-professional" label={t("Fachkraft", "Professional")}>
           <select id="booking-professional" className={inputCls} value={professionalId} onChange={(event) => {
             setProfessionalId(event.target.value); setSelected(''); setAccepted(false); setKey(crypto.randomUUID());
           }}>
-            <option value="">{result.professionalChoice.any ? 'Beliebige verfügbare Fachkraft' : 'Bitte auswählen'}</option>
+            <option value="">{result.professionalChoice.any ? t("Beliebige verfügbare Fachkraft", "Any available professional") : t("Bitte auswählen", "Please select")}</option>
             {professionals.map((entry) => <option key={entry.employeeId} value={entry.employeeId}>{entry.employeeName}{entry.professionalTitle ? ` · ${entry.professionalTitle}` : ''}</option>)}
           </select>
         </Field>}
@@ -215,26 +220,26 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
             if (choice && result.professionalChoice?.individual && !result.professionalChoice.any && !professionalId) setProfessionalId(choice.employeeId);
             setSelected(value); setAccepted(false); confirm.reset(); setKey(crypto.randomUUID());
           }} />
-          : <p role="status">An diesem Tag sind keine Termine verfügbar.</p>}
-        {!signedIn ? <Link className="underline" href={`/sign-in?redirect_url=${encodeURIComponent(`/salons/${business.slug}`)}`}>Anmelden zum Buchen</Link>
+          : <p role="status">{t("An diesem Tag sind keine Termine verfügbar.", "No appointments are available on this date.")}</p>}
+        {!signedIn ? <Link className="underline" href={`/sign-in?redirect_url=${encodeURIComponent(`/salons/${business.slug}`)}`}>{t("Anmelden zum Buchen", "Sign in to book")}</Link>
           : !result.slots.length ? <PrimaryButton type="button" testId="booking-waitlist" pending={waitlist.isPending}
-            disabled={waitlist.isSuccess} onClick={() => waitlist.mutate()}>{waitlist.isSuccess ? 'Auf der Warteliste' : 'Auf die Warteliste setzen'}</PrimaryButton>
+            disabled={waitlist.isSuccess} onClick={() => waitlist.mutate()}>{waitlist.isSuccess ? t("Auf der Warteliste", "On the waiting list") : t("Auf die Warteliste setzen", "Join the waiting list")}</PrimaryButton>
           : result.policy && <>
-            {paymentMethod ? <p>Simulierte Zahlungsmethode hinterlegt.</p>
-              : methods.isError ? <button type="button" className="underline" onClick={() => methods.refetch()}>Zahlungsmethoden erneut laden</button>
+            {paymentMethod ? <p>{t("Simulierte Zahlungsmethode hinterlegt.", "Simulated payment method saved.")}</p>
+              : methods.isError ? <button type="button" className="underline" onClick={() => methods.refetch()}>{t("Zahlungsmethoden erneut laden", "Reload payment methods")}</button>
               : <PrimaryButton type="button" testId="setup-simulated-payment" pending={setupPayment.isPending} disabled={methods.isPending}
-                onClick={() => setupPayment.mutate()}>Simulierte Zahlungsmethode hinterlegen</PrimaryButton>}
+                onClick={() => setupPayment.mutate()}>{t("Simulierte Zahlungsmethode hinterlegen", "Add a simulated payment method")}</PrimaryButton>}
             <FormStatus error={setupPayment.error ? errorText(setupPayment.error) : null} />
-            <Field id="appointment-note" label="Hinweis zum Termin (optional)">
+            <Field id="appointment-note" label={t("Hinweis zum Termin (optional)", "Note for the appointment (optional)")}>
               <textarea id="appointment-note" className={inputCls} maxLength={500} value={appointmentNote}
                 onChange={(event) => { setAppointmentNote(event.target.value); setKey(crypto.randomUUID()); }} />
             </Field>
             <label className="flex items-start gap-2">
               <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
-              <span>Ich akzeptiere die Stornierungsbedingungen. Frist: {result.policy.noticeHours} Stunden.
-                Online-Umbuchung: bis {Math.max(result.policy.noticeHours, result.policy.rescheduleNoticeHours ?? 0)} Stunden vor Terminbeginn.
-                Späte Stornierung: {feeLabel(result.policy.lateFeeType, result.policy.lateFeeValue, slot ? total : undefined)}.
-                Nichterscheinen: {feeLabel(result.policy.noShowFeeType, result.policy.noShowFeeValue, slot ? total : undefined)}.
+              <span>{t("Ich akzeptiere die Stornierungsbedingungen. Frist:", "I accept the cancellation terms. Notice:")} {result.policy.noticeHours} {t("Stunden.", "hours.")}
+                {t("Online-Umbuchung: bis", "Online rescheduling: up to")} {Math.max(result.policy.noticeHours, result.policy.rescheduleNoticeHours ?? 0)} {t("Stunden vor Terminbeginn.", "hours before the appointment.")}
+                {t("Späte Stornierung:", "Late cancellation:")} {feeLabel(result.policy.lateFeeType, result.policy.lateFeeValue, slot ? total : undefined)}.
+                {t("Nichterscheinen:", "No-show:")} {feeLabel(result.policy.noShowFeeType, result.policy.noShowFeeValue, slot ? total : undefined)}.
                 {result.policy.exceptions && ` ${result.policy.exceptions}`}</span>
             </label>
           </>}
@@ -242,19 +247,19 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
       <FormStatus error={search.error || confirm.error || waitlist.error ? errorText(search.error ?? confirm.error ?? waitlist.error) : null} />
     </div>
     <div className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-      <section aria-label="Buchungsübersicht" className="market-detail-card space-y-3 rounded-2xl p-5">
-        <p className="font-medium">{lines.length === 1 ? '1 ausgewählte Leistung' : `${lines.length} ausgewählte Leistungen`}</p>
+      <section aria-label={t("Buchungsübersicht", "Booking summary")} className="market-detail-card space-y-3 rounded-2xl p-5">
+        <p className="font-medium">{lines.length === 1 ? t('1 ausgewählte Leistung', '1 selected service') : t(`${lines.length} ausgewählte Leistungen`, `${lines.length} selected services`)}</p>
         <ul className="space-y-1 text-sm">{lines.map((line, index) =>
-          <li key={index}>{[line.name, line.variantName, line.professionalName, `${line.durationMinutes} Min.`, formatCents(line.priceCents)].filter(Boolean).join(' · ')}</li>)}</ul>
-        <p>{slot ? 'Endbetrag' : 'Standardpreis'} · {formatCents(total)} · {treatmentMinutes} Min. Behandlung
-          {slot?.quote && ` · ${slot.quote.occupiedMinutes} Min. inkl. Puffer`}</p>
+          <li key={index}>{[line.name, line.variantName, line.professionalName, `${line.durationMinutes} Min.`, formatCents(line.priceCents, language)].filter(Boolean).join(' · ')}</li>)}</ul>
+        <p>{slot ? t('Endbetrag', 'Total') : t('Standardpreis', 'Standard price')} · {formatCents(total, language)} · {treatmentMinutes} {t("Min. Behandlung", "min treatment")}
+          {slot?.quote && ` · ${slot.quote.occupiedMinutes} ${t("Min. inkl. Puffer", "min incl. buffers")}`}</p>
         {slot && <div className="text-sm">
           <p>{business.name} · {business.address}, {business.postalCode} {business.city}</p>
-          <p>{appointmentLabel(slot.startsAt, business.timezone)} bis {appointmentLabel(slot.endsAt, business.timezone)}</p>
+          <p>{appointmentLabel(slot.startsAt, business.timezone, language)} {t("bis", "to")} {appointmentLabel(slot.endsAt, business.timezone, language)}</p>
         </div>}
         {signedIn && result?.slots.length && result.policy ? <div className="border-t border-border pt-3">
           <PrimaryButton type="button" testId="booking-confirm" pending={confirm.isPending} disabled={!slot || !accepted || !paymentMethod}
-              onClick={() => { if (slot) confirm.mutate({ slot, result }); }}>Termin bestätigen</PrimaryButton>
+              onClick={() => { if (slot) confirm.mutate({ slot, result }); }}>{t("Termin bestätigen", "Confirm appointment")}</PrimaryButton>
         </div> : null}
       </section>
     </div>
@@ -262,6 +267,7 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
 }
 
 function BookingReview({ booking }: { booking: Booking }) {
+  const { t } = useLanguage();
   const [rating, setRating] = useState('');
   const [comment, setComment] = useState('');
   const client = useQueryClient();
@@ -277,7 +283,7 @@ function BookingReview({ booking }: { booking: Booking }) {
     <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); review.mutate(); }}>
       <label className="block text-sm">Bewertung
         <select className={inputCls} required value={rating} onChange={(event) => setRating(event.target.value)}>
-          <option value="">Bitte auswählen</option>
+          <option value="">{t("Bitte auswählen", "Please select")}</option>
           {[5, 4, 3, 2, 1].map((value) => <option key={value} value={value}>{value}/5</option>)}
         </select>
       </label>
@@ -291,57 +297,62 @@ function BookingReview({ booking }: { booking: Booking }) {
 }
 
 export function AccountBookings() {
+  const { t } = useLanguage();
   const [status, setStatus] = useState('active');
   const filter = useRef<HTMLSelectElement>(null);
   const [announcement, setAnnouncement] = useState('');
   const list = useQuery({ queryKey: [...myBookingsKey, status], refetchInterval: 15000, refetchOnWindowFocus: 'always', queryFn: ({ signal }) => getBookingData<Booking[]>('/api/me/bookings?status=' + status, signal) });
-  return <div className="space-y-6"><Panel title="Meine Termine">
+  return <div className="space-y-6"><Panel title={t("Meine Termine", "My appointments")}>
     <label className="mb-4 grid gap-1">Terminstatus
       <select ref={filter} className={inputCls} value={status} onChange={(event) => {
         setStatus(event.target.value);
         setAnnouncement('');
       }}>
-        <option value="active">Alle außer storniert</option>
-        <option value="confirmed">Bestätigt</option>
-        <option value="cancelled">Storniert</option>
-        <option value="all">Alle Termine</option>
+        <option value="active">{t("Alle außer storniert", "All except cancelled")}</option>
+        <option value="confirmed">{t("Bestätigt", "Confirmed")}</option>
+        <option value="cancelled">{t("Storniert", "Cancelled")}</option>
+        <option value="all">{t("Alle Termine", "All appointments")}</option>
       </select>
     </label>
     <p role="status">{announcement}</p>
-    {list.isPending ? <p role="status">Termine werden geladen …</p>
-      : list.isError ? <button type="button" className="underline" onClick={() => list.refetch()}>Termine erneut laden</button>
+    {list.isPending ? <p role="status">{t("Termine werden geladen …", "Loading appointments…")}</p>
+      : list.isError ? <button type="button" className="underline" onClick={() => list.refetch()}>{t("Termine erneut laden", "Reload appointments")}</button>
       : list.data.length ? <ul className="grid gap-3">{list.data.map((booking) => <BookingRow key={booking.id} booking={booking} onCancelled={() => {
-        setAnnouncement('Termin storniert.');
+        setAnnouncement(t("Termin storniert.", "Appointment cancelled."));
         filter.current?.focus();
       }} />)}</ul>
-      : <p>Keine Termine für diesen Filter.</p>}
+      : <p>{t("Keine Termine für diesen Filter.", "No appointments match this filter.")}</p>}
   </Panel><CustomerWaitlist /></div>;
 }
 
 function PaymentHistoryPanel({ booking }: { booking: Booking }) {
+  const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const history = useQuery({
     queryKey: ['my-booking-payment-history', booking.id], enabled: open,
     queryFn: ({ signal }) => getBookingData<MyAppointmentPaymentHistory>('/api/me/bookings/' + booking.id + '/payment-history', signal),
   });
   return <details className="text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer underline">Zahlungsverlauf</summary>
+    <summary className="cursor-pointer underline">{t("Zahlungsverlauf", "Payment history")}</summary>
     {open && history.isPending && <p role="status">Zahlungen werden geladen.</p>}
     {history.isError && <button type="button" className="underline" onClick={() => history.refetch()}>Zahlungen erneut laden</button>}
-    {!!history.data?.packageCoveredCents && <p>Mit einem Paket bezahlt · {formatCents(history.data.packageCoveredCents)}</p>}
+    {!!history.data?.packageCoveredCents && <p>Mit einem Paket bezahlt · {formatCents(history.data.packageCoveredCents, language)}</p>}
     {history.data?.payments.length === 0 && !history.data.packageCoveredCents && <p>Keine Zahlungen erfasst.</p>}
     {!!history.data?.payments.length && <ul className="space-y-1">{history.data.payments.map((payment) => <li key={payment.id}>
-      <p>{payment.kind === 'deposit' ? 'Anzahlung' : 'Restzahlung'} · {formatCents(payment.amountCents)} ·
-        {payment.method === 'cash' ? ' Bar' : ' Simulierte Kartenzahlung'} · {appointmentLabel(payment.createdAt, booking.timezone)}</p>
-      {payment.discountCents > 0 && <p>Rabatt {formatCents(payment.discountCents)}</p>}
+      <p>{payment.kind === 'deposit' ? 'Anzahlung' : 'Restzahlung'} · {formatCents(payment.amountCents, language)} ·
+        {payment.method === 'cash' ? ' Bar' : ' Simulierte Kartenzahlung'} · {appointmentLabel(payment.createdAt, booking.timezone, language)}</p>
+      {payment.discountCents > 0 && <p>Rabatt {formatCents(payment.discountCents, language)}</p>}
       {history.data?.refunds.filter(({ paymentId }) => paymentId === payment.id).map((refund) => <p key={refund.id}>
-        Erstattung {formatCents(refund.amountCents)} · {appointmentLabel(refund.createdAt, booking.timezone)}
+        Erstattung {formatCents(refund.amountCents, language)} · {appointmentLabel(refund.createdAt, booking.timezone, language)}
       </p>)}
     </li>)}</ul>}
   </details>;
 }
 
+const englishStatus = { confirmed: 'Confirmed', cancelled: 'Cancelled', completed: 'Completed', no_show: 'No-show' };
+
 function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: () => void }) {
+  const { language, t } = useLanguage();
   const qc = useQueryClient();
   const [editing, setEditing] = useState(false);
   const editorId = useId();
@@ -377,7 +388,7 @@ function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: (
     setEditing(false);
     setSelected('');
     search.reset();
-    setAnnouncement('Termin umgebucht.');
+    setAnnouncement(t("Termin umgebucht.", "Appointment rescheduled."));
     editButton.current?.focus();
   } });
   const chooseDate = (next: string) => {
@@ -410,26 +421,26 @@ function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: (
   }, [canMove, deadline]);
   return <li className="market-appointment space-y-2">
     <div className="flex flex-wrap items-start justify-between gap-2">
-      <div><p className="font-display text-xl">{appointmentLabel(booking.startsAt, booking.timezone)}</p>
+      <div><p className="font-display text-xl">{appointmentLabel(booking.startsAt, booking.timezone, language)}</p>
         <p ref={statusLine} tabIndex={-1} className="text-sm font-medium">{booking.salon}</p></div>
-      <span className="market-status" data-status={booking.status}>{statusLabel[booking.status]}</span>
+      <span className="market-status" data-status={booking.status}>{language === 'en' ? englishStatus[booking.status] : statusLabel[booking.status]}</span>
     </div>
     {booking.status === 'completed' && <BookingReview booking={booking} />}
-    <p className="text-sm font-semibold">{formatCents(booking.priceCents)}</p>
+    <p className="text-sm font-semibold">{formatCents(booking.priceCents, language)}</p>
     {booking.appointmentNote && <p className="whitespace-pre-wrap break-words text-sm">{booking.appointmentNote}</p>}
     <p className="text-sm">{booking.items.map((item) => [item.name, item.variantName, item.professionalName].filter(Boolean).join(' · ')).join(', ')}</p>
     <PaymentHistoryPanel booking={booking} />
     {(booking.status === 'confirmed' || booking.status === 'cancelled') && <button type="button" className="text-sm underline"
       disabled={calendar.isPending} onClick={() => calendar.mutate()}>
-      {booking.status === 'cancelled' ? 'Kalenderstornierung herunterladen' : 'Zum Kalender hinzufügen'}
+      {booking.status === 'cancelled' ? t("Kalenderstornierung herunterladen", "Download calendar cancellation") : t("Zum Kalender hinzufügen", "Add to calendar")}
     </button>}
     {calendar.error && <FormStatus error={errorText(calendar.error)} />}
     {future && <div className="flex gap-4 text-sm">
       <button type="button" className="market-cancel" disabled={cancel.isPending || move.isPending}
-        onClick={() => { if (window.confirm('Termin wirklich stornieren?')) cancel.mutate(); }}>Stornieren</button>
+        onClick={() => { if (window.confirm(t("Termin wirklich stornieren?", "Cancel this appointment?"))) cancel.mutate(); }}>{t("Stornieren", "Cancel")}</button>
       {canMove && <button ref={editButton} type="button" className="market-reschedule" aria-expanded={editing} aria-controls={editorId}
         aria-disabled={cancel.isPending || move.isPending || undefined}
-        onClick={() => { if (!cancel.isPending && !move.isPending) setEditing(!editing); }}>Umbuchen</button>}
+        onClick={() => { if (!cancel.isPending && !move.isPending) setEditing(!editing); }}>{t("Umbuchen", "Reschedule")}</button>}
     </div>}
     {canMove && <div id={editorId} hidden={!editing} className="space-y-3" onKeyDown={(event) => {
       if (event.key !== 'Escape' || move.isPending || !event.currentTarget.contains(event.target as Node)) return;
@@ -437,7 +448,7 @@ function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: (
       setEditing(false);
       editButton.current?.focus();
     }}>
-      <p className="text-sm">Wähle einen neuen Termin. Deine Buchung und der Preis bleiben bestehen.</p>
+      <p className="text-sm">{t("Wähle einen neuen Termin. Deine Buchung und der Preis bleiben bestehen.", "Choose a new time. Your booking and price stay the same.")}</p>
       {editing && <AvailableDays endpoint={`${path}/available-dates`} date={date || dateInZone(booking.timezone)}
         busy={search.isPending || move.isPending} chooseDate={chooseDate} />}
       <label className="grid gap-1">Terminkalender
@@ -445,15 +456,15 @@ function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: (
           onChange={(e) => chooseDate(e.target.value)} />
       </label>
       <button type="button" className="underline" disabled={!date} aria-disabled={search.isPending || undefined}
-        onClick={() => { if (!search.isPending) search.mutate(date); }}>Termine suchen</button>
+        onClick={() => { if (!search.isPending) search.mutate(date); }}>{t("Termine suchen", "Find appointments")}</button>
       {search.data?.slots.length ? <SlotPicker slots={search.data.slots} zone={booking.timezone} selected={selected} onChange={setSelected} />
         : null}
       <PrimaryButton type="button" testId="reschedule-confirm" pending={move.isPending} disabled={!slot}
-        onClick={() => { if (slot) move.mutate(slot); }}>Umbuchung bestätigen</PrimaryButton>
+        onClick={() => { if (slot) move.mutate(slot); }}>{t("Umbuchung bestätigen", "Confirm reschedule")}</PrimaryButton>
     </div>}
     <p role="status" className={editing && search.data && !search.data.slots.length ? 'text-sm' : 'sr-only'}>
-      {editing && search.isPending ? 'Termine werden gesucht …'
-        : editing && search.data ? search.data.slots.length ? 'Freie Termine gefunden.' : 'Keine freien Termine.'
+      {editing && search.isPending ? t("Termine werden gesucht …", "Looking for appointments…")
+        : editing && search.data ? search.data.slots.length ? t("Freie Termine gefunden.", "Available appointments found.") : t("Keine freien Termine.", "No available appointments.")
           : announcement}
     </p>
     <BookingHistory booking={booking} path={path} />
@@ -462,6 +473,7 @@ function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: (
 }
 
 function BookingHistory({ booking, path }: { booking: Booking; path: string }) {
+  const { language, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const history = useQuery({
     queryKey: [...myBookingsKey, booking.id, 'events', booking.status, booking.startsAt],
@@ -469,12 +481,12 @@ function BookingHistory({ booking, path }: { booking: Booking; path: string }) {
     enabled: open,
   });
   return <div className="text-sm">
-    <button type="button" className="underline" aria-expanded={open} onClick={() => setOpen(!open)}>Verlauf</button>
-    {open && (history.isPending ? <p role="status">Verlauf wird geladen …</p>
-      : history.isError ? <button type="button" className="ml-3 underline" onClick={() => history.refetch()}>Verlauf erneut laden</button>
+    <button type="button" className="underline" aria-expanded={open} onClick={() => setOpen(!open)}>{t("Verlauf", "History")}</button>
+    {open && (history.isPending ? <p role="status">{t("Verlauf wird geladen …", "Loading history…")}</p>
+      : history.isError ? <button type="button" className="ml-3 underline" onClick={() => history.refetch()}>{t("Verlauf erneut laden", "Reload history")}</button>
       : <ul className="mt-2 space-y-1">{history.data.map((event, index) => <li key={`${event.kind}/${event.createdAt}/${index}`}>
-        {appointmentLabel(event.createdAt, booking.timezone)} · {event.kind === 'rescheduled' ? 'Umgebucht' : statusLabel[event.kind]}
-        {!!event.estimatedFeeCents && ` · Mögliche Gebühr: ${formatCents(event.estimatedFeeCents)}`}
+        {appointmentLabel(event.createdAt, booking.timezone, language)} · {event.kind === 'rescheduled' ? t("Umgebucht", "Rescheduled") : (language === 'en' ? englishStatus : statusLabel)[event.kind]}
+        {!!event.estimatedFeeCents && ` · Mögliche Gebühr: ${formatCents(event.estimatedFeeCents, language)}`}
       </li>)}</ul>)}
   </div>;
 }

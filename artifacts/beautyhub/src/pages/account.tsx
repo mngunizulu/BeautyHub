@@ -1,3 +1,4 @@
+import { useLanguage } from '@/lib/language';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'wouter';
 import { useClerk } from '@clerk/react';
@@ -20,20 +21,21 @@ import { AuthSkeleton } from '@/lib/auth';
 import { errorText, roleLabel } from '@/lib/api';
 
 export default function AccountPage() {
+  const { t } = useLanguage();
   const profile = useGetMyProfile({ query: { queryKey: getGetMyProfileQueryKey() } });
   if (profile.isLoading) return <AuthSkeleton />;
   if (profile.isError || !profile.data) return <div className="mx-auto max-w-3xl px-5 pt-12"><ErrorState title="Konto konnte nicht geladen werden." onRetry={() => profile.refetch()} /></div>;
   const p = profile.data;
   return (
     <div className="mx-auto max-w-6xl px-5 pt-10">
-      <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground rise">Mein Konto</p>
-      <h1 className="mt-2 font-display text-5xl sm:text-6xl rise" data-testid="text-account-heading">Hallo, <span className="market-wine">{p.displayName || 'du'}.</span></h1>
+      <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground rise">{t("Mein Konto", "My account")}</p>
+      <h1 className="mt-2 font-display text-5xl sm:text-6xl rise" data-testid="text-account-heading">{t("Hallo, ", "Hello, ")}<span className="market-wine">{p.displayName || 'du'}.</span></h1>
       {p.isPlatformAdmin && <Link href="/admin/bewertungen" className="mt-4 inline-block underline">Bewertungsmoderation</Link>}
-      <Link href="/konto/support" className="mt-4 inline-block underline">Meine Supportanfragen</Link>
+      <Link href="/konto/support" className="mt-4 inline-block underline">{t("Meine Supportanfragen", "My support requests")}</Link>
       {p.isPlatformAdmin && <Link href="/admin/startseite" className="ml-4 mt-4 inline-block underline">Startseitengalerie</Link>}
-      {p.isPlatformAdmin && <Link href="/admin/plattform" className="ml-4 mt-4 inline-block underline">Plattformübersicht</Link>}
+      {p.isPlatformAdmin && <Link href="/admin/plattform" className="ml-4 mt-4 inline-block underline">{t("Plattformübersicht", "Platform overview")}</Link>}
       {p.isPlatformAdmin && <Link href="/admin/support" className="ml-4 mt-4 inline-block underline">Supportfälle</Link>}
-      {p.isPlatformAdmin && <Link href="/admin/kunden" className="ml-4 mt-4 inline-block underline">Kundenkonten</Link>}
+      {p.isPlatformAdmin && <Link href="/admin/kunden" className="ml-4 mt-4 inline-block underline">{t("Kundenkonten", "Customer accounts")}</Link>}
       {p.isPlatformAdmin && <Link href="/admin/betriebe" className="ml-4 mt-4 inline-block underline">Betriebe verwalten</Link>}
       {p.isPlatformAdmin && <Link href="/admin/tarife" className="ml-4 mt-4 inline-block underline">Geschäftstarife verwalten</Link>}
       {p.deletionRequested && <p className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm" data-testid="text-deletion-pending">Deine Löschanfrage liegt vor und wird geprüft. Bis zur Bearbeitung bleibt dein Konto nutzbar.</p>}
@@ -57,6 +59,7 @@ export default function AccountPage() {
 }
 
 function ProfileForm() {
+  const { t } = useLanguage();
   const qc = useQueryClient();
   const { openUserProfile } = useClerk();
   const { data: p } = useGetMyProfile({ query: { queryKey: getGetMyProfileQueryKey() } });
@@ -78,14 +81,14 @@ function ProfileForm() {
     e.preventDefault(); setErr(null); setOk(null);
     if (nameErr || phoneErr) { setErr('Bitte prüfe die markierten Felder.'); return; }
     update.mutate({ data: { displayName: form.displayName.trim(), phone: form.phone.trim(), emailNotifications: form.emailNotifications, emailLanguage: form.emailLanguage, bookingEmailsEnabled: form.bookingEmailsEnabled, marketingConsent: form.marketingConsent } }, {
-      onSuccess: (u) => { qc.setQueryData(getGetMyProfileQueryKey(), u); qc.invalidateQueries({ queryKey: getGetSessionQueryKey() }); setOk('Profil gespeichert.'); },
+      onSuccess: (u) => { qc.setQueryData(getGetMyProfileQueryKey(), u); qc.invalidateQueries({ queryKey: getGetSessionQueryKey() }); setOk(t("Profil gespeichert.", "Profile saved.")); },
       onError: (e2) => setErr(errorText(e2)),
     });
   };
   return (
     <Panel title="Profil & Einstellungen" kicker="Persönlich">
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <Field id="account-email" label="E-Mail-Adresse" hint={p.emailVerified ? 'Bestätigt. Wird über deinen Anmeldeanbieter verwaltet.' : 'Noch nicht bestätigt. Wird über deinen Anmeldeanbieter verwaltet.'}>
+        <Field id="account-email" label={t("E-Mail-Adresse", "Email address")} hint={p.emailVerified ? 'Bestätigt. Wird über deinen Anmeldeanbieter verwaltet.' : 'Noch nicht bestätigt. Wird über deinen Anmeldeanbieter verwaltet.'}>
           <div className="flex gap-2">
             <input id="account-email" value={p.email} readOnly className={`${inputCls} bg-muted`} data-testid="input-email" />
             <button type="button" onClick={() => openUserProfile()} className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border px-3 text-sm hover:bg-secondary" data-testid="button-provider-settings"><ExternalLink className="h-3.5 w-3.5" />Anmeldedaten</button>
@@ -95,21 +98,21 @@ function ProfileForm() {
           <Field id="account-name" label="Anzeigename" error={nameErr}>
             <input id="account-name" value={form.displayName} maxLength={100} onChange={(e) => setForm({ ...form, displayName: e.target.value })} className={inputCls} aria-invalid={!!nameErr} data-testid="input-display-name" />
           </Field>
-          <Field id="account-phone" label="Telefon (optional)" error={phoneErr}>
+          <Field id="account-phone" label={t("Telefon (optional)", "Phone (optional)")} error={phoneErr}>
             <input id="account-phone" type="tel" value={form.phone} maxLength={30} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+49 30 1234567" className={inputCls} data-testid="input-phone" />
           </Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Check id="booking-emails" label="Buchungs-E-Mails" hint="Bestätigungen, Umbuchungen und Stornierungen per E-Mail erhalten"
+          <Check id="booking-emails" label={t("Buchungs-E-Mails", "Booking emails")} hint="Bestätigungen, Umbuchungen und Stornierungen per E-Mail erhalten"
             checked={form.bookingEmailsEnabled} onChange={(v) => setForm({ ...form, bookingEmailsEnabled: v })} />
-          <Field id="email-language" label="Sprache für Buchungs-E-Mails">
+          <Field id="email-language" label={t("Sprache für Buchungs-E-Mails", "Booking email language")}>
             <select id="email-language" className={inputCls} value={form.emailLanguage} onChange={(event) =>
               setForm({ ...form, emailLanguage: event.target.value === 'en' ? 'en' : 'de' })}>
               <option value="de">Deutsch</option>
               <option value="en">English</option>
             </select>
           </Field>
-          <Check id="email-notifications" label="E-Mail-Benachrichtigungen" hint="Optionale Hinweise und Erinnerungen" checked={form.emailNotifications} onChange={(v) => setForm({ ...form, emailNotifications: v })} />
+          <Check id="email-notifications" label={t("E-Mail-Benachrichtigungen", "Email notifications")} hint="Optionale Hinweise und Erinnerungen" checked={form.emailNotifications} onChange={(v) => setForm({ ...form, emailNotifications: v })} />
           <Check id="marketing-consent" label="Neuigkeiten von BeautyHub" hint="Jederzeit widerrufbar" checked={form.marketingConsent} onChange={(v) => setForm({ ...form, marketingConsent: v })} />
         </div>
         <FormStatus error={err} success={ok} />
@@ -120,9 +123,10 @@ function ProfileForm() {
 }
 
 function OrganizationsTeaser() {
+  const { t } = useLanguage();
   const orgs = useListMyOrganizations({ query: { queryKey: getListMyOrganizationsQueryKey() } });
   return (
-    <Panel title="Meine Betriebe" kicker="Mitgliedschaften" actions={<Link href="/unternehmen" className="inline-flex items-center gap-1 text-sm text-primary hover:underline" data-testid="link-organizations">Alle verwalten<ArrowUpRight className="h-3.5 w-3.5" /></Link>}>
+    <Panel title={t("Meine Betriebe", "My businesses")} kicker="Mitgliedschaften" actions={<Link href="/unternehmen" className="inline-flex items-center gap-1 text-sm text-primary hover:underline" data-testid="link-organizations">Alle verwalten<ArrowUpRight className="h-3.5 w-3.5" /></Link>}>
       {orgs.isLoading ? <div className="h-16 animate-pulse rounded-xl bg-muted" /> : orgs.isError ? <ErrorState onRetry={() => orgs.refetch()} /> : orgs.data?.length ? (
         <ul className="divide-y divide-dashed divide-border">
           {orgs.data.map((o) => (
@@ -140,9 +144,10 @@ function OrganizationsTeaser() {
 }
 
 function PaymentPanel() {
+  const { t } = useLanguage();
   const pm = useListMyPaymentMethods({ query: { queryKey: getListMyPaymentMethodsQueryKey() } });
   return (
-    <Panel title="Zahlungsmethoden" kicker="Vorbereitet">
+    <Panel title={t("Zahlungsmethoden", "Payment methods")} kicker="Vorbereitet">
       <div className="rounded-xl bg-secondary/70 p-4 text-sm demo-stripe">
         <p className="flex items-center gap-2 font-semibold"><CreditCard className="h-4 w-4" />Noch keine Karten hinterlegbar</p>
         <p className="mt-1 text-muted-foreground">Karten werden später ausschließlich über einen zertifizierten Zahlungsanbieter gespeichert. BeautyHub sieht oder speichert niemals Kartennummern oder Prüfziffern. Bis dahin gibt es hier bewusst kein Eingabefeld.</p>

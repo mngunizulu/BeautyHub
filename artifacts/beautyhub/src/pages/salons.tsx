@@ -1,13 +1,18 @@
-import { useMemo, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { SearchX } from 'lucide-react';
 import { type ListBusinessesParams, useListCategories, getListCategoriesQueryKey, useListBusinesses, getListBusinessesQueryKey, useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey } from '@workspace/api-client-react';
 import { BusinessCard, CardSkeleton, FilterBar, type Filters } from '@/components/catalog';
+import { ServicesMap, hasCoordinates } from '@/components/services-map';
+import { categoryLabel, useLanguage } from '@/lib/language';
 import { ErrorState } from '@/components/site';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export default function Salons() {
+  const { language, t } = useLanguage();
   const search = useSearch();
+  const [activeId, setActiveId] = useState<string>();
+  const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
   const [, navigate] = useLocation();
   const filters = useMemo<Filters>(() => {
     const p = new URLSearchParams(search);
@@ -51,43 +56,50 @@ export default function Salons() {
   const categories = useListCategories({ query: { queryKey: getListCategoriesQueryKey() } });
   const active = Object.keys(params).length > 0;
   const count = list.data?.length ?? 0;
+  const points = useMemo(() => list.data?.filter(hasCoordinates) ?? [], [list.data]);
+  const selected = points.some(({ id }) => id === activeId) ? activeId : undefined;
+  const showResult = (id: string) => {
+    setActiveId(id);
+    setMobileView('list');
+    requestAnimationFrame(() => document.getElementById('service-result-' + id)?.scrollIntoView({ block: 'nearest' }));
+  };
 
   return (
     <div className="mx-auto max-w-7xl px-5 pt-10">
-      <div className="market-page-heading"><h1 className="font-display text-5xl sm:text-6xl rise">Salons <span className="italic text-primary">entdecken</span></h1>
-      <p className="mt-3 max-w-xl text-muted-foreground">Finde Salons nach Kategorie, Stadt, Leistung oder Preis.</p></div>
+      <div className="market-page-heading"><h1 className="font-display text-5xl sm:text-6xl rise">Services</h1>
+      <p className="mt-3 max-w-xl text-muted-foreground">{t("Finde Salons nach Kategorie, Stadt, Leistung oder Preis.", "Find businesses by category, city, service or price.")}</p></div>
       <div className="mt-8"><FilterBar value={filters} cities={summary.data?.cities ?? []} onChange={setFilters} editorial /></div>
       <form key={JSON.stringify([service, maxPriceCents, requestedDate, filters.category])} onSubmit={submitServiceFilters} className="market-filter-panel mt-4 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">
-          Leistung
+          {t("Leistung", "Service")}
           <input name="service" type="search" maxLength={100} defaultValue={service} className="rounded-xl border border-border bg-card px-3 py-2" />
         </label>
         <label className="grid gap-1 text-sm">
-          Höchstpreis in €
+          {t("Höchstpreis in €", "Maximum price in €")}
           <input name="maxPrice" type="number" min={0} max={100000} step={0.01} defaultValue={maxPriceCents === undefined ? '' : maxPriceCents / 100} className="w-36 rounded-xl border border-border bg-card px-3 py-2" />
         </label>
         <label className="space-y-1 text-sm">
-          <span className="block">Verfügbar am</span>
+          <span className="block">{t("Verfügbar am", "Available on")}</span>
           <input name="date" type="date" defaultValue={requestedDate} className="rounded-xl border border-border bg-card px-3 py-2" />
         </label>
         <div className="grid w-full gap-1 text-sm sm:w-48">
-          <label htmlFor="salon-category">Kategorie</label>
+          <label htmlFor="salon-category">{t("Kategorie", "Category")}</label>
           <Select name="category" defaultValue={filters.category || 'all'}>
             <SelectTrigger id="salon-category" className="w-full bg-card">
-              <SelectValue placeholder="Alle Kategorien" />
+              <SelectValue placeholder={t("Alle Kategorien", "All categories")} />
             </SelectTrigger>
             <SelectContent style={{ maxHeight: 'min(13rem, var(--radix-select-content-available-height))' }}>
-              <SelectItem value="all">Alle Kategorien</SelectItem>
-              {categories.data?.map(({ slug, name }) => <SelectItem value={slug} key={slug}>{name}</SelectItem>)}
+              <SelectItem value="all">{t("Alle Kategorien", "All categories")}</SelectItem>
+              {categories.data?.map(({ slug, name }) => <SelectItem value={slug} key={slug}>{categoryLabel(slug, name, language)}</SelectItem>)}
             </SelectContent>
           </Select>
-          {categories.isError && <button type="button" onClick={() => void categories.refetch()} className="text-left underline">Kategorien erneut laden</button>}
+          {categories.isError && <button type="button" onClick={() => void categories.refetch()} className="text-left underline">{t("Kategorien erneut laden", "Reload categories")}</button>}
         </div>
-        <button type="submit" className="rounded-xl border border-border px-4 py-2 text-sm">Filter anwenden</button>
+        <button type="submit" className="rounded-xl border border-border px-4 py-2 text-sm">{t("Filter anwenden", "Apply filters")}</button>
       </form>
       <div className="mt-8 flex items-center justify-between border-b border-border pb-3 text-sm" aria-live="polite">
-        <span data-testid="text-result-count">{list.isLoading ? 'Suche läuft …' : list.isError ? '' : `${count} ${count === 1 ? 'Betrieb' : 'Betriebe'} gefunden`}</span>
-        {active && <button onClick={reset} className="underline underline-offset-4 hover:text-primary" data-testid="button-reset-filters">Filter zurücksetzen</button>}
+        <span data-testid="text-result-count">{list.isLoading ? t("Suche läuft …", "Searching…") : list.isError ? '' : t(`${count} ${count === 1 ? 'Betrieb' : 'Betriebe'} gefunden`, `${count} ${count === 1 ? 'business' : 'businesses'} found`)}</span>
+        {active && <button onClick={reset} className="underline underline-offset-4 hover:text-primary" data-testid="button-reset-filters">{t("Filter zurücksetzen", "Reset filters")}</button>}
       </div>
       <div className="mt-8">
         {list.isError ? <ErrorState onRetry={() => list.refetch()} /> : list.isLoading ? (
@@ -95,12 +107,35 @@ export default function Salons() {
         ) : count === 0 ? (
           <div className="rounded-[1.5rem] border border-dashed border-border bg-card px-6 py-16 text-center" data-testid="state-empty">
             <SearchX className="mx-auto h-8 w-8 text-accent" aria-hidden />
-            <p className="mt-4 font-display text-3xl">Hier ist noch niemand.</p>
-            <p className="mx-auto mt-2 max-w-md text-muted-foreground">Für diese Auswahl gibt es im Entwicklungskatalog keinen Betrieb. Versuch eine andere Kategorie oder entferne Filter.</p>
-            <button onClick={reset} className="mt-6 rounded-full bg-primary px-6 py-3 text-primary-foreground active:scale-95" data-testid="button-empty-reset">Alle Salons zeigen</button>
+            <p className="mt-4 font-display text-3xl">{t("Hier ist noch niemand.", "No businesses found")}</p>
+            <p className="mx-auto mt-2 max-w-md text-muted-foreground">{t("Für diese Auswahl gibt es im Entwicklungskatalog keinen Betrieb. Versuch eine andere Kategorie oder entferne Filter.", "Try another category or clear your filters.")}</p>
+            <button onClick={reset} className="mt-6 rounded-full bg-primary px-6 py-3 text-primary-foreground active:scale-95" data-testid="button-empty-reset">{t("Alle Salons zeigen", "Show all businesses")}</button>
           </div>
         ) : (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{list.data!.map((b, i) => <BusinessCard key={b.id} b={b} index={i} editorial />)}</div>
+          <>
+            <div className="mb-3 flex gap-2 lg:hidden" aria-label={t('Ergebnisansicht', 'Result view')}>
+              <button type="button" aria-pressed={mobileView === 'list'} className="rounded-full border px-4 py-2 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                onClick={() => setMobileView('list')}>{t('Liste', 'List')}</button>
+              <button type="button" aria-pressed={mobileView === 'map'} className="rounded-full border px-4 py-2 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                onClick={() => setMobileView('map')}>{t('Karte', 'Map')}</button>
+            </div>
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+              <ul aria-label={t('Suchergebnisse', 'Search results')} className={`grid content-start gap-3 pb-2 sm:grid-cols-2 lg:grid lg:max-h-[min(68vh,42rem)] lg:overflow-y-auto lg:p-1 ${mobileView === 'list' ? '' : 'hidden'}`}>
+                {list.data!.map((business) => (
+                  <li key={business.id} id={'service-result-' + business.id}
+                    className={selected === business.id ? 'rounded-xl ring-2 ring-primary' : undefined}>
+                    <BusinessCard b={business} editorial onLocate={hasCoordinates(business) ? () => {
+                      setActiveId(business.id);
+                      setMobileView('map');
+                    } : undefined} />
+                  </li>
+                ))}
+              </ul>
+              <div className={mobileView === 'map' ? '' : 'hidden lg:block'}>
+                <ServicesMap points={points} selected={selected} onSelect={showResult} />
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>

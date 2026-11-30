@@ -1,9 +1,11 @@
+import { enUS } from '@clerk/localizations';
+import { LanguageProvider, useLanguage } from '@/lib/language';
 import { PaletteSync } from '@/components/palette-sync';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ClerkProvider } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
-import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
+import { Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -56,6 +58,7 @@ const queryClient = new QueryClient({
   },
 });
 
+const AdminSystem = () => <RequireAuth><SystemPage /></RequireAuth>;
 const CustomerSupport = () => <RequireAuth><SupportPage /></RequireAuth>;
 const AdminHomepageGallery = () => <RequireAuth><PlatformHomepageGallery /></RequireAuth>;
 const AdminOverview = () => <RequireAuth><PlatformOverview /></RequireAuth>;
@@ -94,7 +97,8 @@ function Router() {
             <Route path="/unternehmen" component={Organizations} />
             <Route path="/unternehmen/:organizationId" component={Workspace} />
             <Route path="/einladung" component={InvitationPage} />
-            <Route path="/system" component={SystemPage} />
+            <Route path="/admin/system" component={AdminSystem} />
+            <Route path="/system"><Redirect to="/admin/system" replace /></Route>
             <Route component={NotFound} />
           </Switch>
         </Suspense>
@@ -110,6 +114,7 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
 
 function ClerkProviderWithRoutes() {
   const [, setLocation] = useLocation();
+  const { language } = useLanguage();
   return (
     <ClerkProvider
       publishableKey={clerkPubKey}
@@ -117,7 +122,7 @@ function ClerkProviderWithRoutes() {
       appearance={clerkAppearance}
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}
-      localization={clerkLocalization}
+      localization={language === "en" ? enUS : clerkLocalization}
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
@@ -138,7 +143,7 @@ function ClerkProviderWithRoutes() {
 function App() {
   return (
     <WouterRouter base={basePath}>
-      <ClerkProviderWithRoutes />
+      <LanguageProvider><ClerkProviderWithRoutes /></LanguageProvider>
     </WouterRouter>
   );
 }

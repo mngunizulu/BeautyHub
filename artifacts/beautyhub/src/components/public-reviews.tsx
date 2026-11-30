@@ -1,3 +1,4 @@
+import { useLanguage } from '@/lib/language';
 import { useAuth } from '@clerk/react';
 import { useMutation } from '@tanstack/react-query';
 import { FormStatus, PrimaryButton, inputCls } from '@/components/forms';
@@ -11,24 +12,25 @@ const dateLabel = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZo
 const ratingLabel = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 
 export function PublicReviews({ slug }: { slug: string }) {
+  const { t } = useLanguage();
   const { userId } = useAuth();
   const [sort, setSort] = useState<ReviewSort>('newest');
   const [offset, setOffset] = useState(0);
   const query = useListPublicBusinessReviews(slug, { sort, offset });
   return <section className="mt-10" aria-labelledby="salon-reviews">
-    <h2 id="salon-reviews" className="font-display text-3xl">Bewertungen</h2>
+    <h2 id="salon-reviews" className="font-display text-3xl">{t("Bewertungen", "Reviews")}</h2>
     {query.isPending && <p role="status">Bewertungen werden geladen …</p>}
     {query.isError && <button type="button" className="underline" onClick={() => query.refetch()}>Bewertungen erneut laden</button>}
-    {query.data?.count === 0 && <p className="mt-3 text-muted-foreground">Noch keine veröffentlichten Bewertungen.</p>}
+    {query.data?.count === 0 && <p className="mt-3 text-muted-foreground">{t("Noch keine veröffentlichten Bewertungen.", "No published reviews yet.")}</p>}
     {!!query.data?.count && <div className="mt-3 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p><strong>{ratingLabel.format(query.data.average!)}/5</strong> · {query.data.count} {query.data.count === 1 ? 'Bewertung' : 'Bewertungen'}</p>
+        <p><strong>{ratingLabel.format(query.data.average!)}/5</strong> · {query.data.count} {query.data.count === 1 ? 'Bewertung' : t("Bewertungen", "Reviews")}</p>
         <label className="flex items-center gap-2">Sortieren
           <select className="rounded-md border border-border bg-background p-2" value={sort}
             onChange={(event) => { setSort(event.target.value as ReviewSort); setOffset(0); }}>
-            <option value="newest">Neueste zuerst</option>
-            <option value="highest">Höchste Bewertung</option>
-            <option value="lowest">Niedrigste Bewertung</option>
+            <option value="newest">{t("Neueste zuerst", "Newest first")}</option>
+            <option value="highest">{t("Höchste Bewertung", "Highest rating")}</option>
+            <option value="lowest">{t("Niedrigste Bewertung", "Lowest rating")}</option>
           </select>
         </label>
       </div>
