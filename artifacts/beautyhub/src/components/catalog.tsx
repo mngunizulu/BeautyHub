@@ -105,7 +105,7 @@ export function FilterBar({ value, cities, onChange, showCategories = true, edit
         className={`flex flex-col gap-2 rounded-[1.4rem] border border-border bg-card p-2 shadow-md sm:flex-row ${editorial ? "market-search" : ""}`}>
         {editorial ? cityField : searchField}
         {editorial ? searchField : cityField}
-        <button type="submit" className="rounded-2xl bg-primary px-6 py-3 text-primary-foreground transition-transform active:scale-95" data-testid="button-search">{editorial ? "Jetzt buchen" : "Suchen"}</button>
+        <button type="submit" className="rounded-2xl bg-primary px-6 py-3 text-primary-foreground transition-transform active:scale-95" data-testid="button-search">{editorial && !showCategories ? "Jetzt buchen" : "Suchen"}</button>
       </form>
       {showCategories && <div className="flex flex-wrap gap-2" role="group" aria-label="Kategorie">
         <Chip active={!value.category} onClick={() => onChange({ ...value, category: '' })} testId="chip-category-all">Alle</Chip>

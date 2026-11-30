@@ -92,7 +92,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   return (
-    <div className={`flex min-h-[100dvh] flex-col ${loc === "/" ? "market-layout" : ""}`}>
+    <div className={`flex min-h-[100dvh] flex-col ${loc === "/" ? "market-layout" : loc.startsWith("/salons") || loc.startsWith("/konto") || loc.startsWith("/unternehmen") || loc.startsWith("/admin") ? "market-interior" : ""}`}>
       <a href="#inhalt" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">Zum Inhalt springen</a>
       {loc !== '/' && <div className="demo-stripe border-b border-accent/40 bg-secondary text-center font-mono text-[11px] py-1.5 px-4" data-testid="text-stage-banner">
         Konten, Marktplatz und Betriebsverwaltung aktiv · Demo-Betriebe sind gekennzeichnet

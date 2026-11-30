@@ -90,7 +90,7 @@ export default function WorkspacePage() {
         {ws.isDemo && <DemoBadge />}
       </header>
       <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[230px_minmax(0,1fr)]">
-        <nav aria-label="Betriebsbereiche" className="min-w-0 lg:sticky lg:top-24 lg:h-fit">
+        <nav aria-label="Betriebsbereiche" className="market-workspace-nav min-w-0 lg:sticky lg:top-24 lg:h-fit">
           <ul className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
             {SECTIONS.filter((s) => valid.includes(s.key)).map((s) => {
               const Icon = s.icon; const on = section === s.key;

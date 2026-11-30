@@ -51,10 +51,10 @@ export default function Salons() {
 
   return (
     <div className="mx-auto max-w-7xl px-5 pt-10">
-      <h1 className="font-display text-5xl sm:text-6xl rise">Salons <span className="italic text-primary">entdecken</span></h1>
-      <p className="mt-3 max-w-xl text-muted-foreground">Finde Salons nach Kategorie, Stadt, Leistung oder Preis.</p>
-      <div className="mt-8"><FilterBar value={filters} cities={summary.data?.cities ?? []} onChange={setFilters} /></div>
-      <form key={JSON.stringify([service, maxPriceCents, requestedDate])} onSubmit={submitServiceFilters} className="mt-4 flex flex-wrap items-end gap-3">
+      <div className="market-page-heading"><h1 className="font-display text-5xl sm:text-6xl rise">Salons <span className="italic text-primary">entdecken</span></h1>
+      <p className="mt-3 max-w-xl text-muted-foreground">Finde Salons nach Kategorie, Stadt, Leistung oder Preis.</p></div>
+      <div className="mt-8"><FilterBar value={filters} cities={summary.data?.cities ?? []} onChange={setFilters} editorial /></div>
+      <form key={JSON.stringify([service, maxPriceCents, requestedDate])} onSubmit={submitServiceFilters} className="market-filter-panel mt-4 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">
           Leistung
           <input name="service" type="search" maxLength={100} defaultValue={service} className="rounded-xl border border-border bg-card px-3 py-2" />
@@ -84,7 +84,7 @@ export default function Salons() {
             <button onClick={reset} className="mt-6 rounded-full bg-primary px-6 py-3 text-primary-foreground active:scale-95" data-testid="button-empty-reset">Alle Salons zeigen</button>
           </div>
         ) : (
-          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{list.data!.map((b, i) => <BusinessCard key={b.id} b={b} index={i} />)}</div>
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">{list.data!.map((b, i) => <BusinessCard key={b.id} b={b} index={i} editorial />)}</div>
         )}
       </div>
     </div>

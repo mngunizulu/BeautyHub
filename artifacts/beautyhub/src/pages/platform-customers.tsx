@@ -33,7 +33,7 @@ export default function PlatformCustomers() {
   });
 
   return <div className="mx-auto max-w-3xl space-y-4 px-5 py-10">
-    <h1 className="font-display text-4xl">Kundenkonten und Löschanfragen</h1>
+    <h1 className="market-page-heading font-display text-4xl">Kundenkonten und Löschanfragen</h1>
     <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
       event.preventDefault();
       setFilters((current) => ({ ...current, search: term.trim(), offset: 0 }));

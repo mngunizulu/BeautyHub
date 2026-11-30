@@ -288,7 +288,7 @@ test("customer books and reschedules multiple services and the business calendar
       if (voucherCase) expect(receiptText).toContain("Gutscheinrabatt 5,00");
       if (process.env.BEAUTYHUB_E2E_RETAIL_REFUND === "1") expect(receiptText).toContain("Nach Erstattungen 17,50");
     }
-    await page.getByRole("link", { name: "Meine Termine", exact: true }).click();
+    await page.locator("#salon-booking").getByRole("link", { name: "Meine Termine", exact: true }).click();
     const confirmed = page.getByRole("listitem").filter({ hasText: "Bestätigt" }).filter({ hasText: "QA Treatment" }).filter({ hasText: "QA Add-on" });
     await expect(confirmed).toBeVisible();
     if (process.env.BEAUTYHUB_E2E_BOOKING_NOTES === "1") {

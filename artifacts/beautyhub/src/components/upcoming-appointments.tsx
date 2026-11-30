@@ -28,15 +28,16 @@ export function UpcomingAppointments({ organizationId }: { organizationId: strin
         </dl>
         <p className="mt-2 text-sm text-muted-foreground">Summe der gebuchten Leistungen vor Abzug bereits geleisteter Zahlungen.</p>
         {query.data.count === 0 ? <p className="mt-4">Keine anstehenden oder laufenden Termine.</p>
-          : <ul className="mt-3 divide-y divide-border">
-            {query.data.appointments.map((booking) => <li key={booking.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+          : <ul className="mt-3 grid gap-2">
+            {query.data.appointments.map((booking) => <li key={booking.id} className="market-appointment flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-medium">{appointmentLabel(booking.startsAt, booking.timezone)} · {booking.salon}</p>
                 <p className="text-sm text-muted-foreground">{[booking.customerName, booking.employeeName, booking.items.map(({ name }) => name).join(', ')].filter(Boolean).join(' · ')}</p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
+                <span className="market-status" data-status="confirmed">Bestätigt</span>
                 <span className="font-medium">{formatCents(booking.priceCents)}</span>
-                <button type="button" className="text-sm underline" disabled={cancel.isPending} onClick={() => {
+                <button type="button" className="market-cancel text-sm" disabled={cancel.isPending} onClick={() => {
                   if (window.confirm('Termin wirklich stornieren?')) cancel.mutate(booking.id);
                 }}>Stornieren</button>
               </div>

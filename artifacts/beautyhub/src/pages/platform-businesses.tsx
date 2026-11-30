@@ -24,7 +24,7 @@ export default function PlatformBusinesses() {
   });
   const select = (id: string, action: Action) => { save.reset(); setSelection({ id, action }); };
   return <div className="mx-auto max-w-3xl space-y-4 px-5 py-10">
-    <h1 className="font-display text-4xl">Betriebe verwalten</h1>
+    <h1 className="market-page-heading font-display text-4xl">Betriebe verwalten</h1>
     <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
       event.preventDefault();
       setSelection(undefined);

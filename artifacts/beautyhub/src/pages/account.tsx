@@ -27,7 +27,7 @@ export default function AccountPage() {
   return (
     <div className="mx-auto max-w-6xl px-5 pt-10">
       <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground rise">Mein Konto</p>
-      <h1 className="mt-2 font-display text-5xl sm:text-6xl rise" data-testid="text-account-heading">Hallo, <span className="italic text-primary">{p.displayName || 'du'}.</span></h1>
+      <h1 className="mt-2 font-display text-5xl sm:text-6xl rise" data-testid="text-account-heading">Hallo, <span className="market-wine">{p.displayName || 'du'}.</span></h1>
       {p.isPlatformAdmin && <Link href="/admin/bewertungen" className="mt-4 inline-block underline">Bewertungsmoderation</Link>}
       <Link href="/konto/support" className="mt-4 inline-block underline">Meine Supportanfragen</Link>
       {p.isPlatformAdmin && <Link href="/admin/startseite" className="ml-4 mt-4 inline-block underline">Startseitengalerie</Link>}

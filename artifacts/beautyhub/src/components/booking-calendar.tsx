@@ -88,17 +88,20 @@ export function BusinessCalendar({ workspace }: { workspace: BusinessWorkspace }
       {list.isPending ? <p role="status">Termine werden geladen …</p>
         : list.isError ? <button type="button" className="underline" onClick={() => list.refetch()}>Kalender erneut laden</button>
         : !filtered?.length ? <p className="mt-4">Keine Termine in dieser Ansicht.</p>
-        : <ul className="mt-4 divide-y divide-border">
-          {filtered.map((booking) => <li key={booking.id} className="space-y-2 py-3" draggable={canMove(booking)}
+        : <ul className="mt-4 grid gap-2">
+          {filtered.map((booking) => <li key={booking.id} className="market-appointment space-y-2" draggable={canMove(booking)}
             onDragStart={(event) => { event.dataTransfer.setData('text/plain', booking.id); event.dataTransfer.effectAllowed = 'move'; setDragged(booking); }}
             onDragEnd={() => setDragged(undefined)}>
-            <p className="font-medium">{appointmentLabel(booking.startsAt, booking.timezone)} · {booking.salon} · {statusLabel[booking.status]}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-medium">{appointmentLabel(booking.startsAt, booking.timezone)} · {booking.salon}</p>
+              <span className="market-status" data-status={booking.status}>{statusLabel[booking.status]}</span>
+            </div>
             {booking.appointmentNote && <p className="whitespace-pre-wrap break-words text-sm">{booking.appointmentNote}</p>}
             <p className="text-sm">{booking.employeeName} · {booking.customerName}{booking.source === 'walk_in' ? ' · Laufkundschaft' : booking.source === 'manual' ? ' · Manuell' : ''} · {booking.items.map((item) => [item.name, item.professionalName].filter(Boolean).join(' · ')).join(', ')}</p>
             <AppointmentPayments booking={booking} calendarPath={path} organizationId={workspace.id} />
             {booking.status === 'confirmed' && <div className="flex flex-wrap gap-3 text-sm">
-              {canMove(booking) && <button type="button" className="underline" onClick={() => setMoveTarget({ booking, date: dayAt(booking.startsAt, booking.timezone) })}>Verschieben</button>}
-              <button type="button" className="underline" disabled={change.isPending}
+              {canMove(booking) && <button type="button" className="market-reschedule" onClick={() => setMoveTarget({ booking, date: dayAt(booking.startsAt, booking.timezone) })}>Verschieben</button>}
+              <button type="button" className="market-cancel" disabled={change.isPending}
                 onClick={() => { if (window.confirm('Termin wirklich stornieren?')) change.mutate({ id: booking.id, status: 'cancelled' }); }}>Stornieren</button>
               {Date.parse(booking.endsAt) <= Date.now() && <button type="button" className="underline" disabled={change.isPending}
                 onClick={() => change.mutate({ id: booking.id, status: 'completed' })}>Abschließen</button>}

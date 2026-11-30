@@ -576,6 +576,48 @@ body::before { content:''; position:fixed; inset:0; pointer-events:none; z-index
   .market-layout header nav [aria-current='page'] { color: #782f49; }
   .market-layout header nav [aria-current='page']::after { background: #782f49; height: 2px; }
   @media (min-width: 768px) {
-    .market-hero-image { mask-image: linear-gradient(90deg, transparent, #000 16%); }
+    .market-hero-image {
+      right: max(0px, calc((100% - 90rem) / 2));
+      width: auto;
+      max-width: 52%;
+      object-fit: contain;
+      object-position: right center;
+      mask-image: linear-gradient(90deg, transparent, #000 16%);
+    }
   }
+  @media (min-width: 90rem) {
+    .market-hero-image {
+      mask-image: linear-gradient(90deg, transparent, #000 16%, #000 88%, transparent);
+    }
+  }
+}
+
+@layer components {
+  .market-interior { background: #f8f3f0; }
+  .market-interior main { background: radial-gradient(ellipse at 25% 0%, #fffaf5, transparent 58%); }
+  .market-page-heading { border-bottom: 1px solid #dfcfc5; padding-bottom: 1rem; }
+  .market-page-heading h1 span { color: #782f49; }
+  .market-filter-panel, .market-profile-hero, .market-detail-card, .market-appointment, .market-workspace-nav {
+    border: 1px solid #e3d6ce;
+    background: #fffcfa;
+    box-shadow: 0 2px 10px #40201208;
+  }
+  .market-filter-panel, .market-appointment, .market-workspace-nav { border-radius: 1rem; padding: .85rem; }
+  .market-profile-hero { border-radius: 1.5rem; padding: clamp(.75rem, 2vw, 1.5rem); }
+  .market-primary, .market-booking-grid button[data-testid='booking-confirm'] { background: #2447a8; color: white; }
+  .market-booking-grid button[data-testid='booking-confirm'] { width: 100%; }
+  .market-primary:hover, .market-booking-grid button[data-testid='booking-confirm']:hover:enabled { background: #1b377f; }
+  .market-day[aria-pressed='true'] { background: #2447a8; color: white; }
+  .market-slot[data-placeholder] { border-color: #cdb9af; }
+  .market-slot:not([data-placeholder]) { background: #eef1ff; border-color: #2447a8; color: #18357d; }
+  .market-status { border-radius: 2rem; background: #f3e8df; color: #593b23; padding: .25rem .65rem; font-size: .75rem; font-weight: 600; }
+  .market-status[data-status='confirmed'] { background: #e8edfd; color: #18357d; }
+  .market-status[data-status='cancelled'] { background: #f8e7ed; color: #782f49; }
+  .market-cancel, .market-reschedule { border: 1px solid currentColor; border-radius: 2rem; padding: .3rem .85rem; }
+  .market-cancel { color: #782f49; }
+  .market-reschedule { color: #2447a8; background: #eef1ff; }
+  .market-interior main section > table, .market-interior main [role='table'] { font-size: .875rem; }
+  .market-interior main table th { background: #f4ebe4; color: #61253b; }
+  .market-interior main table tbody tr:nth-child(even) { background: #faf5f1; }
+  .market-workspace-nav [aria-current='page'] { background: #2447a8; color: white; }
 }

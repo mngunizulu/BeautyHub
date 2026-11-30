@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Link, useParams } from 'wouter';
 import { ArrowLeft, CalendarX2, Clock, MapPin } from 'lucide-react';
 import { useGetBusiness, getGetBusinessQueryKey, getGetPublicGalleryImageUrl } from '@workspace/api-client-react';
@@ -12,6 +13,14 @@ export default function SalonDetail() {
   const { slug = '' } = useParams<{ slug: string }>();
   const q = useGetBusiness(slug, { query: { enabled: !!slug, queryKey: getGetBusinessQueryKey(slug), retry: (n, e) => (e as { status?: number })?.status !== 404 && n < 2 } });
   const b = q.data;
+  const bookingSection = useRef<HTMLDivElement>(null);
+  const loadedSlug = b?.slug;
+  useEffect(() => {
+    if (loadedSlug === slug && window.location.hash === '#salon-booking') {
+      bookingSection.current?.focus({ preventScroll: true });
+      bookingSection.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [loadedSlug, slug]);
   const address = b ? [b.address, b.addressExtra, [b.postalCode, b.city].filter(Boolean).join(' '), b.country].filter(Boolean).join(', ') : '';
   const mapUrl = b && b.latitude != null && b.longitude != null
     ? `https://www.openstreetmap.org/?mlat=${b.latitude}&mlon=${b.longitude}#map=17/${b.latitude}/${b.longitude}`
@@ -27,8 +36,8 @@ export default function SalonDetail() {
         <div className="mt-10 text-center"><p className="font-display text-4xl">Diesen Salon gibt es nicht.</p><p className="mt-2 text-muted-foreground">Vielleicht wurde der Link falsch kopiert.</p></div>
       ) : q.isError || !b ? <div className="mt-8"><ErrorState onRetry={() => q.refetch()} /></div> : (
         <>
-          <section className="mt-6 grid gap-10 md:grid-cols-[1.1fr_1fr] rise">
-            <div className="overflow-hidden rounded-[1.5rem] border border-border"><img src={b.coverPhotoId ? getGetPublicGalleryImageUrl(b.coverPhotoId) : imageFor(b.imageKey)} alt={b.coverPhotoAlt ?? `Atmosphäre bei ${b.name}`} className="h-full max-h-[520px] w-full object-cover" /></div>
+          <section className="mt-6 market-profile-hero grid gap-6 md:grid-cols-[1.1fr_1fr] rise">
+            <div className="overflow-hidden rounded-[1.5rem] border border-border"><img src={b.coverPhotoId ? getGetPublicGalleryImageUrl(b.coverPhotoId) : imageFor(b.imageKey)} alt={b.coverPhotoAlt ?? `Atmosphäre bei ${b.name}`} className="aspect-[4/3] h-full max-h-[450px] w-full object-cover" /></div>
             <div>
               {b.isDemo && <DemoBadge />}
               <p className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground">{b.categoryName}</p>
@@ -43,7 +52,7 @@ export default function SalonDetail() {
                 {b.socialUrl?.startsWith('https://') && <a className="underline" href={b.socialUrl} target="_blank" rel="noreferrer">Social Media</a>}
                 <a className="underline" href={mapUrl} target="_blank" rel="noreferrer">Auf der Karte ansehen</a>
               </div>}
-              {b.services.some((service) => service.onlineBooking) && <a href="#salon-booking" className="mb-4 mr-4 inline-block rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground">Termin buchen</a>}
+              {b.services.some((service) => service.onlineBooking) && <a href="#salon-booking" className="market-primary mb-4 mr-4 inline-block rounded-full px-5 py-2.5 text-sm font-semibold">Termin buchen</a>}
               <FavoriteButton id={b.id} slug={b.slug} />
               {!b.services.some((service) => service.onlineBooking) && <div className="mt-6 rounded-2xl border border-accent/50 bg-accent/15 p-5" data-testid="text-booking-notice">
                 <p className="flex items-center gap-2 font-semibold"><CalendarX2 className="h-4 w-4" /> Online-Buchung noch nicht verfügbar</p>
@@ -77,19 +86,19 @@ export default function SalonDetail() {
                 </ul>
               )}
             </div>
-            <aside className="h-fit rounded-[1.5rem] bg-primary p-7 text-primary-foreground lg:sticky lg:top-28">
+            <aside className="market-detail-card h-fit rounded-[1.5rem] p-7 lg:sticky lg:top-28">
               <h2 className="font-display text-2xl">Öffnungszeiten</h2>
               <p className="mt-1 font-mono text-[11px] opacity-60">Zeitzone {b.timezone}</p>
               {b.openingHours.length === 0 ? <p className="mt-4 text-sm opacity-80">Keine Angaben.</p> : (
                 <dl className="mt-5 space-y-2.5 text-sm">
                   {b.openingHours.map((h, i) => (
-                    <div key={i} className="flex justify-between border-b border-primary-foreground/15 pb-2"><dt>{dayLabel(h.day)}</dt><dd className="font-mono">{h.opens}–{h.closes}</dd></div>
+                    <div key={i} className="flex justify-between border-b border-border pb-2"><dt>{dayLabel(h.day)}</dt><dd className="font-mono">{h.opens}–{h.closes}</dd></div>
                   ))}
                 </dl>
               )}
             </aside>
           </section>
-          <div id="salon-booking" tabIndex={-1} className="mt-8 scroll-mt-24"><SalonBooking business={b} /></div>
+          <div ref={bookingSection} id="salon-booking" tabIndex={-1} className="mt-8 scroll-mt-24"><SalonBooking business={b} /></div>
           <PublicGallery slug={b.slug} />
           <PublicReviews slug={b.slug} />
           {!!b.staff?.length && (
