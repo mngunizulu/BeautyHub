@@ -358,11 +358,41 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await authed("post", business + "/waitlist", outsider).send({ date: day })).status).toBe(204);
       expect((await authed("get", "/api/me/booking-waitlist", outsider)).body).toEqual([expect.objectContaining({ openedAt: null })]);
       expect((await authed("get", "/api/me/booking-waitlist")).body).toEqual([]);
+      const blockCall = (method: "get" | "put" | "post" | "delete", path: string, actor = owner) =>
+        authed(method, path, actor).set("X-Forwarded-For", "192.0.2.103");
+      const blockPath = orgPath("/customer-booking-blocks");
+      const blockedAccount = blockPath + "/" + ownerId;
+      const reschedulePath = `/api/me/bookings/${id}`;
+      const blockReason = "Abusive messages";
+      expect((await blockCall("get", blockPath, outsider)).status).toBe(403);
+      expect((await blockCall("get", "/api/admin/customer-booking-blocks")).status).toBe(403);
+      expect((await blockCall("put", blockedAccount).send({ reason: blockReason })).status).toBe(204);
+      try {
+        expect((await blockCall("get", blockPath)).body.blocks).toContainEqual(expect.objectContaining({ userId: ownerId, reason: blockReason }));
+        const denied = await blockCall("post", business + "/bookings").send({ ...bookingPayload, idempotencyKey: randomUUID() });
+        expect(denied.status).toBe(403);
+        expect(JSON.stringify(denied.body)).not.toContain(blockReason);
+        expect((await blockCall("post", reschedulePath + "/availability").send({ date: day })).status).toBe(403);
+        expect((await blockCall("post", reschedulePath + "/reschedule").send({ employeeId, startsAt: shifted })).status).toBe(403);
+        expect((await blockCall("post", business + "/waitlist").send({ date: day })).status).toBe(403);
+      } finally {
+        expect((await blockCall("delete", blockedAccount)).status).toBe(204);
+      }
+      expect((await blockCall("post", reschedulePath + "/available-dates").send({ from: day })).body)
+        .toContainEqual({ date: day, available: true });
       const alternative = (await slots()).slots.find((slot: { startsAt: string; employeeId: string }) =>
         slot.employeeId === employeeId && slot.startsAt >= first.endsAt);
+      await db.update(reservations).set({ policyNoticeHours: 720 }).where(eq(reservations.id, id));
+      try {
+        expect((await blockCall("post", reschedulePath + "/available-dates").send({ from: day })).status).toBe(409);
+        expect((await blockCall("post", reschedulePath + "/reschedule").send({ employeeId, startsAt: alternative.startsAt })).status).toBe(409);
+      } finally {
+        await db.update(reservations).set({ policyNoticeHours: existing!.policyNoticeHours }).where(eq(reservations.id, id));
+      }
       const moved = await authed("post", `/api/me/bookings/${id}/reschedule`).send({ employeeId, startsAt: alternative.startsAt });
       expect(moved.status).toBe(200);
       expect(moved.body.startsAt).toBe(alternative.startsAt);
+      expect(moved.body.priceCents).toBe(one.body.priceCents);
       expect((await authed("get", calendar).query(range)).body[0].startsAt).toBe(alternative.startsAt);
       const officePath = `${calendar}/${id}`;
       const officeSlots = await authed("post", officePath + "/availability").send({ date: day });
@@ -379,6 +409,9 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
 
       expect((await authed("post", `/api/me/bookings/${id}/cancel`)).status).toBe(204);
       expect((await authed("get", calendar).query(range)).body[0].status).toBe("cancelled");
+      expect((await blockCall("get", "/api/me/bookings").query({ status: "active" })).body).toEqual([]);
+      expect((await blockCall("get", "/api/me/bookings").query({ status: "cancelled" })).body)
+        .toContainEqual(expect.objectContaining({ id, status: "cancelled" }));
       expect((await authed("get", `/api/me/bookings/${id}/events`)).body.map((event: { kind: string }) => event.kind))
         .toEqual(["confirmed", "rescheduled", "rescheduled", "cancelled"]);
       expect((await slots()).slots.some((slot: { startsAt: string; employeeId: string }) =>
@@ -1766,6 +1799,9 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect((await call("put", review, owner)).status).toBe(403);
     await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
     try {
+      const blocks = await call("get", "/api/admin/customer-booking-blocks");
+      expect(blocks.status).toBe(200);
+      expect(blocks.body).toEqual([]);
       const pending = await call("get", path).query({ scope: "pending", search: owner + "@example.com" });
       expect(pending.status).toBe(200);
       expect(pending.body.customers).toEqual([expect.objectContaining({ id: ownerId, activeOwnerships: 2, reviewedAt: null })]);

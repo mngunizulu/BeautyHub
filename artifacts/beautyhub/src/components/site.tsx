@@ -1,12 +1,15 @@
+import storeBadges from '@/assets/theme-4/stores.webp';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { AlertTriangle, ArrowUpRight, Building2, FlaskConical, LogOut, Menu, RotateCw, UserRound, X } from 'lucide-react';
+import { ChevronDown, AlertTriangle, ArrowUpRight, Building2, FlaskConical, Flower2, LogOut, Menu, RotateCw, UserRound, X } from 'lucide-react';
 import { useAuth, useClerk, useUser } from '@clerk/react';
 import { useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey } from '@workspace/api-client-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { basePath } from '@/lib/auth';
 
 const nav = [
+  { href: '/', label: 'Startseite' },
+  { href: '/#kategorien', label: 'Kategorien' },
   { href: '/salons', label: 'Salons entdecken' },
   { href: '/fuer-unternehmen', label: 'Für Unternehmen' },
   { href: '/system', label: 'Fahrplan' },
@@ -14,10 +17,9 @@ const nav = [
 
 export function Logo() {
   return (
-    <Link href="/" className="flex items-baseline gap-1.5 group" data-testid="link-home">
-      <span className="font-display text-2xl font-semibold text-primary">Beauty</span>
-      <span className="font-display text-2xl italic text-foreground/80 transition-transform duration-300 group-hover:-translate-y-0.5">hub</span>
-      <span className="ml-1 h-2 w-2 rounded-full bg-accent" aria-hidden />
+    <Link href="/" className="flex shrink-0 items-center gap-2 group" data-testid="link-home">
+      <Flower2 className="market-gold size-7" strokeWidth={1.4} aria-hidden />
+      <span className="font-display text-2xl font-semibold">BeautyHub</span>
     </Link>
   );
 }
@@ -44,7 +46,7 @@ function SessionChip() {
     return (
       <div className="flex items-center gap-2">
         <Link href="/sign-in" className="rounded-full border border-border px-4 py-2 text-sm transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground" data-testid="link-anmelden">Anmelden</Link>
-        <Link href="/sign-up" className="rounded-full bg-primary px-4 py-2 text-sm text-primary-foreground transition-transform active:scale-95" data-testid="link-registrieren">Registrieren</Link>
+        <Link href="/sign-up" className="market-register rounded-xl px-4 py-2 text-sm transition-transform active:scale-95" data-testid="link-registrieren">Konto erstellen</Link>
       </div>
     );
   }
@@ -90,58 +92,72 @@ export function Layout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   return (
-    <div className="flex min-h-[100dvh] flex-col">
+    <div className={`flex min-h-[100dvh] flex-col ${loc === "/" ? "market-layout" : ""}`}>
       <a href="#inhalt" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground">Zum Inhalt springen</a>
-      <div className="demo-stripe border-b border-accent/40 bg-secondary text-center font-mono text-[11px] py-1.5 px-4" data-testid="text-stage-banner">
+      {loc !== '/' && <div className="demo-stripe border-b border-accent/40 bg-secondary text-center font-mono text-[11px] py-1.5 px-4" data-testid="text-stage-banner">
         Konten, Marktplatz und Betriebsverwaltung aktiv · Demo-Betriebe sind gekennzeichnet
-      </div>
+      </div>}
       <header onKeyDown={(event) => {
         if (!open || event.key !== 'Escape') return;
         event.preventDefault();
         setOpen(false);
         menuButton.current?.focus();
       }} className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3">
           <Logo />
-          <nav className="hidden items-center gap-7 md:flex" aria-label="Hauptnavigation">
-            {nav.map((n) => (
+          <nav className="hidden items-center gap-4 lg:flex xl:gap-7" aria-label="Hauptnavigation">
+            {nav.map((n) => n.href === '/#kategorien' ? (
+              <a key={n.href} href={`${basePath}/#kategorien`} className="inline-flex items-center gap-1 text-sm font-semibold hover:text-primary">{n.label}<ChevronDown className="size-4" aria-hidden /></a>
+            ) : (
               <Link key={n.href} href={n.href} aria-current={loc === n.href ? "page" : undefined} data-testid={`link-nav-${n.href.slice(1)}`}
-                className={`relative text-sm after:absolute after:-bottom-1 after:left-0 after:h-px after:w-full after:origin-left after:bg-accent after:transition-transform after:duration-300 ${loc.startsWith(n.href) ? 'text-primary after:scale-x-100' : 'text-foreground/75 hover:text-foreground after:scale-x-0 hover:after:scale-x-100'}`}>
-                {n.label}
+                className={`relative text-sm after:absolute after:-bottom-1 after:left-0 after:h-px after:w-full after:origin-left after:bg-accent after:transition-transform after:duration-300 ${(n.href === '/' ? loc === '/' : loc.startsWith(n.href)) ? 'text-primary after:scale-x-100' : 'text-foreground/75 hover:text-foreground after:scale-x-0 hover:after:scale-x-100'}`}>
+                {loc === '/' && n.href === '/salons' ? 'Salons' : loc === '/' && n.href === '/fuer-unternehmen' ? 'Für Businesses' : n.label}
               </Link>
             ))}
             <SessionChip />
           </nav>
-          <button ref={menuButton} type="button" className="md:hidden rounded-full p-2 hover:bg-secondary" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="mobile-navigation" aria-label={open ? 'Menü schließen' : 'Menü öffnen'} data-testid="button-menu">
+          <button ref={menuButton} type="button" className="lg:hidden rounded-full p-2 hover:bg-secondary" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="mobile-navigation" aria-label={open ? 'Menü schließen' : 'Menü öffnen'} data-testid="button-menu">
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
-        <nav id="mobile-navigation" hidden={!open} className="border-t border-border px-5 py-4 md:hidden rise" aria-label="Mobile Navigation">
-          {nav.map((n) => (
+        <nav id="mobile-navigation" hidden={!open} className="border-t border-border px-5 py-4 lg:hidden rise" aria-label="Mobile Navigation">
+          {nav.map((n) => n.href === '/#kategorien' ? (
+            <a key={n.href} href={`${basePath}/#kategorien`} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl">{n.label}</a>
+          ) : (
             <Link key={n.href} href={n.href} aria-current={loc === n.href ? "page" : undefined} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl" data-testid={`link-mobile-${n.href.slice(1)}`}>{n.label}</Link>
           ))}
           <MobileAuthLinks close={() => setOpen(false)} />
         </nav>
       </header>
       <main id="inhalt" tabIndex={-1} className="flex-1 scroll-mt-24">{children}</main>
-      <footer className="mt-24 bg-primary text-primary-foreground">
-        <div className="mx-auto grid max-w-7xl gap-10 px-5 py-14 md:grid-cols-[2fr_1fr_1fr]">
+      <footer className="market-footer mt-5 text-white">
+        <div className="mx-auto grid max-w-7xl gap-8 px-5 py-10 md:grid-cols-[1.4fr_1fr_1fr_1fr_1.2fr]">
           <div>
-            <p className="font-display text-4xl leading-tight">Gute Hände finden.<br /><span className="italic text-accent">Ohne Umwege.</span></p>
-            <p className="mt-4 max-w-md text-sm opacity-70">Demo-Betriebe sind einzeln gekennzeichnet. Online-Termine sind bei teilnehmenden Salons verfügbar.</p>
+            <p className="flex items-center gap-2 font-display text-3xl"><Flower2 className="size-7 text-[#e7c6a2]" strokeWidth={1.4} aria-hidden />BeautyHub</p>
+            <p className="mt-4 max-w-md text-sm opacity-70">Dein Marktplatz für Beauty, Wellness und Self-Care in Deutschland.</p>
           </div>
           <div className="space-y-2 text-sm">
-            <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">Entdecken</p>
+            <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">BeautyHub</p>
             <Link href="/salons" className="block hover:text-accent">Alle Salons</Link>
             <FooterCities />
           </div>
+          <div className="space-y-1 text-sm">
+            <p className="font-semibold">Service</p>
+            <Link href="/konto/support" className="block hover:underline">Hilfe &amp; Support</Link>
+            <Link href="/konto" className="block hover:underline">Meine Termine</Link>
+          </div>
           <div className="space-y-2 text-sm">
-            <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">Plattform</p>
+            <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">Für Businesses</p>
             <Link href="/fuer-unternehmen" className="block hover:text-accent">Für Unternehmen</Link>
             <Link href="/system" className="block hover:text-accent">System & Fahrplan</Link>
             <Link href="/konto" className="block hover:text-accent">Konto</Link>
             <Link href="/unternehmen" className="block hover:text-accent">Meine Betriebe</Link>
           </div>
+          {loc === '/' && <div className="space-y-1 text-sm">
+            <p className="font-semibold">BeautyHub App</p>
+            <p className="text-xs">Vorschau aus dem Designentwurf</p>
+            <img src={storeBadges} alt="App Store und Google Play – Designvorschau" loading="lazy" className="mt-2 w-full max-w-52 rounded" />
+          </div>}
         </div>
       </footer>
     </div>

@@ -1,6 +1,6 @@
-import { customType, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { customType, index, integer, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { reservations } from "./booking";
-import { organizations } from "./identity";
+import { organizations, users } from "./identity";
 
 export const crmCustomers = pgTable("crm_customers", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -29,3 +29,10 @@ export const crmAttachments = pgTable("crm_attachments", {
   content: bytes("content").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("crm_attachment_customer_idx").on(t.customerId)]);
+
+export const customerBookingBlocks = pgTable("customer_booking_blocks", {
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.organizationId, t.userId] })]);

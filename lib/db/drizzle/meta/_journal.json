@@ -358,6 +358,13 @@
       "when": 1795976361274,
       "tag": "0050_booking_email_preference",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795976361275,
+      "tag": "0051_customer_booking_blocks",
+      "breakpoints": true
     }
   ]
 }

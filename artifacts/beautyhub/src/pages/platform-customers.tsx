@@ -1,3 +1,4 @@
+import { PlatformBookingBlocks } from '@/components/customer-booking-blocks';
 import type { CustomerDeletionAssessment } from '@workspace/api-client-react';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -41,6 +42,7 @@ export default function PlatformCustomers() {
         value={term} maxLength={160} onChange={(event) => setTerm(event.target.value)} /></Field>
       <PrimaryButton testId="find-platform-customers" disabled={review.isPending}>Suchen</PrimaryButton>
     </form>
+    <PlatformBookingBlocks />
     <Field id="customer-scope" label="Ansicht"><select id="customer-scope" className={inputCls} value={filters.scope} disabled={review.isPending}
       onChange={(event) => setFilters({ ...filters, scope: event.target.value as Scope, offset: 0 })}>
       <option value="pending">Offene Löschanfragen</option>

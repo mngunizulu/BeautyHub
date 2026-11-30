@@ -10,6 +10,7 @@ import {
   ServicesSection, StaffSection, InvitePanel, profileDto, type Perms,
 } from '@/components/workspace-sections';
 import { ProfessionalPricingSettings } from '@/components/professional-pricing';
+import { CustomerBookingBlocks } from '@/components/customer-booking-blocks';
 import { PrivateCrm } from '@/components/private-crm';
 import { StaffOperations } from '@/components/staff-operations';
 import { BusinessSaasPlan } from '@/components/saas-plans';
@@ -113,7 +114,7 @@ export default function WorkspacePage() {
           {section === 'galerie' && perms.canEdit && <GalleryPanel ws={ws} />}
           {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={ws} />}
           {section === 'marketing' && <div className="space-y-6"><MarketingCampaigns organizationId={ws.id} /><LoyaltySettings key={'loyalty-' + ws.id} organizationId={ws.id} /><BusinessPackages key={'packages-' + ws.id} organizationId={ws.id} services={ws.services} /><BusinessReviews key={ws.id} organizationId={ws.id} /></div>}
-          {section === 'kunden' && <PrivateCrm organizationId={ws.id} />}
+          {section === 'kunden' && <div className="space-y-6"><CustomerBookingBlocks organizationId={ws.id} /><PrivateCrm organizationId={ws.id} /></div>}
           {section === 'team' && <div className="space-y-6"><StaffSection ws={ws} perms={perms} />{perms.canEdit && <StaffOperations workspace={ws} />}</div>}
           {section === 'leistungen' && <div className="space-y-4">
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Preise und Dauer pro Fachkraft festlegen</Link>}

@@ -1,3 +1,4 @@
+import { assertCustomerCanBook } from "./customer-booking-blocks";
 import { publicLocation } from "../services/marketplace-visibility";
 import { createHash } from "node:crypto";
 import { Router, type IRouter } from "express";
@@ -25,9 +26,9 @@ const selection = z.array(z.strictObject({ serviceId: z.uuid(), variantId: z.uui
 const instant = z.iso.datetime().transform((value) => new Date(value));
 const notFound = () => new HttpError(404, "Termin nicht gefunden.");
 const conflict = () => new HttpError(409, "Dieser Termin ist nicht mehr verfügbar.", "BOOKING_CONFLICT");
-const rescheduleNotice = sql<number>`coalesce((${reservations.policySnapshot}->>'rescheduleNoticeHours')::int, 0)`;
+const rescheduleNotice = sql<number>`greatest(${reservations.policyNoticeHours}, coalesce((${reservations.policySnapshot}->>'rescheduleNoticeHours')::int, 0))`;
 const view = {
-  rescheduleNoticeHours: rescheduleNotice,
+  rescheduleNoticeHours: sql<number>`coalesce((${reservations.policySnapshot}->>'rescheduleNoticeHours')::int, 0)`,
   id: reservations.id, locationId: reservations.locationId, employeeId: reservations.employeeId,
   startsAt: reservations.startsAt, endsAt: reservations.endsAt, status: reservations.status,
   items: reservations.items, appointmentNote: reservations.appointmentNote, priceCents: reservations.priceCents, durationMinutes: reservations.durationMinutes,
@@ -107,6 +108,7 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, async (r
       const location = await bookingLocation(tx, slug, true);
       const [existing] = await tx.select().from(reservations).where(key);
       if (existing) return { created: false, value: replay(existing) };
+      await assertCustomerCanBook(tx, location.organizationId, userId);
       const [method] = await tx.select({ id: paymentReferences.id }).from(paymentReferences).where(and(
         eq(paymentReferences.id, data.paymentMethodId), eq(paymentReferences.userId, userId),
         eq(paymentReferences.provider, simulatedPaymentProvider), eq(paymentReferences.status, "active"),
@@ -148,11 +150,14 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, async (r
 
 bookingRouter.use("/me/bookings", requireAuthentication);
 bookingRouter.get("/me/bookings", async (req, res) => {
-  res.json(await db.select({ ...view, salon: locations.name, slug: locations.slug, timezone: locations.timezone,
+  const status = input(z.enum(["active", "confirmed", "cancelled", "all"]).default("all"), req.query.status);
+  const statusFilter = status === "all" ? undefined : status === "active"
+    ? notInArray(reservations.status, ["cancelled"]) : eq(reservations.status, status);
+  res.json(await db.select({ ...view, effectiveRescheduleNoticeHours: rescheduleNotice, salon: locations.name, slug: locations.slug, timezone: locations.timezone,
     reviewRating: bookingReviews.rating })
     .from(reservations).innerJoin(locations, eq(locations.id, reservations.locationId))
     .leftJoin(bookingReviews, eq(bookingReviews.bookingId, reservations.id))
-    .where(eq(reservations.userId, req.identity!.id)).orderBy(desc(reservations.startsAt)).limit(100));
+    .where(and(eq(reservations.userId, req.identity!.id), statusFilter)).orderBy(desc(reservations.startsAt)).limit(100));
 });
 
 bookingRouter.post("/me/bookings/:id/review", async (req, res) => {
@@ -225,24 +230,59 @@ bookingRouter.post("/me/bookings/:id/cancel", async (req, res) => {
   res.status(204).end();
 });
 
+async function bookingToReschedule(tx: BookingTransaction, bookingId: string, userId: string, now: Date) {
+  const [reference] = await tx.select({
+    slug: locations.slug, items: reservations.items, startsAt: reservations.startsAt,
+    endsAt: reservations.endsAt, employeeId: reservations.employeeId, rescheduleNoticeHours: rescheduleNotice,
+  }).from(reservations).innerJoin(locations, eq(locations.id, reservations.locationId))
+    .where(and(eq(reservations.id, bookingId), eq(reservations.userId, userId), eq(reservations.status, "confirmed")));
+  if (!reference) throw notFound();
+  assertRescheduleNotice(reference.startsAt, reference.rescheduleNoticeHours, now);
+  const location = await bookingLocation(tx, reference.slug);
+  await assertCustomerCanBook(tx, location.organizationId, userId);
+  const items = reference.items.map(({ serviceId, variantId }) => ({ serviceId, variantId: variantId ?? undefined }));
+  return { reference, location, items };
+}
+
+async function rescheduleAvailability(tx: BookingTransaction, bookingId: string,
+  booking: Awaited<ReturnType<typeof bookingToReschedule>>, date: string, now: Date) {
+  const { reference, location, items } = booking;
+  const { quote, slots } = await availability(tx, location, items, date, now, bookingId, { fixedLines: reference.items });
+  return { quote, slots: slots.filter((slot) => slot.quote.occupiedMinutes * minute === +reference.endsAt - +reference.startsAt
+    && !(slot.startsAt === reference.startsAt.toISOString() && slot.employeeId === reference.employeeId)), policy: null };
+}
+
 bookingRouter.post("/me/bookings/:id/availability", async (req, res) => {
   const { date } = input(z.strictObject({ date: z.iso.date() }), req.body);
+  const id = uuid(req.params.id);
   const result = await db.transaction(async (tx) => {
-    const [reference] = await tx.select({ slug: locations.slug, items: reservations.items, startsAt: reservations.startsAt, endsAt: reservations.endsAt, rescheduleNoticeHours: rescheduleNotice }).from(reservations)
-      .innerJoin(locations, eq(locations.id, reservations.locationId))
-      .where(and(eq(reservations.id, uuid(req.params.id)), eq(reservations.userId, req.identity!.id), eq(reservations.status, "confirmed")));
-    if (!reference) throw notFound();
-    assertRescheduleNotice(reference.startsAt, reference.rescheduleNoticeHours, new Date());
-    const location = await bookingLocation(tx, reference.slug);
-    const items = reference.items.map(({ serviceId, variantId }) => ({ serviceId, variantId: variantId ?? undefined }));
-    const { quote, slots } = await availability(tx, location, items, date, new Date(), req.params.id, { fixedLines: reference.items });
-    return { quote, slots: slots.filter((slot) => slot.quote.occupiedMinutes * minute === +reference.endsAt - +reference.startsAt), policy: null };
+    const now = new Date();
+    const booking = await bookingToReschedule(tx, id, req.identity!.id, now);
+    return rescheduleAvailability(tx, id, booking, date, now);
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
-  res.json(result);
+  res.set("Cache-Control", "no-store").json(result);
+});
+
+bookingRouter.post("/me/bookings/:id/available-dates", async (req, res) => {
+  const { from } = input(z.strictObject({ from: z.iso.date() }), req.body);
+  const id = uuid(req.params.id);
+  const result = await db.transaction(async (tx) => {
+    const now = new Date();
+    const booking = await bookingToReschedule(tx, id, req.identity!.id, now);
+    const start = dateNumber(from);
+    const dates: { date: string; available: boolean }[] = [];
+    for (let offset = 0; offset < 7; offset++) {
+      const date = new Date(start + offset * 86400000).toISOString().slice(0, 10);
+      const { slots } = await rescheduleAvailability(tx, id, booking, date, now);
+      dates.push({ date, available: slots.length > 0 });
+    }
+    return dates;
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  res.set("Cache-Control", "no-store").json(result);
 });
 
 function assertRescheduleNotice(startsAt: Date, hours: number, now: Date) {
-  if (isLateCancellation(startsAt, now, hours)) throw new HttpError(409,
+  if (+startsAt <= +now || isLateCancellation(startsAt, now, hours)) throw new HttpError(409,
     `Online-Umbuchungen sind bis ${hours} Stunden vor Terminbeginn möglich. Bitte wende dich an das Studio.`, "RESCHEDULE_NOTICE");
 }
 
@@ -261,7 +301,10 @@ async function moveBooking(scope: SQL, startsAt: Date, employeeId: string, actor
       if (!row) throw notFound();
       const now = new Date();
       if (row.status !== "confirmed" || +row.startsAt <= +now) throw conflict();
-      if (!actor) assertRescheduleNotice(row.startsAt, row.policySnapshot.rescheduleNoticeHours ?? 0, now);
+      if (!actor && row.userId) {
+        assertRescheduleNotice(row.startsAt, Math.max(row.policyNoticeHours, row.policySnapshot.rescheduleNoticeHours ?? 0), now);
+        await assertCustomerCanBook(tx, location.organizationId, row.userId);
+      }
       if (+row.startsAt === +startsAt && row.employeeId === employeeId) return bookingView(row);
       if (actor && (+row.startsAt !== +actor.expectedStartsAt || row.employeeId !== actor.expectedEmployeeId)) {
         throw new HttpError(409, "Der Termin wurde zwischenzeitlich geändert. Bitte lade den Kalender neu.");
@@ -300,9 +343,10 @@ bookingRouter.post("/businesses/:slug/waitlist", requireAuthentication, async (r
   const slug = input(slugSchema, req.params.slug);
   const { date } = input(z.strictObject({ date: z.iso.date() }), req.body);
   await db.transaction(async (tx) => {
-    const location = await bookingLocation(tx, slug);
+    const location = await bookingLocation(tx, slug, true);
     const today = dateNumber(localClock(location.timezone)(Date.now()).date);
     if (dateNumber(date) < today || dateNumber(date) > today + location.advanceBookingDays * 86400000) throw new HttpError(400, "Datum liegt außerhalb des Buchungszeitraums.");
+    await assertCustomerCanBook(tx, location.organizationId, req.identity!.id);
     await tx.insert(bookingWaitlist).values({ locationId: location.id, userId: req.identity!.id, date }).onConflictDoNothing();
   });
   res.status(204).end();

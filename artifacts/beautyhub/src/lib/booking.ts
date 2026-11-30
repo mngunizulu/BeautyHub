@@ -25,6 +25,7 @@ export interface Availability {
 export interface Booking {
   id: string; locationId: string; employeeId: string; startsAt: string; endsAt: string;
   rescheduleNoticeHours?: number;
+  effectiveRescheduleNoticeHours?: number;
   reviewRating?: number | null;
   appointmentNote?: string | null;
   status: 'confirmed' | 'cancelled' | 'completed' | 'no_show';

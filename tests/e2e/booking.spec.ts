@@ -61,7 +61,7 @@ test("customer books and reschedules multiple services and the business calendar
       await page.locator("#booking-date").fill(day!);
     }
     await expect(page.getByText(staged ? /Standardpreis.*90,00\s*€/ : /70,00\s*€/)).toBeVisible();
-    await expect(page.getByLabel("Verfügbare Termine").locator("option").nth(1)).toBeAttached();
+    await expect(page.getByLabel("Verfügbare Termine")).toBeVisible();
     if (homeSlots) {
       const settings = await owner.newPage();
       await settings.goto(`/unternehmen/${organizationId}?bereich=buchung`);
@@ -69,7 +69,9 @@ test("customer books and reschedules multiple services and the business calendar
       await release.getByLabel("Leistung", { exact: true }).selectOption({ label: "QA Treatment" });
       await release.getByLabel("Datum für Online-Termine").fill(day!);
       const customerSlots = page.getByLabel("Verfügbare Termine");
-      const first = (await customerSlots.locator("option").nth(1).getAttribute("value"))!;
+      await customerSlots.click();
+      const first = (await page.getByRole("option").first().getAttribute("data-slot-key"))!;
+      await page.keyboard.press("Escape");
       const startsAt = first.split("/")[1]!;
       const checkbox = release.getByRole("checkbox", { name: new RegExp(startsAt.slice(11, 16) + " UTC") });
       const update = async (enabled: boolean) => {
@@ -83,29 +85,38 @@ test("customer books and reschedules multiple services and the business calendar
       };
       await update(false);
       await page.getByRole("button", { name: "Verfügbarkeit prüfen" }).click();
-      await expect(customerSlots.locator("option").nth(1)).toBeAttached();
-      await expect(customerSlots.locator(`option[value="${first}"]`)).toHaveCount(0);
+      await customerSlots.click();
+      await expect(page.locator(`[role="option"][data-slot-key="${first}"]`)).toHaveCount(0);
+      await page.keyboard.press("Escape");
       await update(true);
       await page.getByRole("button", { name: "Verfügbarkeit prüfen" }).click();
-      await expect(customerSlots.locator(`option[value="${first}"]`)).toHaveCount(1);
+      await customerSlots.click();
+      await expect(page.locator(`[role="option"][data-slot-key="${first}"]`)).toHaveCount(1);
+      await page.keyboard.press("Escape");
       await settings.close();
     }
     const differential = process.env.BEAUTYHUB_E2E_PROFESSIONAL_PRICING === "1";
     const mixed = process.env.BEAUTYHUB_E2E_MIXED_PROFESSIONALS === "1";
     if (differential && !mixed) await page.getByLabel("Fachkraft", { exact: true }).selectOption({ label: "Test Staff · Senior QA" });
     const slot = page.getByLabel("Verfügbare Termine");
-    await expect(slot.locator("option").nth(2)).toBeAttached();
-    await expect(slot.locator("option").nth(1)).toHaveText(/^\d{2}:\d{2}$/);
-    const first = (await slot.locator("option").nth(1).getAttribute("value"))!;
-    await slot.selectOption(first);
+    await slot.click();
+    const options = page.getByRole("option");
+    await expect(options.nth(7)).toBeAttached();
+    await options.last().scrollIntoViewIfNeeded();
+    await expect(options.last()).toBeInViewport();
+    await expect(options.first()).toHaveText(/^\d{2}:\d{2}$/);
+    const first = (await options.first().getAttribute("data-slot-key"))!;
+    await options.first().click();
     if (differential) {
       await expect(page.getByText(staged ? /Endbetrag.*97,00\s*€/ : /Endbetrag.*77,00\s*€/)).toBeVisible();
       await expect(page.getByText(/QA Treatment · Test Staff/)).toBeVisible();
     }
     if (mixed) await expect(page.getByText(/QA Add-on .* Second Staff/)).toBeVisible();
     const setupPayment = page.getByRole("button", { name: "Simulierte Zahlungsmethode hinterlegen" });
+    const paymentReady = page.getByText("Simulierte Zahlungsmethode hinterlegt.", { exact: true });
+    await expect(setupPayment.or(paymentReady)).toBeVisible();
     if (await setupPayment.isVisible()) await setupPayment.click();
-    await expect(page.getByText("Simulierte Zahlungsmethode hinterlegt.", { exact: true })).toBeVisible();
+    await expect(paymentReady).toBeVisible();
     if (staged || refundCase) await page.getByLabel("Hinweis zum Termin (optional)").fill(refundCase ? refundNote : "Test note for BeautyHub");
     await page.getByRole("checkbox", { name: /Ich akzeptiere die Stornierungsbedingungen/ }).check();
     const [created] = await Promise.all([
@@ -306,20 +317,19 @@ test("customer books and reschedules multiple services and the business calendar
     const edit = confirmed.getByRole("button", { name: "Umbuchen" });
     await edit.focus();
     await page.keyboard.press("Enter");
-    await expect(confirmed.getByLabel("Neues Datum")).toBeFocused();
+    await expect(confirmed.getByLabel("Terminkalender")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(edit).toBeFocused();
     await expect(edit).toHaveAttribute("aria-expanded", "false");
     await page.keyboard.press("Enter");
     await expect(edit).toHaveAttribute("aria-expanded", "true");
-    await confirmed.getByLabel("Neues Datum").fill(day!);
-    await confirmed.getByRole("button", { name: "Termine suchen" }).click();
+    await confirmed.getByLabel("Terminkalender").fill(day!);
     const rescheduleSlots = confirmed.getByLabel("Verfügbare Termine");
-    await expect(rescheduleSlots.locator("option").nth(2)).toBeAttached();
-    await expect(confirmed.getByRole("status")).toHaveText("Freie Termine gefunden.");
-    const alternative = (await rescheduleSlots.locator("option").nth(2).getAttribute("value"))!;
-    expect(alternative).not.toBe(first);
-    await rescheduleSlots.selectOption(alternative);
+    await expect(confirmed.getByRole("status").filter({ hasText: "Freie Termine gefunden." })).toBeAttached();
+    await rescheduleSlots.click();
+    const alternative = page.getByRole("option").nth(1);
+    expect(await alternative.getAttribute("data-slot-key")).not.toBe(first);
+    await alternative.click();
     const [rescheduled] = await Promise.all([
       page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/reschedule")),
       confirmed.getByRole("button", { name: "Umbuchung bestätigen" }).click(),
@@ -327,6 +337,7 @@ test("customer books and reschedules multiple services and the business calendar
     expect(rescheduled.status()).toBe(200);
     const moved = await rescheduled.json();
     expect(moved.id).toBe(bookingId);
+    expect(moved.priceCents).toBe(booking.priceCents);
     expect(moved.startsAt).not.toBe(booking.startsAt);
     await expect(confirmed.getByRole("button", { name: "Umbuchung bestätigen" })).toBeHidden();
     await expect(edit).toBeFocused();
@@ -334,9 +345,12 @@ test("customer books and reschedules multiple services and the business calendar
     page.once("dialog", (dialog) => dialog.accept());
     await confirmed.getByRole("button", { name: "Stornieren" }).click();
     await expect(confirmed).toHaveCount(0);
-    const cancelledBooking = page.getByRole("listitem").filter({ hasText: "QA Treatment" })
-      .filter({ has: page.getByRole("status").filter({ hasText: "Termin storniert." }) });
-    await expect(cancelledBooking.locator("p[tabindex='-1']")).toBeFocused();
+    const filter = page.getByLabel("Terminstatus");
+    await expect(filter).toBeFocused();
+    await expect(page.getByRole("status").filter({ hasText: "Termin storniert." })).toBeVisible();
+    await filter.selectOption("cancelled");
+    await expect(page.getByRole("listitem").filter({ hasText: "QA Treatment" }).filter({ hasText: "Storniert" })).toBeVisible();
+    await filter.selectOption("active");
     if (process.env.BEAUTYHUB_E2E_BOOKING_NOTES === "1") {
       await page.goto("/konto");
       const language = page.getByLabel("Sprache für Buchungs-E-Mails");
@@ -369,6 +383,7 @@ test("customer books and reschedules multiple services and the business calendar
       expect(await receipt.text()).toContain("Erstattung");
       if (process.env.BEAUTYHUB_E2E_CUSTOMER_PAYMENTS === "1") {
         await page.reload();
+        await page.getByLabel("Terminstatus").selectOption("cancelled");
         const cancelledBooking = page.getByRole("listitem").filter({ hasText: refundNote }).filter({ hasText: "Storniert" });
         await cancelledBooking.getByText("Zahlungsverlauf", { exact: true }).click();
         await expect(cancelledBooking.getByText(/Erstattung 8,50/)).toBeVisible();
