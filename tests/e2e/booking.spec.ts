@@ -17,6 +17,21 @@ test("customer books and reschedules multiple services and the business calendar
   let bookingId: string | undefined;
   try {
     const page = await customer.newPage();
+    await page.goto("/konto");
+    await expect(page.getByTestId("text-account-heading")).toBeVisible();
+    if (testInfo.project.name === "mobile-chromium") {
+      await page.getByTestId("button-menu").click();
+      await page.getByRole("navigation", { name: "Mobile Navigation" }).getByRole("link", { name: "Startseite" }).click();
+    } else {
+      await page.getByRole("navigation", { name: "Hauptnavigation" }).getByRole("link", { name: "Startseite" }).click();
+    }
+    await expect(page.getByRole("heading", { level: 1, name: /Beauty-Services/ })).toBeVisible();
+    await page.goto("/konto");
+    await page.getByTestId("link-home").click();
+    await expect(page.getByRole("heading", { level: 1, name: /Beauty-Services/ })).toBeVisible();
+    await page.goto("/konto");
+    await expect(page.getByTestId("text-account-heading")).toBeVisible();
+
     const staged = process.env.BEAUTYHUB_E2E_STAGE_55 === "1";
     const homeSlots = process.env.BEAUTYHUB_E2E_HOME_SLOTS === "1";
     const refundCase = process.env.BEAUTYHUB_E2E_APPOINTMENT_REFUNDS === "1";

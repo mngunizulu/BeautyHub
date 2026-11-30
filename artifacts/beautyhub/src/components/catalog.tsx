@@ -1,9 +1,8 @@
 import { getGetPublicGalleryImageUrl } from '@workspace/api-client-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import { MapPin, Search, X } from 'lucide-react';
 import type { Business } from '@workspace/api-client-react';
-import { useListCategories, getListCategoriesQueryKey } from '@workspace/api-client-react';
 import { FavoriteButton } from '@/components/favorites';
 import { DemoBadge } from '@/components/site';
 import { formatCents, imageFor } from '@/lib/format';
@@ -68,9 +67,8 @@ export function CardSkeleton() {
   );
 }
 
-export function FilterBar({ value, cities, onChange, showCategories = true, editorial = false }: { value: Filters; cities: string[]; onChange: (f: Filters) => void; showCategories?: boolean; editorial?: boolean }) {
+export function FilterBar({ value, cities, onChange, bookingAction = false, editorial = false }: { value: Filters; cities: string[]; onChange: (f: Filters) => void; bookingAction?: boolean; editorial?: boolean }) {
   const [q, setQ] = useState(value.q);
-  const cats = useListCategories({ query: { queryKey: getListCategoriesQueryKey(), enabled: showCategories } });
   const ref = useRef(onChange); ref.current = onChange;
   const valRef = useRef(value); valRef.current = value;
   useEffect(() => { setQ(value.q); }, [value.q]);
@@ -105,27 +103,8 @@ export function FilterBar({ value, cities, onChange, showCategories = true, edit
         className={`flex flex-col gap-2 rounded-[1.4rem] border border-border bg-card p-2 shadow-md sm:flex-row ${editorial ? "market-search" : ""}`}>
         {editorial ? cityField : searchField}
         {editorial ? searchField : cityField}
-        <button type="submit" className="rounded-2xl bg-primary px-6 py-3 text-primary-foreground transition-transform active:scale-95" data-testid="button-search">{editorial && !showCategories ? "Jetzt buchen" : "Suchen"}</button>
+        <button type="submit" className="rounded-2xl bg-primary px-6 py-3 text-primary-foreground transition-transform active:scale-95" data-testid="button-search">{bookingAction ? "Jetzt buchen" : "Suchen"}</button>
       </form>
-      {showCategories && <div className="flex flex-wrap gap-2" role="group" aria-label="Kategorie">
-        <Chip active={!value.category} onClick={() => onChange({ ...value, category: '' })} testId="chip-category-all">Alle</Chip>
-        {cats.isLoading && Array.from({ length: 6 }).map((_, i) => <span key={i} className="h-9 w-24 animate-pulse rounded-full bg-muted" />)}
-        {cats.isError && <button onClick={() => cats.refetch()} className="text-sm underline" data-testid="button-retry-categories">Kategorien neu laden</button>}
-        {cats.data?.map((c) => (
-          <Chip key={c.slug} active={value.category === c.slug} onClick={() => onChange({ ...value, category: value.category === c.slug ? '' : c.slug })} testId={`chip-category-${c.slug}`}>
-            {c.name}<span className="ml-1.5 font-mono text-[10px] opacity-60">{c.businessCount}</span>
-          </Chip>
-        ))}
-      </div>}
     </div>
-  );
-}
-
-function Chip({ active, onClick, children, testId }: { active: boolean; onClick: () => void; children: ReactNode; testId: string }) {
-  return (
-    <button type="button" onClick={onClick} aria-pressed={active} data-testid={testId}
-      className={`rounded-full border px-4 py-2 text-sm transition-all duration-200 active:scale-95 ${active ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:border-accent hover:bg-accent/15'}`}>
-      {children}
-    </button>
   );
 }

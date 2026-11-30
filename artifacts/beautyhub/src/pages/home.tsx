@@ -66,7 +66,7 @@ export default function Home() {
               Beauty-Services<br />entdecken <span className="market-gold">&amp;</span> buchen
             </h1>
             <p className="mt-4 max-w-md text-base">Dein Marktplatz für Friseure, Beauty, Spa und Wellness – finde die besten Salons, vergleiche Angebote und buche deinen Wunschtermin ganz einfach online.</p>
-            <div className="mt-6"><FilterBar value={{ q: '', city: '', category: '' }} cities={s?.cities ?? []} onChange={go} showCategories={false} editorial /></div>
+            <div className="mt-6"><FilterBar value={{ q: '', city: '', category: '' }} cities={s?.cities ?? []} onChange={go} bookingAction editorial /></div>
             <ul className="market-benefits">
               <li><CalendarDays aria-hidden />Online buchen<br />rund um die Uhr</li>
               <li><ShieldCheck aria-hidden />Salonprofile<br />&amp; Kundenbewertungen</li>

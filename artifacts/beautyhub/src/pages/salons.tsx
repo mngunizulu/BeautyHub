@@ -1,9 +1,10 @@
 import { useMemo, type FormEvent } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { SearchX } from 'lucide-react';
-import { type ListBusinessesParams, useListBusinesses, getListBusinessesQueryKey, useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey } from '@workspace/api-client-react';
+import { type ListBusinessesParams, useListCategories, getListCategoriesQueryKey, useListBusinesses, getListBusinessesQueryKey, useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey } from '@workspace/api-client-react';
 import { BusinessCard, CardSkeleton, FilterBar, type Filters } from '@/components/catalog';
 import { ErrorState } from '@/components/site';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export default function Salons() {
   const search = useSearch();
@@ -44,8 +45,10 @@ export default function Salons() {
     const data = new FormData(event.currentTarget);
     const name = String(data.get('service') ?? '').trim();
     const price = String(data.get('maxPrice') ?? '');
-    setFilters(filters, name, price === '' ? null : Math.round(Number(price) * 100), String(data.get('date') ?? ''));
+    const category = data.get('category');
+    setFilters({ ...filters, category: typeof category === 'string' && category !== 'all' ? category : '' }, name, price === '' ? null : Math.round(Number(price) * 100), String(data.get('date') ?? ''));
   };
+  const categories = useListCategories({ query: { queryKey: getListCategoriesQueryKey() } });
   const active = Object.keys(params).length > 0;
   const count = list.data?.length ?? 0;
 
@@ -54,7 +57,7 @@ export default function Salons() {
       <div className="market-page-heading"><h1 className="font-display text-5xl sm:text-6xl rise">Salons <span className="italic text-primary">entdecken</span></h1>
       <p className="mt-3 max-w-xl text-muted-foreground">Finde Salons nach Kategorie, Stadt, Leistung oder Preis.</p></div>
       <div className="mt-8"><FilterBar value={filters} cities={summary.data?.cities ?? []} onChange={setFilters} editorial /></div>
-      <form key={JSON.stringify([service, maxPriceCents, requestedDate])} onSubmit={submitServiceFilters} className="market-filter-panel mt-4 flex flex-wrap items-end gap-3">
+      <form key={JSON.stringify([service, maxPriceCents, requestedDate, filters.category])} onSubmit={submitServiceFilters} className="market-filter-panel mt-4 flex flex-wrap items-end gap-3">
         <label className="grid gap-1 text-sm">
           Leistung
           <input name="service" type="search" maxLength={100} defaultValue={service} className="rounded-xl border border-border bg-card px-3 py-2" />
@@ -67,7 +70,20 @@ export default function Salons() {
           <span className="block">Verfügbar am</span>
           <input name="date" type="date" defaultValue={requestedDate} className="rounded-xl border border-border bg-card px-3 py-2" />
         </label>
-        <button className="rounded-xl border border-border px-4 py-2 text-sm">Leistungsfilter anwenden</button>
+        <div className="grid w-full gap-1 text-sm sm:w-48">
+          <label htmlFor="salon-category">Kategorie</label>
+          <Select name="category" defaultValue={filters.category || 'all'}>
+            <SelectTrigger id="salon-category" className="w-full bg-card">
+              <SelectValue placeholder="Alle Kategorien" />
+            </SelectTrigger>
+            <SelectContent style={{ maxHeight: 'min(13rem, var(--radix-select-content-available-height))' }}>
+              <SelectItem value="all">Alle Kategorien</SelectItem>
+              {categories.data?.map(({ slug, name }) => <SelectItem value={slug} key={slug}>{name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {categories.isError && <button type="button" onClick={() => void categories.refetch()} className="text-left underline">Kategorien erneut laden</button>}
+        </div>
+        <button type="submit" className="rounded-xl border border-border px-4 py-2 text-sm">Filter anwenden</button>
       </form>
       <div className="mt-8 flex items-center justify-between border-b border-border pb-3 text-sm" aria-live="polite">
         <span data-testid="text-result-count">{list.isLoading ? 'Suche läuft …' : list.isError ? '' : `${count} ${count === 1 ? 'Betrieb' : 'Betriebe'} gefunden`}</span>

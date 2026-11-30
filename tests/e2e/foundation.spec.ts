@@ -7,7 +7,7 @@ test("public discovery filters persist through reload and profile navigation", a
   await expect(page.getByTestId("card-business-atelier-haar")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.reload();
-  await expect(page.getByTestId("chip-category-friseur")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("combobox", { name: "Kategorie", exact: true })).toHaveText("Friseure");
   await page.getByTestId("card-business-atelier-haar").click();
   await expect(page.getByTestId("text-business-name")).toHaveText("Atelier Haar");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -52,7 +52,7 @@ test("keyboard navigation skips to content and exposes the current page", async 
     const current = nav.getByRole("link", { name: "Salons entdecken" });
     await expect(current).toHaveAttribute("aria-current", "page");
     await page.keyboard.press("Tab");
-    await expect(current).toBeFocused();
+    await expect(nav.getByRole("link", { name: "Startseite" })).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(nav).toBeHidden();
     await expect(button).toBeFocused();
@@ -66,9 +66,26 @@ test("keyboard navigation skips to content and exposes the current page", async 
 test("homepage category links open filtered salon results", async ({ page }) => {
   await page.goto("/");
   const categories = page.getByRole("region", { name: "Nach Kategorie entdecken" });
-  await expect(categories.getByRole("link")).toHaveCount(10);
+  await expect(categories.getByRole("link")).toHaveCount(6);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   await categories.getByRole("link", { name: "Friseure" }).click();
   await expect(page).toHaveURL(/\/salons\?category=friseur$/);
-  await expect(page.getByTestId("chip-category-friseur")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("combobox", { name: "Kategorie", exact: true })).toHaveText("Friseure");
+});
+
+
+test("category selection applies with the salon filters and can be changed after reload", async ({ page }) => {
+  await page.goto("/salons");
+  const category = page.getByRole("combobox", { name: "Kategorie", exact: true });
+  await category.click();
+  await page.getByRole("option", { name: "Friseure", exact: true }).click();
+  await expect(page).toHaveURL(/\/salons$/);
+  await page.getByRole("button", { name: "Filter anwenden", exact: true }).click();
+  await expect(page).toHaveURL(/\/salons\?category=friseur$/);
+  await page.reload();
+  await expect(category).toHaveText("Friseure");
+  await category.click();
+  await page.getByRole("option", { name: "Alle Kategorien", exact: true }).click();
+  await page.getByRole("button", { name: "Filter anwenden", exact: true }).click();
+  await expect(page).toHaveURL(/\/salons$/);
 });

@@ -1,9 +1,9 @@
 import { PaletteSync } from '@/components/palette-sync';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ClerkProvider, Show } from '@clerk/react';
+import { ClerkProvider } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
-import { Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
+import { Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -56,15 +56,6 @@ const queryClient = new QueryClient({
   },
 });
 
-function HomeRedirect() {
-  return (
-    <>
-      <Show when="signed-in"><Redirect to="/konto" /></Show>
-      <Show when="signed-out"><Home /></Show>
-    </>
-  );
-}
-
 const CustomerSupport = () => <RequireAuth><SupportPage /></RequireAuth>;
 const AdminHomepageGallery = () => <RequireAuth><PlatformHomepageGallery /></RequireAuth>;
 const AdminOverview = () => <RequireAuth><PlatformOverview /></RequireAuth>;
@@ -83,7 +74,7 @@ function Router() {
       <RoutedErrorBoundary>
         <Suspense fallback={<p role="status" className="mx-auto max-w-7xl px-5 py-10">Seite wird geladen …</p>}>
           <Switch>
-            <Route path="/" component={HomeRedirect} />
+            <Route path="/" component={Home} />
             <Route path="/salons" component={Salons} />
             <Route path="/salons/:slug" component={SalonDetail} />
             <Route path="/fuer-unternehmen" component={ForBusiness} />
