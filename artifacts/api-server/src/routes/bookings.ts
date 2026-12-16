@@ -11,7 +11,7 @@ import {
 import { input, tenantId, uuid } from "../lib/input";
 import { HttpError } from "../lib/http-error";
 import { simulatedPaymentProvider } from "../lib/payments";
-import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
+import { requireAccountDomain, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { availability, bookingLocation } from "../services/booking-availability";
 import { bookingCalendarFile } from "../services/booking-calendar-file";
 import { recordBookingEvent } from "../services/booking-notifications";
@@ -87,7 +87,7 @@ bookingRouter.post("/businesses/:slug/availability", async (req, res) => {
   res.set("Cache-Control", "no-store").json(result);
 });
 
-bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, async (req, res) => {
+bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireAccountDomain("consumer"), async (req, res) => {
   const slug = input(slugSchema, req.params.slug);
   const data = input(z.strictObject({
     items: selection, employeeId: z.uuid(), startsAt: instant, idempotencyKey: z.uuid(),
@@ -332,14 +332,14 @@ async function moveBooking(scope: SQL, startsAt: Date, employeeId: string, actor
   }
 }
 
-bookingRouter.post("/me/bookings/:id/reschedule", async (req, res) => {
+bookingRouter.post("/me/bookings/:id/reschedule", requireAccountDomain("consumer"), async (req, res) => {
   const id = uuid(req.params.id);
   const { startsAt, employeeId } = input(moveInput, req.body);
   const owner = and(eq(reservations.id, id), eq(reservations.userId, req.identity!.id));
   res.json(await moveBooking(owner!, startsAt, employeeId));
 });
 
-bookingRouter.post("/businesses/:slug/waitlist", requireAuthentication, async (req, res) => {
+bookingRouter.post("/businesses/:slug/waitlist", requireAuthentication, requireAccountDomain("consumer"), async (req, res) => {
   const slug = input(slugSchema, req.params.slug);
   const { date } = input(z.strictObject({ date: z.iso.date() }), req.body);
   await db.transaction(async (tx) => {

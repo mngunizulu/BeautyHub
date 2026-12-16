@@ -1,3 +1,4 @@
+import { accountMigrationPreviewRouter } from "./account-migration-preview";
 import { Router, type IRouter } from "express";
 import { platformOverviewRouter } from "./platform-overview";
 import { supportRouter } from "./support";
@@ -44,6 +45,7 @@ router.use(marketingRouter);
 router.use(loyaltyRouter);
 router.use(packagesRouter);
 router.use(reviewsRouter);
+router.use(accountMigrationPreviewRouter);
 router.use(foundationRouter);
 router.use(customerBookingBlocksRouter);
 router.use(homepageGalleryRouter);

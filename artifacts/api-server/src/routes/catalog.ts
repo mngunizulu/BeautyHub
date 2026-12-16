@@ -5,9 +5,16 @@ import {
   ListBusinessesQueryParams, ListBusinessesResponse, GetBusinessParams,
   GetBusinessResponse, ListCategoriesResponse, GetMarketplaceSummaryResponse,
 } from "@workspace/api-zod";
-import { findPublicBusinesses, findPublicBusiness, findPublicReviews, findCategories, catalogSummary } from "../repositories/catalog";
+import { input } from "../lib/input";
+import { findPublicPostalPlaces, findPublicBusinesses, findPublicBusiness, findPublicReviews, findCategories, catalogSummary } from "../repositories/catalog";
 
 const router: IRouter = Router();
+
+router.get("/postal-places/:postalCode", async (req, res) => {
+  const postalCode = input(z.string().regex(/^\d{5}$/), req.params.postalCode);
+  res.setHeader("Cache-Control", "public, max-age=60");
+  res.json(await findPublicPostalPlaces(postalCode));
+});
 
 router.get("/categories", async (_req, res): Promise<void> => {
   res.json(ListCategoriesResponse.parse(await findCategories()));
@@ -26,6 +33,24 @@ router.get("/businesses", async (req, res): Promise<void> => {
     return;
   }
   res.json(ListBusinessesResponse.parse(date ? await findBusinessesWithAvailability(filters, date) : await findPublicBusinesses(filters)));
+});
+
+router.post("/businesses/nearby", async (req, res) => {
+  const { date, latitude, longitude, radiusKm, ...filters } = input(z.strictObject({
+    ...ListBusinessesQueryParams.shape,
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    radiusKm: z.number().int().min(1).max(100),
+  }), req.body);
+  if (date && !z.iso.date().safeParse(date).success) {
+    res.status(400).json({ error: "Ungültiges Buchungsdatum.", code: "INVALID_INPUT" });
+    return;
+  }
+  const geoFilters = { ...filters, near: { latitude, longitude, radiusKm } };
+  const rows = date ? await findBusinessesWithAvailability(geoFilters, date) : await findPublicBusinesses(geoFilters);
+  const publicRows = ListBusinessesResponse.parse(rows);
+  res.setHeader("Cache-Control", "no-store");
+  res.json(publicRows.map((row, index) => ({ ...row, distanceKm: rows[index]!.distanceKm })));
 });
 
 router.get("/businesses/:slug", async (req, res): Promise<void> => {

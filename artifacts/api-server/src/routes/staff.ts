@@ -1,7 +1,7 @@
 import { Router, type IRouter, type Request } from "express";
 import { and, eq } from "drizzle-orm";
 import { randomBytes, createHash } from "node:crypto";
-import { db, employees, locations, memberships, staffInvitations, auditEvents, organizations, employeeServices } from "@workspace/db";
+import { db, crmLocationGrants, employees, locations, memberships, staffInvitations, auditEvents, organizations, employeeServices } from "@workspace/db";
 import { CreateEmployeeBody, CreateStaffInvitationBody, SaveOrganizationMembershipBody } from "@workspace/api-zod";
 import { allowRoles } from "../middlewares/authentication";
 import { input, uuid, tenantId, validHours, emailOrEmpty } from "../lib/input";
@@ -32,7 +32,10 @@ async function saveEmployee(req: Request, create: boolean) {
       if (!data.active && existing.userId) {
         const [member] = await tx.select().from(memberships).where(and(eq(memberships.userId, existing.userId), eq(memberships.organizationId, orgId)));
         if (member?.role === "owner") throw new HttpError(400, "Der Inhaber kann nicht deaktiviert werden.");
-        if (member) await tx.update(memberships).set({ status: "inactive" }).where(eq(memberships.id, member.id));
+        if (member) {
+          await tx.update(memberships).set({ status: "inactive" }).where(eq(memberships.id, member.id));
+          await tx.delete(crmLocationGrants).where(eq(crmLocationGrants.membershipId, member.id));
+        }
       }
       await tx.update(employees).set(data).where(eq(employees.id, existing.id));
       await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id, action: data.active ? "employee.updated" : "employee.deactivated", targetId: existing.id });
@@ -76,6 +79,9 @@ staffRouter.put("/members/:membershipId", allowRoles("owner"), async (req, res):
     if (!member) throw new HttpError(404, "Mitgliedschaft nicht gefunden.");
     if (member.role === "owner" || member.userId === req.identity!.id) throw new HttpError(400, "Eigene Inhaberrechte können hier nicht geändert werden.");
     await tx.update(memberships).set(data).where(eq(memberships.id, member.id));
+    if (data.role !== member.role || data.status !== member.status) {
+      await tx.delete(crmLocationGrants).where(eq(crmLocationGrants.membershipId, member.id));
+    }
     await tx.update(employees).set({ active: data.status === "active" }).where(and(eq(employees.userId, member.userId), eq(employees.organizationId, orgId)));
     await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id, action: "membership.changed", targetId: member.id });
   });

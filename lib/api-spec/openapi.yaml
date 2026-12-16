@@ -1197,6 +1197,23 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OrganizationAnalytics" }
+  /organizations/{organizationId}/analytics/export:
+    parameters:
+      - { $ref: "#/components/parameters/OrganizationId" }
+    get:
+      operationId: exportOrganizationAnalytics
+      parameters:
+        - { name: from, in: query, required: true, schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date } }
+        - { name: locationId, in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Standortbericht als CSV
+          content:
+            text/csv:
+              schema: { type: string, format: binary }
+        "403":
+          description: Tarif oder Berechtigung erlaubt keinen Zugriff
   /organizations/{organizationId}/loyalty:
     parameters:
       - { $ref: "#/components/parameters/OrganizationId" }
@@ -3110,6 +3127,16 @@ components:
               unpricedUnits: { type: integer }
               capacityMinutes: { type: integer, minimum: 0 }
               occupiedMinutes: { type: integer, minimum: 0 }
+        advancedExports:
+          type: string
+          enum: [included, upgrade]
+        multiLocationAnalytics:
+          type: string
+          enum: [included, legacy, upgrade]
+        staffAnalytics:
+          type: string
+          enum: [included, legacy, upgrade]
+          description: Tarifzugriff auf die Mitarbeitendenauswertung. Bei Upgrade-Bedarf bleibt staff leer.
         staff:
           type: array
           items:

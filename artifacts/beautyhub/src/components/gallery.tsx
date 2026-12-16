@@ -1,11 +1,12 @@
 import { useId, useState, type FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   deleteGalleryPhoto, getGetBusinessQueryKey, getGetGalleryAssignmentsQueryKey, getGetManagedGalleryImageUrl, getGetPublicGalleryImageUrl, getListManagedGalleryQueryKey,
   getListBusinessesQueryKey, getListPublicGalleryQueryKey, saveGalleryAssignment, uploadGalleryPhoto, useGetGalleryAssignments, useListManagedGallery, useListPublicGallery,
   type BusinessWorkspace, type GalleryAssignmentInput, type GalleryPhoto,
 } from '@workspace/api-client-react';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
+import { getBookingData, sendBookingData } from '@/lib/booking';
 import { errorText } from '@/lib/api';
 
 export function PublicGallery({ slug }: { slug: string }) {
@@ -97,7 +98,7 @@ function GalleryEditor({ organizationId, locationId, slug }: { organizationId: s
   return (
     <div className="mt-4 space-y-4">
       <div className="space-y-1 text-sm text-muted-foreground">
-        <p>Bis zu 10 Fotos pro Standort. Fotos erscheinen in der öffentlichen Galerie, sobald der Standort veröffentlicht ist.</p>
+        <p>Bis zu 10 Fotos pro Standort. Wähle unten bis zu vier Fotos für die öffentliche Galerie aus.</p>
         <p>JPEG, PNG oder WebP bis 3 MiB. Mindestens 640 × 360, höchstens 3840 × 3840 Pixel. Für Titelbilder empfehlen wir 1280 × 720 Pixel (16:9).</p>
         {gallery.data && <p>{photos.length} von 10 Fotos</p>}
       </div>
@@ -123,6 +124,8 @@ function GalleryEditor({ organizationId, locationId, slug }: { organizationId: s
           </li>
         ))}
       </ul>
+      {gallery.data && <PublicGallerySelection organizationId={organizationId} locationId={locationId}
+        photos={photos} refresh={refresh} />}
       {photos.length > 0 && <section aria-labelledby="gallery-assignments-heading" className="space-y-4 border-t border-border pt-4">
         <h3 id="gallery-assignments-heading" className="font-display text-2xl">Bilder zuordnen</h3>
         {assignments.isPending ? <p role="status">Bildzuordnungen werden geladen …</p>
@@ -149,6 +152,46 @@ function GalleryEditor({ organizationId, locationId, slug }: { organizationId: s
       </section>}
     </div>
   );
+}
+
+function PublicGallerySelection({ organizationId, locationId, photos, refresh }: {
+  organizationId: string; locationId: string; photos: GalleryPhoto[]; refresh: () => Promise<unknown>;
+}) {
+  const path = `/api/organizations/${organizationId}/locations/${locationId}/gallery/selection`;
+  const selection = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<{ photoIds: string[] | null }>(path, signal) });
+  const [draft, setDraft] = useState<string[]>();
+  const chosen = (draft ?? selection.data?.photoIds ?? photos.slice(0, 4).map(({ id }) => id))
+    .filter((id) => photos.some((photo) => photo.id === id));
+  const save = useMutation({
+    mutationFn: (photoIds: string[]) => sendBookingData(path, { photoIds }, 'PUT'),
+    onSuccess: async () => { await Promise.all([selection.refetch(), refresh()]); setDraft(undefined); },
+  });
+  return <section className="space-y-3 border-t border-border pt-4">
+    <h3 className="font-display text-2xl">Öffentliche Galerie</h3>
+    {selection.data?.photoIds === null && <p>Die bisherige Galerie gilt bis zum Speichern einer neuen Auswahl.</p>}
+    {selection.data && <>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {photos.map(({ id, alt }) => <label key={id} className="flex items-center gap-2">
+          <input type="checkbox" checked={chosen.includes(id)} disabled={save.isPending || (!chosen.includes(id) && chosen.length >= 4)}
+            onChange={(event) => setDraft(event.target.checked ? [...chosen, id] : chosen.filter((value) => value !== id))} />{alt}
+        </label>)}
+      </div>
+      <ol className="space-y-1">
+        {chosen.map((id, index) => <li key={id} className="flex items-center gap-3">
+          <span>{photos.find((photo) => photo.id === id)?.alt}</span>
+          {index > 0 && <button type="button" className="underline" disabled={save.isPending} onClick={() => {
+            const reordered = [...chosen];
+            [reordered[index - 1], reordered[index]] = [reordered[index]!, reordered[index - 1]!];
+            setDraft(reordered);
+          }}>Nach oben</button>}
+        </li>)}
+      </ol>
+      <PrimaryButton type="button" testId="save-public-gallery" pending={save.isPending} disabled={save.isPending}
+        onClick={() => save.mutate(chosen)}>Galerieauswahl speichern ({chosen.length}/4)</PrimaryButton>
+    </>}
+    <FormStatus error={save.error || selection.error ? errorText(save.error ?? selection.error) : null}
+      success={save.isSuccess ? 'Galerieauswahl gespeichert.' : null} />
+  </section>;
 }
 
 function PhotoSelect({ label, photos, value, disabled, onChange }: {

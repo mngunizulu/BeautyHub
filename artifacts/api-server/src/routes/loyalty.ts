@@ -1,3 +1,4 @@
+import { requireSaasFeature } from "../services/saas-entitlements";
 import { Router, type IRouter } from "express";
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -12,7 +13,7 @@ const rewardCents = 500;
 export const loyaltyRouter: IRouter = Router();
 const settings = "/organizations/:organizationId/loyalty";
 
-loyaltyRouter.use(settings, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+loyaltyRouter.use(settings, requireAuthentication, requireOrganization, allowRoles("owner", "manager"), requireSaasFeature("loyaltyProgram"));
 
 loyaltyRouter.get(settings, async (req, res) => {
   const [program] = await db.select({ pointsPerVisit: loyaltyPrograms.pointsPerVisit }).from(loyaltyPrograms)

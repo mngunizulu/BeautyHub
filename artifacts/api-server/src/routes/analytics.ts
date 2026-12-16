@@ -8,10 +8,18 @@ import { allowRoles, requireAuthentication, requireOrganization } from "../middl
 import { capacityCtes } from "../services/report-capacity";
 import { dateNumber } from "../services/booking-time";
 
+import { loadSaasEntitlements } from "../services/saas-entitlements";
+
 export const analyticsRouter: IRouter = Router();
 const path = "/organizations/:organizationId/analytics";
 
-analyticsRouter.get(path, requireAuthentication, requireOrganization, allowRoles("owner", "manager"), async (req, res) => {
+// User-editable names must remain text when opened in a spreadsheet.
+function csvLabel(value: string) {
+  const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(value) ? "'" + value : value;
+  return '"' + safe.replaceAll('"', '""') + '"';
+}
+
+analyticsRouter.get([path, path + "/export"], requireAuthentication, requireOrganization, allowRoles("owner", "manager"), async (req, res) => {
   const organizationId = tenantId(req);
   const { from, to, locationId } = input(z.strictObject({
     from: z.iso.date(), to: z.iso.date(), locationId: z.uuid().optional(),
@@ -21,6 +29,11 @@ analyticsRouter.get(path, requireAuthentication, requireOrganization, allowRoles
     throw new HttpError(400, "Bitte wähle einen Zeitraum von höchstens 366 Tagen.");
   }
 
+  const { staffAnalytics, advancedExports, multiLocationAnalytics } = await loadSaasEntitlements(organizationId);
+  const exporting = req.path.endsWith("/export");
+  if (exporting && advancedExports === "upgrade") {
+    throw new HttpError(403, "Der Berichts-Export ist ab Professional verfügbar.", "SAAS_FEATURE_REQUIRED");
+  }
   const result = await db.execute(sql`
     WITH scope AS (
       SELECT id, name, timezone,
@@ -28,6 +41,7 @@ analyticsRouter.get(path, requireAuthentication, requireOrganization, allowRoles
         ((${to}::date + 1)::timestamp AT TIME ZONE timezone) AS ends
       FROM locations WHERE organization_id = ${organizationId}
       ${locationId ? sql`AND id = ${locationId}` : sql``}
+      ${!locationId && multiLocationAnalytics === "upgrade" ? sql`ORDER BY created_at, id LIMIT 1` : sql``}
     ), ${capacityCtes}, visits AS (
       SELECT b.id, b.location_id, b.status, b.user_id, b.starts_at, b.employee_id, b.items, b.duration_minutes FROM bookings b
       JOIN scope s ON s.id = b.location_id AND b.starts_at >= s.starts AND b.starts_at < s.ends
@@ -96,12 +110,12 @@ analyticsRouter.get(path, requireAuthentication, requireOrganization, allowRoles
         CASE WHEN total_price > 0 THEN floor(refunded * running_price / total_price)
           - floor(refunded * (running_price - price) / total_price) WHEN position = 1 THEN refunded ELSE 0 END AS line_refunded
       FROM weights
-    ), team AS (
+    ) ${staffAnalytics === "upgrade" ? sql`` : sql`, team AS (
       SELECT e.id, e.display_name AS name, count(DISTINCT a.id) FILTER (WHERE a.completed)::int AS completed,
         coalesce(sum(a.minutes) FILTER (WHERE a.completed), 0) AS minutes,
         sum(a.line_received) AS "receivedCents", sum(a.line_refunded) AS "refundedCents"
       FROM allocated a JOIN employees e ON e.id = a.employee_id AND e.organization_id = ${organizationId} GROUP BY e.id
-    ), service_report AS (
+    )`}, service_report AS (
       SELECT coalesce(service_id::text, 'unassigned') AS id, coalesce(min(name), 'Unbekannte Leistung') AS name,
         count(*) FILTER (WHERE completed)::int AS completed,
         sum(line_received) AS "receivedCents", sum(line_refunded) AS "refundedCents"
@@ -126,12 +140,25 @@ analyticsRouter.get(path, requireAuthentication, requireOrganization, allowRoles
         AND c.created_at < ((${to}::date + 1)::timestamp AT TIME ZONE 'Europe/Berlin')
     )
     SELECT coalesce((SELECT jsonb_agg(b ORDER BY name, id) FROM breakdown b), '[]') AS locations,
-      coalesce((SELECT jsonb_agg(t ORDER BY completed DESC, name, id) FROM team t), '[]') AS staff,
+      ${staffAnalytics === "upgrade" ? sql`'[]'::jsonb`
+        : sql`coalesce((SELECT jsonb_agg(t ORDER BY completed DESC, name, id) FROM team t), '[]')`} AS staff,
       coalesce((SELECT jsonb_agg(s ORDER BY completed DESC, name, id) FROM service_report s), '[]') AS services,
       (SELECT to_jsonb(c) FROM customers c) AS customers,
       (SELECT to_jsonb(c) FROM campaign_capture c) AS marketing
   `);
   const report = result.rows[0]!;
   if (locationId && Array.isArray(report.locations) && !report.locations.length) throw new HttpError(404, "Standort nicht gefunden.");
-  res.json({ ...report, from, to, currency: "EUR" });
+  if (exporting) {
+    const rows = report.locations as Array<{
+      name: string; bookings: number; completed: number; cancelled: number;
+      noShows: number; receivedCents: number; refundedCents: number;
+    }>;
+    const lines = ["Standort;Termine;Abgeschlossen;Storniert;Nicht erschienen;Eingänge (Cent);Erstattungen (Cent)",
+      ...rows.map((row) => [csvLabel(row.name), row.bookings, row.completed, row.cancelled,
+        row.noShows, row.receivedCents, row.refundedCents].join(";"))];
+    res.setHeader("Content-Disposition", `attachment; filename="beautyhub-standortbericht-${from}-${to}.csv"`);
+    res.type("text/csv").send("\uFEFF" + lines.join("\r\n") + "\r\n");
+    return;
+  }
+  res.json({ ...report, staffAnalytics, advancedExports, multiLocationAnalytics, from, to, currency: "EUR" });
 });

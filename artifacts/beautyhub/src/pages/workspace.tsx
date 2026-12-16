@@ -12,7 +12,7 @@ import {
 } from '@/components/workspace-sections';
 import { ProfessionalPricingSettings } from '@/components/professional-pricing';
 import { CustomerBookingBlocks } from '@/components/customer-booking-blocks';
-import { PrivateCrm } from '@/components/private-crm';
+import { BranchCrm, CrmLocationAccess, PrivateCrm } from '@/components/private-crm';
 import { StaffOperations } from '@/components/staff-operations';
 import { BusinessSaasPlan } from '@/components/saas-plans';
 import { BusinessAnalytics } from '@/components/business-analytics';
@@ -77,7 +77,7 @@ export default function WorkspacePage() {
   const perms: Perms = { canEdit: ws.role === 'owner' || ws.role === 'manager', isOwner: ws.role === 'owner' };
   const anyPublished = ws.locations.some((l) => l.published);
   const requested = new URLSearchParams(search).get('bereich') as SectionKey | null;
-  const valid = SECTIONS.filter((s) => !('edit' in s) || perms.canEdit).map((s) => s.key) as SectionKey[];
+  const valid = SECTIONS.filter((s) => !('edit' in s) || perms.canEdit || s.key === 'kunden').map((s) => s.key) as SectionKey[];
   const section: SectionKey = requested && valid.includes(requested) ? requested : perms.canEdit && !anyPublished ? 'einrichtung' : 'uebersicht';
   const go = (k: SectionKey) => navigate(`/unternehmen/${ws.id}?bereich=${k}`, { replace: true });
 
@@ -116,8 +116,11 @@ export default function WorkspacePage() {
           {section === 'galerie' && perms.canEdit && <GalleryPanel ws={ws} />}
           {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={ws} />}
           {section === 'marketing' && <div className="space-y-6"><MarketingCampaigns organizationId={ws.id} /><LoyaltySettings key={'loyalty-' + ws.id} organizationId={ws.id} /><BusinessPackages key={'packages-' + ws.id} organizationId={ws.id} services={ws.services} /><BusinessReviews key={ws.id} organizationId={ws.id} /></div>}
-          {section === 'kunden' && <div className="space-y-6"><CustomerBookingBlocks organizationId={ws.id} /><PrivateCrm organizationId={ws.id} /></div>}
-          {section === 'team' && <div className="space-y-6"><StaffSection ws={ws} perms={perms} />{perms.canEdit && <StaffOperations workspace={ws} />}</div>}
+          {section === 'kunden' && (perms.canEdit
+            ? <div className="space-y-6"><CustomerBookingBlocks organizationId={ws.id} />
+              <PrivateCrm organizationId={ws.id} locations={perms.isOwner ? ws.locations : undefined} /></div>
+            : <BranchCrm organizationId={ws.id} />)}
+          {section === 'team' && <div className="space-y-6"><StaffSection ws={ws} perms={perms} />{perms.isOwner && <CrmLocationAccess workspace={ws} />}{perms.canEdit && <StaffOperations workspace={ws} />}</div>}
           {section === 'leistungen' && <div className="space-y-4">
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Preise und Dauer pro Fachkraft festlegen</Link>}
             <ServicesSection ws={ws} perms={perms} />
@@ -162,7 +165,7 @@ function Overview({ ws, perms, go }: { ws: BusinessWorkspace; perms: Perms; go: 
         <Panel title="Profil" kicker="Öffentlicher Auftritt">
           <p className="text-muted-foreground">{ws.profile.description || 'Noch keine Beschreibung hinterlegt.'}</p>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-            <div><dt className="font-mono text-[10px] uppercase text-muted-foreground">Kontakt</dt><dd>{ws.profile.contactEmail || '—'}{ws.profile.phone ? ` · ${ws.profile.phone}` : ''}</dd></div>
+            <div className="min-w-0"><dt className="font-mono text-[10px] uppercase text-muted-foreground">Kontakt</dt><dd className="[overflow-wrap:anywhere]">{ws.profile.contactEmail || '—'}{ws.profile.phone ? ` · ${ws.profile.phone}` : ''}</dd></div>
             <div><dt className="font-mono text-[10px] uppercase text-muted-foreground">Preisspanne</dt><dd>{prices.length ? `${formatCents(Math.min(...prices))} – ${formatCents(Math.max(...prices))}` : '—'}</dd></div>
             <div><dt className="font-mono text-[10px] uppercase text-muted-foreground">Stornierung</dt><dd>{policy ? `${policy.noticeHours} Std. kostenfrei · Version ${policy.version}` : 'Standard (24 Std.)'}</dd></div>
             <div><dt className="font-mono text-[10px] uppercase text-muted-foreground">Städte</dt><dd>{[...new Set(ws.locations.map((l) => l.city).filter(Boolean))].join(', ') || '—'}</dd></div>
@@ -240,7 +243,7 @@ function Onboarding({ ws, perms, onFinish }: { ws: BusinessWorkspace; perms: Per
           <Panel title="Zusammenfassung" kicker="Prüfung">
             <dl className="grid gap-4 text-sm sm:grid-cols-2">
               <div><dt className="font-mono text-[10px] uppercase text-muted-foreground">Name</dt><dd className="font-semibold">{ws.profile.name}</dd></div>
-              <div><dt className="font-mono text-[10px] uppercase text-muted-foreground">Kontakt</dt><dd>{ws.profile.contactEmail || '—'} {ws.profile.phone}</dd></div>
+              <div className="min-w-0"><dt className="font-mono text-[10px] uppercase text-muted-foreground">Kontakt</dt><dd className="[overflow-wrap:anywhere]">{ws.profile.contactEmail || '—'} {ws.profile.phone}</dd></div>
               <div><dt className="font-mono text-[10px] uppercase text-muted-foreground">Standorte</dt><dd>{ws.locations.map((l) => `${l.name} (${[l.postalCode, l.city].filter(Boolean).join(' ') || 'ohne Ort'})`).join(', ') || '—'}</dd></div>
               <div><dt className="font-mono text-[10px] uppercase text-muted-foreground">Team</dt><dd>{ws.employees.map((e) => e.displayName).join(', ') || '—'}</dd></div>
               <div className="sm:col-span-2"><dt className="font-mono text-[10px] uppercase text-muted-foreground">Leistungen</dt><dd>{ws.services.filter((s) => !s.archived).map((s) => `${s.name} ${formatCents(s.priceCents)}`).join(' · ') || '—'}</dd></div>

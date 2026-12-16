@@ -1,4 +1,5 @@
 import { categoryLabel, useLanguage } from '@/lib/language';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getBookingData } from '@/lib/booking';
 import { homepageImagesPath, type HomepagePlacement } from '@/lib/homepage-images';
@@ -44,7 +45,10 @@ export default function Home() {
   const { language, t } = useLanguage();
   const [, navigate] = useLocation();
   const summary = useGetMarketplaceSummary({ query: { queryKey: getGetMarketplaceSummaryQueryKey() } });
-  const list = useListBusinesses(undefined, { query: { queryKey: getListBusinessesQueryKey() } });
+  const [discoveryCity, setDiscoveryCity] = useState('');
+  const discoveryFilters = discoveryCity ? { city: discoveryCity } : undefined;
+  const list = useListBusinesses(discoveryFilters, { query: { queryKey: getListBusinessesQueryKey(discoveryFilters) } });
+  const featuredBusinesses = list.data?.filter((business) => business.serviceCount > 0).slice(0, 4);
   const go = (f: Filters) => {
     const p = new URLSearchParams();
     if (f.q) p.set('q', f.q); if (f.city) p.set('city', f.city); if (f.category) p.set('category', f.category);
@@ -112,15 +116,25 @@ export default function Home() {
 
       <section className="mx-auto max-w-7xl px-5 pt-5">
         <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-          <h2 className="font-display text-3xl sm:text-4xl">{t("Beliebte Salons ", "Popular businesses ")}<span className="market-wine">{t("in deiner Nähe", "near you")}</span></h2>
-          <Link href="/salons" data-testid="link-all-salons" className="market-wine inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-4">
+          <h2 className="font-display text-3xl sm:text-4xl">{t("Salons entdecken", "Discover businesses")}</h2>
+          {!!s?.cities.length && <label className="flex items-center gap-2 text-sm">
+            {t("Stadt", "City")}
+            <select className="rounded-lg border border-border bg-card px-3 py-2" value={discoveryCity}
+              onChange={(event) => setDiscoveryCity(event.target.value)}>
+              <option value="">{t("Alle Städte", "All cities")}</option>
+              {s.cities.map((city) => <option key={city} value={city}>{city}</option>)}
+            </select>
+          </label>}
+          <Link href={discoveryCity ? '/salons?' + new URLSearchParams({ city: discoveryCity }) : '/salons'} data-testid="link-all-salons" className="market-wine inline-flex items-center gap-2 text-sm font-semibold underline underline-offset-4">
             {t("Alle Salons anzeigen", "View all businesses")} <ArrowRight className="size-4" aria-hidden />
           </Link>
         </div>
         {list.isError ? <ErrorState onRetry={() => list.refetch()} /> : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {list.isLoading ? Array.from({ length: 3 }).map((_, i) => <CardSkeleton key={i} />)
-              : list.data?.slice(0, 4).map((b, i) => <BusinessCard key={b.id} b={b} index={i} editorial />)}
+              : featuredBusinesses?.length
+                ? featuredBusinesses.map((b, i) => <BusinessCard key={b.id} b={b} index={i} editorial />)
+                : <p>{t("Für diese Auswahl sind keine Angebote verfügbar.", "No services are available for this selection.")}</p>}
           </div>
         )}
       </section>

@@ -3,14 +3,15 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { mergeLocationPart } from '@/lib/location-data';
 import { Archive, Check as CheckIcon, Copy, Link2, MapPin, Pencil, Plus, Trash2, UserPlus, X } from 'lucide-react';
 import {
-  useSaveOrganizationProfile, useCreateBusinessLocation, useSaveBusinessLocation, useCreateEmployee, useSaveEmployee,
+  useSaveOrganizationProfile, createBusinessLocation, saveBusinessLocation, useCreateEmployee, useSaveEmployee,
   useCreateServiceCategory, useCreateBusinessService, useSaveBusinessService, useArchiveBusinessService, useSaveCancellationPolicy,
   useSetBusinessPublication, useCreateStaffInvitation, useSaveOrganizationMembership,
   getGetOrganizationWorkspaceQueryKey,
   type BusinessWorkspace, type EmployeeInput, type LocationInput, type ManagedEmployee, type ManagedLocation, type ManagedService,
   type OrganizationProfileInput, type PolicyInput, type ServiceInput, type InvitationDelivery, type ManagedMembership,
 } from '@workspace/api-client-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { getBookingData, sendBookingData } from '@/lib/booking';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Check, EmptyNote, Field, FormStatus, HoursEditor, Panel, PrimaryButton, ReadOnlyNote, inputCls } from '@/components/forms';
 import { centsToEuro, errorText, euroToCents, roleLabel, statusLabel, useWorkspaceSync, validateHours, WEEKDAYS } from '@/lib/api';
@@ -120,8 +121,12 @@ export function useLocationChoice(ws: BusinessWorkspace) {
 
 export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel }: Props & { location?: ManagedLocation; part: LocationPart; onSaved?: (w: BusinessWorkspace) => void; submitLabel?: string }) {
   const sync = useWorkspaceSync(ws.id);
-  const create = useCreateBusinessLocation();
-  const saveLoc = useSaveBusinessLocation();
+  const saveLocation = useMutation({
+    mutationFn: ({ data, token }: { data: LocationInput; token?: string }) => {
+      const request = token ? { headers: { 'X-Geocode-Confirmation': token } } : undefined;
+      return location ? saveBusinessLocation(ws.id, location.id, data, request) : createBusinessLocation(ws.id, data, request);
+    },
+  });
   const [f, setF] = useState<LocationInput>(() => location ? locationDto(location) : blankLocation(ws.locations.length ? '' : ws.name));
   const [lat, setLat] = useState(location?.latitude != null ? String(location.latitude) : '');
   const [lng, setLng] = useState(location?.longitude != null ? String(location.longitude) : '');
@@ -137,6 +142,23 @@ export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel
     }
   }, [location]);
   const show = (p: LocationPart) => part === 'all' || part === p;
+  const postalPlaces = useQuery({
+    queryKey: ['postal-places', f.postalCode],
+    queryFn: ({ signal }) => getBookingData<{ city: string; district: string }[]>(`/api/postal-places/${f.postalCode}`, signal),
+    enabled: perms.canEdit && show('address') && /^\d{5}$/.test(f.postalCode),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const [coordinateDetailsOpen, setCoordinateDetailsOpen] = useState(false);
+  const address = { street: f.street, houseNumber: f.houseNumber, postalCode: f.postalCode, city: f.city };
+  const addressKey = JSON.stringify(address);
+  const [acceptedGeocode, setAcceptedGeocode] = useState<{ key: string; token: string; latitude: number; longitude: number }>();
+  const geocode = useMutation({
+    mutationFn: (candidate: typeof address) => sendBookingData<{ matches: { latitude: number; longitude: number; label: string; quality: 'building'; token: string }[] }>(
+      `/api/organizations/${ws.id}/geocode`, candidate),
+  });
+  const currentGeocode = geocode.variables && JSON.stringify(geocode.variables) === addressKey;
+
   const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
   const latN = num(lat), lngN = num(lng);
   const errors = {
@@ -148,15 +170,26 @@ export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel
     lead: !Number.isInteger(f.leadTimeHours) || f.leadTimeHours < 0 || f.leadTimeHours > 720 ? '0 bis 720 Stunden.' : null,
     advance: !Number.isInteger(f.advanceBookingDays) || f.advanceBookingDays < 1 || f.advanceBookingDays > 730 ? '1 bis 730 Tage.' : null,
   };
-  const pending = create.isPending || saveLoc.isPending;
+  const pending = saveLocation.isPending;
   const submit = (e: FormEvent) => {
     e.preventDefault(); setTouched(true); setErr(null); setOk(null);
     if (Object.values(errors).some(Boolean)) { setErr('Bitte prüfe die markierten Felder.'); return; }
     const draft = locationDto({ ...f, name: f.name.trim(), city: f.city.trim(), street: f.street.trim(), latitude: latN, longitude: lngN });
     const data = mergeLocationPart(location ? locationDto(location) : draft, draft, part);
-    const handlers = { onSuccess: (w: BusinessWorkspace) => { sync(w); setOk(location ? 'Standort gespeichert.' : 'Standort angelegt.'); onSaved?.(w); }, onError: (e2: unknown) => setErr(errOf(e2)) };
-    if (location) saveLoc.mutate({ organizationId: ws.id, locationId: location.id, data }, handlers);
-    else create.mutate({ organizationId: ws.id, data }, handlers);
+    const handlers = { onSuccess: (w: BusinessWorkspace) => {
+      sync(w);
+      setAcceptedGeocode(undefined);
+      const saved = w.locations.find((row) => row.id === location?.id);
+      if (saved) {
+        setLat(saved.latitude == null ? '' : String(saved.latitude));
+        setLng(saved.longitude == null ? '' : String(saved.longitude));
+      }
+      setOk(location ? 'Standort gespeichert.' : 'Standort angelegt.');
+      onSaved?.(w);
+    }, onError: (e2: unknown) => setErr(errOf(e2)) };
+    const token = acceptedGeocode?.key === addressKey && acceptedGeocode.latitude === latN && acceptedGeocode.longitude === lngN
+      ? acceptedGeocode.token : undefined;
+    saveLocation.mutate({ data, token }, handlers);
   };
   const t = (k: keyof typeof errors) => (touched ? errors[k] : null);
   const id = location?.id ?? 'new';
@@ -172,9 +205,43 @@ export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel
             <Field id={`loc-${id}-postal`} label="Postleitzahl" error={t('postalCode')} className="sm:col-span-2"><input id={`loc-${id}-postal`} inputMode="numeric" value={f.postalCode} maxLength={5} onChange={(e) => setF({ ...f, postalCode: e.target.value.replace(/\D/g, '') })} className={inputCls} data-testid="input-location-postal-code" /></Field>
             <Field id={`loc-${id}-city`} label="Stadt" className="sm:col-span-2"><input id={`loc-${id}-city`} value={f.city} maxLength={100} onChange={(e) => setF({ ...f, city: e.target.value })} placeholder="z. B. Essen" className={inputCls} data-testid="input-location-city" /></Field>
             <Field id={`loc-${id}-district`} label="Stadtteil" className="sm:col-span-2"><input id={`loc-${id}-district`} value={f.district} maxLength={100} onChange={(e) => setF({ ...f, district: e.target.value })} className={inputCls} data-testid="input-location-district" /></Field>
+            {!!postalPlaces.data?.length && <Field id={`loc-${id}-postal-suggestions`} label="Ortsvorschläge aus dem BeautyHub-Katalog" className="sm:col-span-6">
+              <select id={`loc-${id}-postal-suggestions`} className={inputCls} value=""
+                onChange={(event) => {
+                  const place = postalPlaces.data?.[Number(event.target.value)];
+                  if (event.target.value && place) setF({ ...f, ...place });
+                }}>
+                <option value="">Stadt und Stadtteil auswählen</option>
+                {postalPlaces.data.map((place, index) => <option key={JSON.stringify([place.city, place.district])} value={index}>
+                  {[place.city, place.district].filter(Boolean).join(' · ')}
+                </option>)}
+              </select>
+            </Field>}
             <Field id={`loc-${id}-extra`} label="Adresszusatz (optional)" className="sm:col-span-6"><input id={`loc-${id}-extra`} value={f.addressExtra} maxLength={150} onChange={(e) => setF({ ...f, addressExtra: e.target.value })} placeholder="Hinterhof, 2. OG" className={inputCls} data-testid="input-location-address-extra" /></Field>
-            <Field id={`loc-${id}-lat`} label="Breitengrad (optional)" error={t('lat')} className="sm:col-span-3"><input id={`loc-${id}-lat`} inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="51.4556" className={inputCls} data-testid="input-location-latitude" /></Field>
-            <Field id={`loc-${id}-lng`} label="Längengrad (optional)" error={t('lng')} className="sm:col-span-3"><input id={`loc-${id}-lng`} inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} placeholder="7.0116" className={inputCls} data-testid="input-location-longitude" /></Field>
+            {perms.canEdit && <div className="space-y-2 sm:col-span-6">
+              <button type="button" className="underline" disabled={geocode.isPending || !/^\d{5}$/.test(f.postalCode) ||
+                !f.street.trim() || !f.houseNumber.trim() || !f.city.trim()} onClick={() => geocode.mutate(address)}>
+                Adresse auf der Karte prüfen
+              </button>
+              <p className="text-xs text-muted-foreground">Bei der Prüfung wird die Geschäftsadresse an Geoapify gesendet.</p>
+              {currentGeocode && geocode.error && <FormStatus error={errorText(geocode.error)} />}
+              {currentGeocode && geocode.data && (geocode.data.matches.length
+                ? <ul>{geocode.data.matches.map((match, index) => <li key={index}>
+                  <button type="button" className="underline" onClick={() => {
+                    setAcceptedGeocode({ ...match, key: addressKey });
+                    setLat(String(match.latitude)); setLng(String(match.longitude)); setCoordinateDetailsOpen(true); geocode.reset();
+                  }}>{match.label} übernehmen</button>
+                </li>)}</ul>
+                : <p>Kein eindeutiger Treffer auf Gebäudeebene. Prüfe die Adresse oder setze die Kartenposition manuell.</p>)}
+            </div>}
+            <details className="sm:col-span-6" open={coordinateDetailsOpen || !!t('lat') || !!t('lng')}
+              onToggle={(event) => setCoordinateDetailsOpen(event.currentTarget.open)}>
+              <summary className="cursor-pointer text-sm">Kartenposition manuell korrigieren</summary>
+              <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <Field id={`loc-${id}-lat`} label="Breitengrad (optional)" error={t('lat')}><input id={`loc-${id}-lat`} inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="51.4556" className={inputCls} data-testid="input-location-latitude" /></Field>
+            <Field id={`loc-${id}-lng`} label="Längengrad (optional)" error={t('lng')}><input id={`loc-${id}-lng`} inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} placeholder="7.0116" className={inputCls} data-testid="input-location-longitude" /></Field>
+              </div>
+            </details>
             <p className="text-xs text-muted-foreground sm:col-span-6">Entwürfe dürfen unvollständig sein. Für die Veröffentlichung werden Straße, Hausnummer, PLZ und Stadt geprüft.</p>
           </div>
         )}

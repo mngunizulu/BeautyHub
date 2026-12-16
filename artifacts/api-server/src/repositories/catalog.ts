@@ -2,6 +2,13 @@ import { publicLocation } from "../services/marketplace-visibility";
 import { and, eq, exists, ilike, ne, or, sql, asc, desc, isNotNull } from "drizzle-orm";
 import { db, bookingReviews, reservations, serviceGroups, categories, galleryPhotos, organizationCategories, locations, organizations, services, openingHours, serviceVariants, employees } from "@workspace/db";
 
+export function findPublicPostalPlaces(postalCode: string) {
+  return db.selectDistinct({ city: locations.city, district: locations.district }).from(locations)
+    .where(and(publicLocation, sql`${locations.published} = true and ${locations.country} = 'DE'`, eq(locations.postalCode, postalCode),
+      ne(locations.city, "")))
+    .orderBy(asc(locations.city), asc(locations.district)).limit(20);
+}
+
 const publicFields = {
   id: locations.id,
   slug: locations.slug,
@@ -58,13 +65,22 @@ function matchesCategory(slug: string) {
 
 export async function findPublicBusinesses(filters: {
   q?: string; city?: string; category?: string; service?: string; maxPriceCents?: number;
+  near?: { latitude: number; longitude: number; radiusKm: number };
 } = {}) {
-  return db.select(publicFields).from(locations)
+  const near = filters.near;
+  const distance = near ? sql<number>`6371 * 2 * asin(sqrt(least(1,
+    power(sin(radians(${locations.latitude} - ${near.latitude}) / 2), 2)
+    + cos(radians(${near.latitude})) * cos(radians(${locations.latitude}))
+      * power(sin(radians(${locations.longitude} - ${near.longitude}) / 2), 2))))` : undefined;
+  return db.select({ ...publicFields, distanceKm: distance ?? sql<null>`null` }).from(locations)
     .innerJoin(categories, eq(locations.categoryId, categories.id))
     .leftJoin(galleryPhotos, and(eq(locations.coverPhotoId, galleryPhotos.id), eq(locations.id, galleryPhotos.locationId)))
     .innerJoin(organizations, eq(locations.organizationId, organizations.id))
     .where(and(
       publicLocation,
+      near && distance ? and(isNotNull(locations.latitude), isNotNull(locations.longitude),
+        sql`${locations.latitude} between ${near.latitude - near.radiusKm / 110} and ${near.latitude + near.radiusKm / 110}`,
+        sql`${distance} <= ${near.radiusKm}`) : undefined,
       filters.q ? or(
         ilike(locations.name, literalPattern(filters.q)),
         ilike(locations.description, literalPattern(filters.q)),
@@ -76,7 +92,7 @@ export async function findPublicBusinesses(filters: {
         ? hasPublicOffering(filters.service, filters.maxPriceCents)
         : undefined,
     ))
-    .orderBy(asc(locations.name)).limit(100);
+    .orderBy(...(distance ? [asc(distance)] : []), asc(locations.name), asc(locations.id)).limit(100);
 }
 
 export async function findPublicBusiness(slug: string) {

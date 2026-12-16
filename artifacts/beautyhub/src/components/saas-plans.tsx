@@ -1,3 +1,4 @@
+import { Link } from 'wouter';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
@@ -10,7 +11,15 @@ type State = 'trial' | 'active' | 'expired' | 'cancelled';
 type Change = { action: 'activate'; planCode: Plan['code']; expectedCents: number } | { action: 'cancel' };
 type View = {
   plans: Plan[]; current: { state: State; planCode: Plan['code']; periodEndsAt: string } | null; locationCount: number;
+  locationLimit: number | null; canAddLocation: boolean;
+  entitlements?: { marketingCampaigns: FeatureAccess; loyaltyProgram: FeatureAccess; staffAnalytics?: FeatureAccess;
+    advancedExports?: FeatureAccess; multiLocationAnalytics?: FeatureAccess;
+    advancedCrmFilters?: FeatureAccess; staffCrmDelegation?: FeatureAccess };
   history: { requestId: string; planCode: Plan['code']; action: Change['action'] | 'trial'; amountCents: number; createdAt: string }[];
+};
+type FeatureAccess = 'included' | 'legacy' | 'upgrade';
+const featureAccessLabels: Record<FeatureAccess, string> = {
+  included: 'Im Tarif enthalten', legacy: 'Für deinen Betrieb weiterhin verfügbar', upgrade: 'Ab Professional',
 };
 const states = { trial: 'Testphase', active: 'Aktiv', expired: 'Abgelaufen', cancelled: 'Gekündigt' };
 const labels = { trial: 'Testphase gestartet', activate: 'Tarif aktiviert', cancel: 'Tarif gekündigt' };
@@ -35,12 +44,38 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
     {view && <>
       <p>{current ? [plan?.name ?? current.planCode, states[current.state], date(current.periodEndsAt)].join(' · ')
         : 'Bestandsbetrieb ohne aktiven Tarif'}</p>
-      <p className="text-sm">{view.locationCount} Standorte eingerichtet</p>
+      <p className="text-sm">{view.locationLimit == null
+        ? `${view.locationCount} Standorte eingerichtet`
+        : `${view.locationCount} von ${view.locationLimit} Standorten belegt`}</p>
+      {view.canAddLocation === false && <p className="text-sm">
+        Im aktuellen Tarif kannst du keinen weiteren Standort anlegen.
+      </p>}
+      {view.entitlements && <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+        <div><dt>Marketingkampagnen</dt><dd>{featureAccessLabels[view.entitlements.marketingCampaigns]}</dd></div>
+        <div><dt>Treueprogramm</dt><dd>{featureAccessLabels[view.entitlements.loyaltyProgram]}</dd></div>
+        {view.entitlements.staffAnalytics && <div><dt>Mitarbeitendenauswertung</dt>
+          <dd>{featureAccessLabels[view.entitlements.staffAnalytics]}</dd></div>}
+        {view.entitlements.advancedCrmFilters && <div><dt>CRM-Filter nach Besuchszahl</dt>
+          <dd>{featureAccessLabels[view.entitlements.advancedCrmFilters]}</dd></div>}
+        {view.entitlements.staffCrmDelegation && <div><dt>Individueller Filialzugriff</dt>
+          <dd>{featureAccessLabels[view.entitlements.staffCrmDelegation]}</dd></div>}
+        {view.entitlements.advancedExports && <div><dt>Berichts-CSV</dt>
+          <dd>{featureAccessLabels[view.entitlements.advancedExports]}</dd></div>}
+        {view.entitlements.multiLocationAnalytics && <div><dt>Auswertung aller Standorte</dt>
+          <dd>{featureAccessLabels[view.entitlements.multiLocationAnalytics]}</dd></div>}
+      </dl>}
       <div className="mt-4 grid gap-3 lg:grid-cols-3">
         {view.plans.map((offer) => <div key={offer.code} className="space-y-2 rounded-xl border p-3">
           <p className="font-semibold">{offer.name}</p>
           <p>{formatCents(offer.monthlyCents)} / 30 Tage</p>
           <p>Bis zu {offer.locationLimit} Standorte</p>
+          {offer.code === 'enterprise' && <Link href="/konto/support" className="block text-sm underline">
+            Enterprise-Konditionen anfragen
+          </Link>}
+          {view.locationCount > offer.locationLimit && <p className="text-sm">
+            Deine {view.locationCount} bestehenden Standorte bleiben bei einem Wechsel erhalten.
+            Weitere Standorte kannst du erst anlegen, wenn wieder Kapazität frei ist.
+          </p>}
           <PrimaryButton type="button" variant="ghost" testId={'select-saas-' + offer.code}
             disabled={save.isPending || (current?.state === 'active' && current.planCode === offer.code)}
             onClick={() => choose({ action: 'activate', planCode: offer.code, expectedCents: offer.monthlyCents })}>Tarif wählen</PrimaryButton>

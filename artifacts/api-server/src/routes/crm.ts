@@ -1,17 +1,84 @@
-import { raw, Router, type IRouter } from "express";
-import { and, asc, count, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { raw, Router, type IRouter, type RequestHandler } from "express";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { auditEvents, crmAppointmentLinks, crmAttachments, crmCustomers, db, locations, reservations, users } from "@workspace/db";
+import { auditEvents, crmAppointmentLinks, crmAttachments, crmCustomers, crmLocationGrants, memberships, db, locations, reservations, users } from "@workspace/db";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
 import { literalPattern } from "../repositories/catalog";
 
+import { loadSaasEntitlements, requireSaasFeature } from "../services/saas-entitlements";
+
 export const crmRouter: IRouter = Router();
 const path = "/organizations/:organizationId/crm-customers" as const;
 crmRouter.use(path, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+const accessPath = "/organizations/:organizationId/crm-location-access";
+const branchPath = "/organizations/:organizationId/crm-branch-customers";
+const delegatedFeature = requireSaasFeature("staffCrmDelegation");
+const grantPath = accessPath + "/:membershipId/locations/:locationId";
+crmRouter.use(accessPath, requireAuthentication, requireOrganization, allowRoles("owner"));
+crmRouter.get(accessPath, async (req, res) => {
+  const orgId = tenantId(req);
+  const { staffCrmDelegation } = await loadSaasEntitlements(orgId);
+  const assignments = await db.select({ membershipId: memberships.id, locationId: crmLocationGrants.locationId })
+    .from(crmLocationGrants).innerJoin(memberships, eq(memberships.id, crmLocationGrants.membershipId))
+    .where(eq(memberships.organizationId, orgId));
+  res.json({ canGrant: staffCrmDelegation !== "upgrade", assignments });
+});
+const changeLocationAccess: RequestHandler = async (req, res) => {
+  const orgId = tenantId(req);
+  const memberId = uuid(req.params.membershipId);
+  const locationId = uuid(req.params.locationId);
+  const granting = req.method === "PUT";
+  await db.transaction(async (tx) => {
+    const [member] = await tx.select().from(memberships)
+      .where(and(eq(memberships.id, memberId), eq(memberships.organizationId, orgId))).for("update");
+    if (!member) throw new HttpError(404, "Mitgliedschaft nicht gefunden.");
+    const [location] = await tx.select({ id: locations.id }).from(locations)
+      .where(and(eq(locations.id, locationId), eq(locations.organizationId, orgId))).for("key share");
+    if (!location) throw new HttpError(404, "Standort nicht gefunden.");
+    if (granting && (member.role !== "employee" || member.status !== "active")) {
+      throw new HttpError(409, "Die Freigabe gilt für aktive Mitarbeitende.");
+    }
+
+    const changed = granting
+      ? await tx.insert(crmLocationGrants).values({ membershipId: memberId, locationId })
+        .onConflictDoNothing().returning({ locationId: crmLocationGrants.locationId })
+      : await tx.delete(crmLocationGrants).where(and(eq(crmLocationGrants.membershipId, memberId),
+        eq(crmLocationGrants.locationId, locationId))).returning({ locationId: crmLocationGrants.locationId });
+    if (changed.length) {
+      await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id,
+        action: granting ? "crm.location_access_granted" : "crm.location_access_revoked", targetId: `${memberId}/${locationId}` });
+    }
+  });
+  res.status(204).end();
+};
+
+crmRouter.put(grantPath, delegatedFeature, changeLocationAccess);
+crmRouter.delete(grantPath, changeLocationAccess);
+
+crmRouter.get(branchPath, requireAuthentication, requireOrganization, allowRoles("employee"), delegatedFeature, async (req, res) => {
+  const orgId = tenantId(req);
+  const { q } = input(z.strictObject({ q: z.string().trim().max(100).optional() }), req.query);
+  const pattern = q ? literalPattern(q) : undefined;
+  const scopedLocation = db.select({ id: locations.id }).from(memberships)
+    .innerJoin(crmLocationGrants, eq(crmLocationGrants.membershipId, memberships.id))
+    .innerJoin(locations, and(eq(locations.id, crmLocationGrants.locationId), eq(locations.organizationId, orgId)))
+    .where(and(eq(memberships.userId, req.identity!.id), eq(memberships.organizationId, orgId),
+      eq(memberships.status, "active"), eq(memberships.role, "employee")));
+  const permitted = scopedLocation.as("permitted_locations");
+  const [grant] = await db.select({ id: permitted.id }).from(permitted).limit(1);
+  if (!grant) throw new HttpError(403, "Für dieses Konto ist keine Filialkartei freigegeben.");
+  const customers = await db.select({ id: crmCustomers.id, name: crmCustomers.name, email: crmCustomers.email,
+    phone: crmCustomers.phone, contactPreference: crmCustomers.contactPreference }).from(crmCustomers)
+    .where(and(eq(crmCustomers.organizationId, orgId), inArray(crmCustomers.locationId, scopedLocation),
+      pattern ? ilike(crmCustomers.name, pattern) : undefined))
+    .orderBy(asc(crmCustomers.name), asc(crmCustomers.id)).limit(100);
+  res.json(customers);
+});
+
 const fields = {
-  id: crmCustomers.id, name: crmCustomers.name, email: crmCustomers.email, phone: crmCustomers.phone,
+  id: crmCustomers.id, locationId: crmCustomers.locationId, name: crmCustomers.name, email: crmCustomers.email, phone: crmCustomers.phone,
   contactPreference: crmCustomers.contactPreference, notes: crmCustomers.notes, tags: crmCustomers.tags,
   revision: crmCustomers.revision, updatedAt: crmCustomers.updatedAt,
 };
@@ -19,6 +86,7 @@ const dataInput = z.strictObject({
   name: z.string().trim().min(1).max(100), email: z.union([z.literal(""), z.email().max(254)]),
   phone: z.string().trim().max(50), notes: z.string().trim().max(8000),
   contactPreference: z.enum(["none", "phone", "email"]),
+  locationId: z.uuid().nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).transform((tags) => [...new Set(tags)]),
 });
 const owned = (id: string, orgId: string) => and(eq(crmCustomers.id, id), eq(crmCustomers.organizationId, orgId));
@@ -37,6 +105,9 @@ crmRouter.get(path, async (req, res) => {
     q: z.string().trim().max(100).optional(), tag: z.string().trim().max(40).optional(),
     minVisits: z.string().regex(/^\d{1,4}$/).transform(Number).optional(),
   }), req.query);
+  if (minVisits !== undefined && (await loadSaasEntitlements(tenantId(req))).advancedCrmFilters === "upgrade") {
+    throw new HttpError(403, "Der Filter nach abgeschlossenen Besuchen ist ab Professional verfügbar.", "SAAS_FEATURE_REQUIRED");
+  }
   const pattern = q ? literalPattern(q) : undefined;
   res.json(await db.select({ ...fields, completedVisits: completedVisitCount }).from(crmCustomers).where(and(eq(crmCustomers.organizationId, tenantId(req)),
     pattern ? or(ilike(crmCustomers.name, pattern), ilike(crmCustomers.email, pattern), ilike(crmCustomers.phone, pattern)) : undefined,
@@ -44,9 +115,19 @@ crmRouter.get(path, async (req, res) => {
     minVisits ? sql`${completedVisitCount} >= ${minVisits}` : undefined))
     .orderBy(asc(crmCustomers.name), asc(crmCustomers.id)).limit(100));
 });
+async function validateLocationAssignment(locationId: string | null | undefined, organizationId: string, role: string | undefined) {
+  if (locationId === undefined) return;
+  if (role !== "owner") throw new HttpError(403, "Nur Inhaber dürfen Kundenprofile einer Filiale zuordnen.");
+  if (!locationId) return;
+  const [location] = await db.select({ id: locations.id }).from(locations)
+    .where(and(eq(locations.id, locationId), eq(locations.organizationId, organizationId)));
+  if (!location) throw new HttpError(404, "Standort nicht gefunden.");
+}
+
 crmRouter.post(path, async (req, res) => {
   const organizationId = tenantId(req);
   const data = input(dataInput, req.body);
+  await validateLocationAssignment(data.locationId, organizationId, req.organizationRole);
   const customer = await db.transaction(async (tx) => {
     const [created] = await tx.insert(crmCustomers).values({ ...data, organizationId }).returning(fields);
     if (!created) throw new Error("CRM insert returned no row");
@@ -59,6 +140,7 @@ crmRouter.put(`${path}/:id`, async (req, res) => {
   const id = uuid(req.params.id);
   const organizationId = tenantId(req);
   const { revision, ...data } = input(dataInput.extend({ revision: z.number().int().nonnegative() }), req.body);
+  await validateLocationAssignment(data.locationId, organizationId, req.organizationRole);
   const customer = await db.transaction(async (tx) => {
     const [updated] = await tx.update(crmCustomers).set({ ...data, revision: revision + 1, updatedAt: new Date() })
       .where(and(owned(id, organizationId), eq(crmCustomers.revision, revision))).returning(fields);

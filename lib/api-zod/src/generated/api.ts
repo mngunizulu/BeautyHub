@@ -5215,6 +5215,9 @@ export const GetOrganizationAnalyticsResponse = zod.object({
   "capacityMinutes": zod.int().min(getOrganizationAnalyticsResponseLocationsItemCapacityMinutesMin),
   "occupiedMinutes": zod.int().min(getOrganizationAnalyticsResponseLocationsItemOccupiedMinutesMin)
 })),
+  "advancedExports": zod.enum(['included', 'upgrade']).optional(),
+  "multiLocationAnalytics": zod.enum(['included', 'legacy', 'upgrade']).optional(),
+  "staffAnalytics": zod.enum(['included', 'legacy', 'upgrade']).optional().describe('Tarifzugriff auf die Mitarbeitendenauswertung. Bei Upgrade-Bedarf bleibt staff leer.'),
   "staff": zod.array(zod.object({
   "id": zod.uuid(),
   "name": zod.string(),
@@ -5239,6 +5242,19 @@ export const GetOrganizationAnalyticsResponse = zod.object({
   "recipients": zod.int()
 })
 })
+
+
+export const ExportOrganizationAnalyticsParams = zod.object({
+  "organizationId": zod.uuid()
+})
+
+export const ExportOrganizationAnalyticsQueryParams = zod.object({
+  "from": zod.date(),
+  "to": zod.date(),
+  "locationId": zod.uuid().optional()
+})
+
+export const ExportOrganizationAnalyticsResponse = zod.unknown()
 
 
 export const GetOrganizationLoyaltyProgramParams = zod.object({

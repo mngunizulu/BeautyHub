@@ -1,3 +1,4 @@
+import { requireSaasFeature } from "../services/saas-entitlements";
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, exists, gte, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod/v4";
@@ -55,7 +56,7 @@ marketingRouter.put(settings + "/:id", async (req, res) => {
   res.status(204).end();
 });
 
-marketingRouter.use(campaigns, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+marketingRouter.use(campaigns, requireAuthentication, requireOrganization, allowRoles("owner", "manager"), requireSaasFeature("marketingCampaigns"));
 marketingRouter.get(campaigns, async (req, res) => {
   res.json(await db.select().from(marketingCampaigns).where(eq(marketingCampaigns.organizationId, tenantId(req)))
     .orderBy(desc(marketingCampaigns.updatedAt), asc(marketingCampaigns.id)));
@@ -76,7 +77,7 @@ marketingRouter.put(campaigns + "/:id", async (req, res) => {
   res.json(draft);
 });
 
-marketingRouter.use(templates, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+marketingRouter.use(templates, requireAuthentication, requireOrganization, allowRoles("owner", "manager"), requireSaasFeature("marketingCampaigns"));
 marketingRouter.get(templates, async (req, res) => {
   res.json(await db.select().from(marketingTemplates).where(eq(marketingTemplates.organizationId, tenantId(req)))
     .orderBy(asc(marketingTemplates.title), asc(marketingTemplates.id)));

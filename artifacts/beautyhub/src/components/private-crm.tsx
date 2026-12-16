@@ -1,4 +1,4 @@
-import { customFetch } from '@workspace/api-client-react';
+import { customFetch, type BusinessWorkspace } from '@workspace/api-client-react';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
@@ -6,12 +6,14 @@ import { errorText } from '@/lib/api';
 import { appointmentLabel, getBookingData, sendBookingData, statusLabel, type Booking } from '@/lib/booking';
 
 type Customer = {
-  id: string; revision: number; name: string; email: string; phone: string; notes: string;
+  id: string; locationId?: string | null; revision: number; name: string; email: string; phone: string; notes: string;
   contactPreference: 'none' | 'email' | 'phone'; tags: string[]; completedVisits?: number;
 };
 type Visit = Pick<Booking, 'startsAt' | 'status' | 'salon' | 'timezone' | 'items'> & { bookingId: string; name?: string };
 
-export function PrivateCrm({ organizationId }: { organizationId: string }) {
+type CrmLocation = Pick<BusinessWorkspace['locations'][number], 'id' | 'name'>;
+
+export function PrivateCrm({ organizationId, locations }: { organizationId: string; locations?: CrmLocation[] }) {
   const [q, setQ] = useState('');
   const [tag, setTag] = useState('');
   const [minVisits, setMinVisits] = useState('');
@@ -36,7 +38,11 @@ export function PrivateCrm({ organizationId }: { organizationId: string }) {
       </div>
       <button type="button" className="mt-4 underline" onClick={() => setSelected('new')}>Kundenprofil anlegen</button>
       {list.isPending ? <p role="status">Kunden werden geladen …</p>
-        : list.isError ? <button type="button" className="ml-3 underline" onClick={() => list.refetch()}>Erneut laden</button>
+        : list.isError ? <div className="mt-3">
+          <FormStatus error={errorText(list.error)} />
+          {minVisits ? <button type="button" className="underline" onClick={() => setMinVisits('')}>Besuchsfilter zurücksetzen</button>
+            : <button type="button" className="underline" onClick={() => list.refetch()}>Erneut laden</button>}
+        </div>
         : !list.data.length ? <p className="mt-3">Keine passenden Kundenprofile.</p>
         : <ul className="mt-3 divide-y divide-border">{list.data.map((customer) => <li key={customer.id} className="py-2">
           <button type="button" className="underline" onClick={() => setSelected(customer)}>{customer.name}</button>
@@ -45,11 +51,13 @@ export function PrivateCrm({ organizationId }: { organizationId: string }) {
         </li>)}</ul>}
     </Panel>
     {selected && <CustomerEditor key={selected === 'new' ? 'new' : `${selected.id}/${selected.revision}`}
-      path={path} customer={selected === 'new' ? undefined : selected} onSave={setSelected} />}
+      path={path} locations={locations} customer={selected === 'new' ? undefined : selected} onSave={setSelected} />}
   </div>;
 }
 
-function CustomerEditor({ path, customer, onSave }: { path: string; customer?: Customer; onSave: (value: Customer) => void }) {
+function CustomerEditor({ path, customer, locations, onSave }: {
+  path: string; customer?: Customer; locations?: CrmLocation[]; onSave: (value: Customer) => void;
+}) {
   const qc = useQueryClient();
   const save = useMutation({
     mutationFn: (data: Record<string, unknown>) => sendBookingData<Customer>(customer ? `${path}/${customer.id}` : path,
@@ -62,6 +70,7 @@ function CustomerEditor({ path, customer, onSave }: { path: string; customer?: C
     save.mutate({
       name: fields.get('name'), email: fields.get('email'), phone: fields.get('phone'), notes: fields.get('notes'),
       contactPreference: fields.get('contactPreference'),
+      ...(locations ? { locationId: fields.get('locationId') || null } : {}),
       tags: String(fields.get('tags')).split(',').map((tag) => tag.trim()).filter(Boolean),
     });
   };
@@ -77,6 +86,12 @@ function CustomerEditor({ path, customer, onSave }: { path: string; customer?: C
           </select>
         </Field>
       </div>
+      {locations && <Field id="crm-location" label="Filiale">
+        <select id="crm-location" name="locationId" className={inputCls} defaultValue={customer?.locationId ?? ''}>
+          <option value="">Ohne Filialzuordnung</option>
+          {locations.map((location) => <option key={location.id} value={location.id}>{location.name}</option>)}
+        </select>
+      </Field>}
       <Field id="crm-tags" label="Schlagwörter (mit Komma trennen)">
         <input id="crm-tags" name="tags" className={inputCls} defaultValue={customer?.tags.join(', ')} maxLength={840} />
       </Field>
@@ -90,6 +105,62 @@ function CustomerEditor({ path, customer, onSave }: { path: string; customer?: C
       <VisitHistory key={customer.id} path={`${path}/${customer.id}/appointments`} />
       <CustomerAttachments path={`${path}/${customer.id}/attachments`} />
     </>}
+  </Panel>;
+}
+
+type AccessView = { canGrant: boolean; assignments: { membershipId: string; locationId: string }[] };
+
+export function CrmLocationAccess({ workspace }: { workspace: BusinessWorkspace }) {
+  const path = `/api/organizations/${workspace.id}/crm-location-access`;
+  const access = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<AccessView>(path, signal) });
+  const save = useMutation({
+    mutationFn: ({ memberId, locationId, enabled }: { memberId: string; locationId: string; enabled: boolean }) =>
+      sendBookingData(`${path}/${memberId}/locations/${locationId}`, undefined, enabled ? 'PUT' : 'DELETE'),
+    onSuccess: () => access.refetch(),
+  });
+  const employees = workspace.memberships.filter(({ role, status }) => role === 'employee' && status === 'active');
+  return <Panel title="Filialzugriff auf Kundenkontakte">
+    <p className="mb-3 text-sm">Freigegebene Mitarbeitende können Name und Kontaktdaten der ausgewählten Filialen lesen.</p>
+    {access.isPending && <p role="status">Freigaben werden geladen …</p>}
+    {access.data?.canGrant === false && <p className="mb-3 text-sm">Neue Freigaben sind ab Professional verfügbar.</p>}
+    {access.data && employees.map((member) => {
+      const enabledLocations = new Set(access.data?.assignments.filter(({ membershipId }) => membershipId === member.id)
+        .map(({ locationId }) => locationId));
+      return <fieldset key={member.id} className="mb-3 rounded-xl border p-3" disabled={save.isPending}>
+        <legend className="px-1 font-medium">{member.displayName}</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {workspace.locations.map((location) => {
+            const enabled = enabledLocations.has(location.id);
+            return <label key={location.id} className="flex items-center gap-2">
+              <input type="checkbox" checked={enabled} disabled={!access.data?.canGrant && !enabled}
+                onChange={(event) => save.mutate({ memberId: member.id, locationId: location.id, enabled: event.target.checked })} />
+              {location.name}
+            </label>;
+          })}
+        </div>
+      </fieldset>;
+    })}
+    {access.data && !employees.length && <p>Es gibt noch keine aktiven Mitarbeitenden mit Konto.</p>}
+    <FormStatus error={save.error || access.error ? errorText(save.error ?? access.error) : null} />
+  </Panel>;
+}
+
+export function BranchCrm({ organizationId }: { organizationId: string }) {
+  const [q, setQ] = useState('');
+  const path = `/api/organizations/${organizationId}/crm-branch-customers?` + new URLSearchParams({ q });
+  const list = useQuery({ queryKey: [path], retry: false,
+    queryFn: ({ signal }) => getBookingData<Pick<Customer, 'id' | 'name' | 'email' | 'phone' | 'contactPreference'>[]>(path, signal),
+  });
+  return <Panel title="Kundenkontakte meiner Filialen">
+    <Field id="branch-crm-search" label="Name suchen">
+      <input id="branch-crm-search" className={inputCls} type="search" maxLength={100}
+        value={q} onChange={(event) => setQ(event.target.value)} />
+    </Field>
+    {list.isPending && <p role="status">Kundenkontakte werden geladen …</p>}
+    {list.data && (list.data.length ? <ul className="mt-3 space-y-2">{list.data.map((customer) => <li key={customer.id}>
+      <strong>{customer.name}</strong>{customer.email && ' · ' + customer.email}{customer.phone && ' · ' + customer.phone}
+    </li>)}</ul> : <p className="mt-3">Keine passenden Kundenkontakte.</p>)}
+    <FormStatus error={list.error ? errorText(list.error) : null} />
   </Panel>;
 }
 

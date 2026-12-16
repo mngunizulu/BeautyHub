@@ -5,7 +5,7 @@ import { z } from "zod/v4";
 import { customerPackages, db, locations, organizations, servicePackages, services, users } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
-import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
+import { requireAccountDomain, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 
 export const packagesRouter: IRouter = Router();
 const business = "/organizations/:organizationId/service-packages";
@@ -61,7 +61,7 @@ packagesRouter.get(account + "/offers", async (_req, res) => {
     .where(catalogScope).orderBy(asc(organizations.name), asc(servicePackages.name), asc(servicePackages.id)));
 });
 
-packagesRouter.post(account + "/offers/:id", async (req, res) => {
+packagesRouter.post(account + "/offers/:id", requireAccountDomain("consumer"), async (req, res) => {
   const packageId = uuid(req.params.id);
   const userId = req.identity!.id;
   const { requestId, expectedPriceCents } = input(z.strictObject({

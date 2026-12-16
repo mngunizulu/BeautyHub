@@ -1,12 +1,12 @@
 import { Router, type IRouter } from "express";
 import { eq, and, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db, users, paymentReferences, staffInvitations, memberships, employees, auditEvents } from "@workspace/db";
+import { db, users, crmLocationGrants, paymentReferences, staffInvitations, memberships, employees, auditEvents } from "@workspace/db";
 import { createHash, randomUUID } from "node:crypto";
 import { simulatedPaymentProvider } from "../lib/payments";
 import { UpdateMyProfileBody, AcceptStaffInvitationBody, GetMyProfileResponse, ExportMyDataResponse } from "@workspace/api-zod";
 import { clerkClient } from "@clerk/express";
-import { requireAuthentication } from "../middlewares/authentication";
+import { requireAccountDomain, loadIdentity, requireAuthentication } from "../middlewares/authentication";
 import { accountExportRecords } from "../services/account-export";
 import { publicProfile } from "../services/identity";
 import { myOrganizations } from "../services/workspace";
@@ -14,8 +14,13 @@ import { input } from "../lib/input";
 import { HttpError } from "../lib/http-error";
 
 const router: IRouter = Router();
+router.get("/me", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const user = await loadIdentity(req, { refreshProfile: true });
+  if (!user) throw new HttpError(401, "Bitte melde dich an.", "AUTHENTICATION_REQUIRED");
+  res.json(GetMyProfileResponse.parse(publicProfile(user)));
+});
 router.use("/me", requireAuthentication);
-router.get("/me", (req, res) => { res.json(GetMyProfileResponse.parse(publicProfile(req.identity!))); });
 router.patch("/me", async (req, res): Promise<void> => {
   const data = input(UpdateMyProfileBody.strict(), req.body);
   if (!data.displayName.trim() || (data.phone && !/^[+()\d\s./-]{3,30}$/.test(data.phone))) throw new HttpError(400, "Name oder Telefonnummer ist ungültig.");
@@ -49,7 +54,7 @@ router.get("/me/payment-methods", async (req, res): Promise<void> => {
   res.json(await db.select({ id: paymentReferences.id, provider: paymentReferences.provider, status: paymentReferences.status })
     .from(paymentReferences).where(eq(paymentReferences.userId, req.identity!.id)));
 });
-router.post("/me/payment-methods/simulated", async (req, res) => {
+router.post("/me/payment-methods/simulated", requireAccountDomain("consumer"), async (req, res) => {
   if (req.body !== undefined) throw new HttpError(400, "Für die Simulation werden keine Kartendaten benötigt.");
   const [method] = await db.insert(paymentReferences).values({
     userId: req.identity!.id, provider: simulatedPaymentProvider, providerCustomerId: randomUUID(), status: "active",
@@ -58,7 +63,7 @@ router.post("/me/payment-methods/simulated", async (req, res) => {
   }).returning({ id: paymentReferences.id, provider: paymentReferences.provider, status: paymentReferences.status });
   res.json(method);
 });
-router.post("/invitations/accept", requireAuthentication, async (req, res): Promise<void> => {
+router.post("/invitations/accept", requireAuthentication, requireAccountDomain("business"), async (req, res): Promise<void> => {
   const data = input(AcceptStaffInvitationBody.strict(), req.body);
   // Fresh managed-provider verification prevents accepting with stale email data.
   const provider = await clerkClient.users.getUser(req.identity!.externalIdentityId);
@@ -77,8 +82,10 @@ router.post("/invitations/accept", requireAuthentication, async (req, res): Prom
     }
     const [member] = await tx.select().from(memberships).where(and(eq(memberships.userId, req.identity!.id), eq(memberships.organizationId, invite.organizationId)));
     if (member?.role === "owner") throw new HttpError(409, "Du bist bereits Inhaber dieses Unternehmens.");
-    await tx.insert(memberships).values({ organizationId: invite.organizationId, userId: req.identity!.id, role: invite.role })
-      .onConflictDoUpdate({ target: [memberships.userId, memberships.organizationId], set: { status: "active", role: invite.role } });
+    const [activeMembership] = await tx.insert(memberships).values({ organizationId: invite.organizationId, userId: req.identity!.id, role: invite.role })
+      .onConflictDoUpdate({ target: [memberships.userId, memberships.organizationId], set: { status: "active", role: invite.role } })
+      .returning({ id: memberships.id });
+    await tx.delete(crmLocationGrants).where(eq(crmLocationGrants.membershipId, activeMembership!.id));
     const [existing] = await tx.select().from(employees).where(and(eq(employees.organizationId, invite.organizationId), eq(employees.email, invite.email)));
     if (existing && existing.userId && existing.userId !== req.identity!.id) throw new HttpError(409, "Mitarbeiterprofil ist bereits verknüpft.");
     if (existing && existing.locationId !== invite.locationId) throw new HttpError(409, "Das Mitarbeiterprofil ist einem anderen Standort zugeordnet. Bitte die Standortzuordnung zuerst prüfen lassen.");

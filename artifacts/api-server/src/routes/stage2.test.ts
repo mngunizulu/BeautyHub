@@ -1,16 +1,19 @@
 import { readFileSync } from "node:fs";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  db, pool, users, organizations, memberships, locations, services, categories,
+  db, pool, users, organizations, memberships, locations, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
 import app from "../app";
 import { recordBookingEvent } from "../services/booking-notifications";
-import { configuredBookingEmailProvider, deliverNextBookingEmail } from "../services/booking-email-delivery";
+import { captureBookingEmails, configuredBookingEmailProvider, deliverNextBookingEmail } from "../services/booking-email-delivery";
 
 // Only the external identity boundary is mocked; real app authz/routes/DB are used.
 // No test impersonation header or bypass is implemented in application code.
@@ -19,7 +22,10 @@ vi.mock("@clerk/express", () => ({
   getAuth: (req: { headers: Record<string, string> }) => ({ userId: req.headers["x-test-provider-id"] ?? null }),
   clerkClient: { users: { getUser: async (id: string) => ({
     id, firstName: "API", lastName: "Test", primaryEmailAddressId: "primary",
-    emailAddresses: [{ id: "primary", emailAddress: `${id}@example.com`, verification: { status: "verified" } }],
+    emailAddresses: [
+      { id: "secondary", emailAddress: "secondary@example.com", verification: { status: "unverified" } },
+      { id: "primary", emailAddress: `${id}@example.com`, verification: { status: "verified" } },
+    ],
   }) } },
 }));
 const suffix = randomUUID();
@@ -86,6 +92,11 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect(second.body.id).toBe(ownerId);
     expect((await db.select().from(users).where(eq(users.externalIdentityId, owner)))).toHaveLength(1);
     expect(first.body.isPlatformAdmin).toBe(false);
+    expect(first.body).toMatchObject({ email: `${owner}@example.com`, emailVerified: true });
+    await db.update(users).set({ email: "outdated@example.com", emailVerified: false }).where(eq(users.id, ownerId));
+    expect((await authed("get", "/api/me")).body).toMatchObject({
+      id: ownerId, email: `${owner}@example.com`, emailVerified: true,
+    });
   });
   it("persists profile edits and preferences without permitting admin or email claims", async () => {
     const profile = { displayName: "API Test Owner", phone: "+49 201 123456", emailNotifications: false, marketingConsent: false };
@@ -407,7 +418,20 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         expect.objectContaining({ id, startsAt: officeSlot.startsAt }),
       ]);
 
-      expect((await authed("post", `/api/me/bookings/${id}/cancel`)).status).toBe(204);
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "http://localhost:18082/");
+      try {
+        expect((await authed("post", `/api/me/bookings/${id}/cancel`)).status).toBe(204);
+        const [notification] = await db.select({ payload: bookingNotifications.payload }).from(bookingNotifications)
+          .innerJoin(bookingEvents, eq(bookingNotifications.eventId, bookingEvents.id))
+          .where(and(eq(bookingEvents.bookingId, id), eq(bookingEvents.kind, "cancelled")));
+        expect(notification?.payload).toMatchObject({
+          to: `${owner}@example.com`,
+          calendar: expect.stringContaining("STATUS:CANCELLED"),
+        });
+      } finally {
+        vi.unstubAllEnvs();
+      }
       expect((await authed("get", calendar).query(range)).body[0].status).toBe("cancelled");
       expect((await blockCall("get", "/api/me/bookings").query({ status: "active" })).body).toEqual([]);
       expect((await blockCall("get", "/api/me/bookings").query({ status: "cancelled" })).body)
@@ -627,6 +651,22 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const cancellation = lifecycle.find(({ event }) => event.kind === "cancelled")!.notification;
       expect(cancellation.payload.subject).toContain("Appointment cancelled");
       expect(cancellation.payload.html).toContain('lang="en"');
+      const captureDirectory = await mkdtemp(join(tmpdir(), "beautyhub-booking-capture-"));
+      try {
+        const capture = captureBookingEmails(captureDirectory);
+        for (const { event, notification } of lifecycle) {
+          await capture(event.id, notification.payload);
+        }
+        await capture(cancellation.eventId, cancellation.payload);
+        expect((await readdir(captureDirectory)).sort()).toEqual(lifecycle.map(({ event }) => event.id + ".json").sort());
+        for (const { event, notification } of lifecycle) {
+          const message = JSON.parse(readFileSync(join(captureDirectory, event.id + ".json"), "utf8"));
+          expect(message).toEqual(notification.payload);
+          expect(message.to).toBe(`${owner}@example.com`);
+        }
+      } finally {
+        await rm(captureDirectory, { recursive: true, force: true });
+      }
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "resend");
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "https://beautyhub.example.com/");
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_FROM", "BeautyHub <appointments@example.com>");
@@ -1540,6 +1580,10 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     const photo = created.body;
     expect(photo).toEqual({ id: expect.any(String), alt: "Eingang" });
     expect((await call("get", manage)).body).toEqual([photo]);
+    expect((await lookup(publicList)).body).toEqual([]);
+    expect((await lookup(`/api/gallery/${photo.id}`)).status).toBe(404);
+    const selection = manage + "/selection";
+    expect((await call("put", selection).send({ photoIds: [photo.id] })).status).toBe(204);
     expect((await lookup(publicList)).body).toEqual([photo]);
     const placements = manage + "/assignments";
     const [product] = await db.insert(inventoryProducts).values({
@@ -1564,7 +1608,17 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(await lookup("/api/businesses").then((response) => response.body))
         .toContainEqual(expect.objectContaining({ id: locationId, coverPhotoId: photo.id }));
 
-      for (let i = 0; i < 8; i++) expect((await upload(image)).status).toBe(201);
+      const extra = [];
+      for (let i = 0; i < 8; i++) {
+        const uploaded = await upload(image);
+        expect(uploaded.status).toBe(201);
+        extra.push(uploaded.body);
+      }
+      expect((await call("put", selection).send({ photoIds: extra.slice(0, 5).map(({ id }) => id) })).status).toBe(400);
+      expect((await call("put", selection).send({ photoIds: [randomUUID()] })).status).toBe(404);
+      expect((await call("put", selection, outsider).send({ photoIds: [photo.id] })).status).toBe(403);
+      expect((await call("put", selection).send({ photoIds: [extra[0].id, photo.id] })).status).toBe(204);
+      expect((await lookup(publicList)).body).toEqual([extra[0], photo]);
       const last = await Promise.all([upload(image), upload(image)]);
       expect(last.map(({ status }) => status).sort()).toEqual([201, 409]);
 
@@ -1789,6 +1843,67 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect((await authed("put", "/api/admin/platform-settings", consumer).set(headers).send({})).status).toBe(403);
     expect((await authed("put", "/api/admin/platform-settings", owner).set(headers).send({})).status).toBe(403);
   });
+  it("previews mixed accounts without writing identities, memberships or private data", async () => {
+    const path = "/api/admin/account-migration-preview";
+    const unknownIdentity = "qa-preview-unknown-" + suffix;
+    const call = (actor: string) => authed("get", path, actor).set("X-Forwarded-For", "192.0.2.109");
+
+    expect((await request(app).get(path).set("X-Forwarded-For", "192.0.2.109")).status).toBe(401);
+    expect((await call(unknownIdentity)).status).toBe(401);
+    expect(await db.select().from(users).where(eq(users.externalIdentityId, unknownIdentity))).toEqual([]);
+    expect((await call(consumer)).status).toBe(403);
+    expect((await call(owner)).status).toBe(403);
+
+    await db.insert(favorites).values({ userId: ownerId, locationId }).onConflictDoNothing();
+    await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
+    try {
+      const before = await db.select().from(users).where(eq(users.id, ownerId));
+      const roles = await db.select().from(memberships).where(eq(memberships.userId, ownerId));
+      const saved = await db.select().from(favorites).where(eq(favorites.userId, ownerId));
+      const preview = await call(worker);
+      expect(preview.status).toBe(200);
+      expect(preview.headers["cache-control"]).toContain("no-store");
+      expect(preview.body.accounts).toContainEqual(expect.objectContaining({
+        id: ownerId, classification: "mixed", privateCounts: expect.objectContaining({ favorites: saved.length }),
+        memberships: expect.arrayContaining([expect.objectContaining({ organizationId: orgId, role: "owner", status: "active" })]),
+      }));
+      expect(JSON.stringify(preview.body)).not.toContain(owner + "@example.com");
+      expect((await call(worker).query({ after: "invalid" })).status).toBe(400);
+      expect((await call(worker).query({ after: ownerId })).body.accounts)
+        .not.toContainEqual(expect.objectContaining({ id: ownerId }));
+      expect(await db.select().from(users).where(eq(users.id, ownerId))).toEqual(before);
+      expect(await db.select().from(memberships).where(eq(memberships.userId, ownerId))).toEqual(roles);
+      expect(await db.select().from(favorites).where(eq(favorites.userId, ownerId))).toEqual(saved);
+      expect(before[0]?.accountDomain).toBeNull();
+    } finally {
+      await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
+    }
+  });
+
+  it("enforces assigned account domains without changing legacy access", async () => {
+    try {
+      await db.update(users).set({ accountDomain: "business" }).where(eq(users.id, ownerId));
+      expect((await authed("get", orgPath("/workspace"))).status).toBe(200);
+      for (const path of [
+        "/api/businesses/example/bookings",
+        "/api/businesses/example/waitlist",
+        "/api/me/payment-methods/simulated",
+        "/api/me/bookings/example/reschedule",
+      ]) {
+        expect((await authed("post", path)).status).toBe(403);
+      }
+
+      await db.update(users).set({ accountDomain: "consumer" }).where(eq(users.id, ownerId));
+      expect((await authed("get", "/api/me")).status).toBe(200);
+      expect((await authed("get", orgPath("/workspace"))).status).toBe(403);
+      expect((await authed("post", "/api/organizations").send({})).status).toBe(403);
+      expect((await authed("post", "/api/invitations/accept").send({})).status).toBe(403);
+    } finally {
+      await db.update(users).set({ accountDomain: null }).where(eq(users.id, ownerId));
+    }
+    expect((await authed("get", orgPath("/workspace"))).status).toBe(200);
+  });
+
   it("isolates customer administration and records one review without clearing the deletion request", async () => {
     const path = "/api/admin/customers";
     const review = path + "/" + ownerId + "/deletion-review";
@@ -1958,6 +2073,44 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect((await change({ ...starter, expectedCents: 1 })).status).toBe(409);
     expect((await Promise.all([change(starter), change(starter)])).map(({ status }) => status)).toEqual([204, 204]);
     expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
+    const gated = ["/marketing-campaigns", "/marketing-templates", "/loyalty"];
+    const checkFeatures = async (actor: string, status: number) => {
+      for (const path of gated) {
+        const response = await subscriptionRequest("get", orgPath(path), actor);
+        expect(response.status).toBe(status);
+        if (actor === owner && status === 403) expect(response.body.code).toBe("SAAS_FEATURE_REQUIRED");
+      }
+    };
+    const report = (actor = owner) => subscriptionRequest("get", orgPath("/analytics"), actor)
+      .query({ from: "2026-01-01", to: "2026-01-31" });
+    const reportExport = (actor = owner) => subscriptionRequest("get", orgPath("/analytics/export"), actor)
+      .query({ from: "2026-01-01", to: "2026-01-31" });
+    const visitFilter = () => subscriptionRequest("get", orgPath("/crm-customers")).query({ minVisits: "1" });
+    await checkFeatures(owner, 403);
+    expect((await visitFilter()).body.code).toBe("SAAS_FEATURE_REQUIRED");
+    expect((await reportExport()).body.code).toBe("SAAS_FEATURE_REQUIRED");
+    expect((await reportExport(outsider)).status).toBe(403);
+    const starterReport = await report();
+    expect(starterReport.status).toBe(200);
+    expect(starterReport.body).toMatchObject({ staffAnalytics: "upgrade", staff: [], locations: expect.any(Array) });
+    expect((await report(outsider)).status).toBe(403);
+    expect((await subscriptionRequest("get", saas)).body.entitlements).toEqual({
+      marketingCampaigns: "upgrade", loyaltyProgram: "upgrade", staffAnalytics: "upgrade",
+      advancedExports: "upgrade", multiLocationAnalytics: "upgrade", staffCrmDelegation: "upgrade", advancedCrmFilters: "upgrade",
+    });
+    await db.update(organizations).set({ keepsLegacyFeatures: true }).where(eq(organizations.id, orgId));
+    try {
+      await checkFeatures(owner, 200);
+      expect((await report()).body.staffAnalytics).toBe("legacy");
+      expect((await visitFilter()).status).toBe(200);
+      await checkFeatures(outsider, 403);
+      expect((await subscriptionRequest("get", saas)).body.entitlements).toEqual({
+        marketingCampaigns: "legacy", loyaltyProgram: "legacy", staffAnalytics: "legacy",
+        advancedExports: "upgrade", multiLocationAnalytics: "legacy", staffCrmDelegation: "upgrade", advancedCrmFilters: "legacy",
+      });
+    } finally {
+      await db.update(organizations).set({ keepsLegacyFeatures: false }).where(eq(organizations.id, orgId));
+    }
     const [original] = await db.select().from(saasPlans).where(eq(saasPlans.code, "enterprise"));
     await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
     try {
@@ -1965,14 +2118,39 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const enterprise = { ...terms, monthlyCents: 12345, locationLimit: initial.body.locationCount + 1 };
       expect((await subscriptionRequest("put", plans + "/enterprise", worker).send(enterprise)).status).toBe(200);
       expect((await change({ ...starter, requestId: randomUUID(), planCode: "enterprise", expectedCents: 12345 })).status).toBe(204);
+      await checkFeatures(owner, 200);
+      expect((await subscriptionRequest("get", saas)).body.entitlements).toEqual({
+        marketingCampaigns: "included", loyaltyProgram: "included", staffAnalytics: "included",
+        advancedExports: "included", multiLocationAnalytics: "included", staffCrmDelegation: "included", advancedCrmFilters: "included",
+      });
+      expect((await subscriptionRequest("get", saas)).body).toMatchObject({
+        locationCount: initial.body.locationCount, locationLimit: enterprise.locationLimit, canAddLocation: true,
+      });
       expect((await Promise.all([createLocation(), createLocation()])).map(({ status }) => status).sort()).toEqual([201, 409]);
+      const exported = await reportExport();
+      expect(exported.status).toBe(200);
+      expect(exported.headers["content-type"]).toContain("text/csv");
+      expect(exported.text).toContain("SaaS location");
+      expect((await report()).body.locations).toHaveLength(initial.body.locationCount + 1);
+      expect((await subscriptionRequest("get", saas)).body).toMatchObject({
+        locationCount: enterprise.locationLimit, locationLimit: enterprise.locationLimit, canAddLocation: false,
+      });
       expect((await change({ ...starter, requestId: randomUUID() })).status).toBe(204);
       expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
+      const starterLocations = (await report()).body.locations;
+      expect(starterLocations).toHaveLength(1);
+      const secondLocation = (await db.select({ id: locations.id }).from(locations)
+        .where(and(eq(locations.organizationId, orgId), eq(locations.name, location.name))))[0]!;
+      expect((await subscriptionRequest("get", orgPath("/analytics"))
+        .query({ from: "2026-01-01", to: "2026-01-31", locationId: secondLocation.id })).body.locations)
+        .toEqual([expect.objectContaining({ id: secondLocation.id })]);
       expect((await change({ action: "cancel", requestId: randomUUID() })).status).toBe(204);
       expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
       const final = (await subscriptionRequest("get", saas)).body;
       expect(final.current.state).toBe("cancelled");
-      expect(final.locationCount).toBe(initial.body.locationCount + 1);
+      expect(final).toMatchObject({
+        locationCount: initial.body.locationCount + 1, locationLimit: initial.body.locationCount, canAddLocation: false,
+      });
       expect(final.history.map((event: { amountCents: number }) => event.amountCents)).toEqual([0, 2900, 12345, 2900, 0]);
     } finally {
       await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
@@ -1980,6 +2158,127 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       await db.update(saasPlans).set(terms).where(eq(saasPlans.code, "enterprise"));
     }
   });
+  it("delegates only selected branch contacts and preserves the existing private CRM", async () => {
+    const headers = { "X-Forwarded-For": "192.0.2.118" };
+    const [member] = await db.select().from(memberships)
+      .where(and(eq(memberships.organizationId, orgId), eq(memberships.userId, workerId)));
+    const [subscription] = await db.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, orgId));
+    const [foreignLocation] = await db.select().from(locations).where(eq(locations.organizationId, otherOrg));
+    const [branch, privateRow] = await db.insert(crmCustomers).values([
+      { organizationId: orgId, locationId, name: "QA Branch Contact", tags: [], notes: "Manager-only notes" },
+      { organizationId: orgId, name: "QA Unassigned Contact", tags: [] },
+    ]).returning();
+    const [secondLocation] = await db.select().from(locations).where(and(eq(locations.organizationId, orgId), eq(locations.name, "SaaS location")));
+    const [secondRow] = await db.insert(crmCustomers).values({
+      organizationId: orgId, locationId: secondLocation!.id, name: "QA Second Branch Contact", tags: [],
+    }).returning();
+    const grant = (id: string, actor = owner, method: "put" | "delete" = "put") =>
+      authed(method, orgPath(`/crm-location-access/${member!.id}/locations/${id}`), actor).set(headers);
+    const readBranch = () => authed("get", orgPath("/crm-branch-customers"), worker).set(headers).query({ q: "QA" });
+    try {
+      expect((await grant(locationId)).body.code).toBe("SAAS_FEATURE_REQUIRED");
+      expect((await authed("get", orgPath("/crm-customers"), owner).set(headers).query({ q: "QA" })).body)
+        .toEqual(expect.arrayContaining([expect.objectContaining({ id: privateRow!.id })]));
+      await db.update(saasSubscriptions).set({ state: "active", planCode: "professional", periodEndsAt: new Date(Date.now() + 86400000) })
+        .where(eq(saasSubscriptions.organizationId, orgId));
+      await db.update(memberships).set({ role: "employee", status: "active" }).where(eq(memberships.id, member!.id));
+      expect((await readBranch()).status).toBe(403);
+      expect((await grant(locationId, worker)).status).toBe(403);
+      expect((await grant(foreignLocation!.id)).status).toBe(404);
+      expect((await grant(locationId)).status).toBe(204);
+      expect((await readBranch()).body).toEqual([{ id: branch!.id, name: branch!.name,
+        email: "", phone: "", contactPreference: "none" }]);
+      expect((await authed("get", orgPath("/crm-customers/" + branch!.id + "/attachments"), worker).set(headers)).status).toBe(403);
+      expect((await authed("put", orgPath("/crm-customers/" + branch!.id), worker).set(headers).send({})).status).toBe(403);
+      expect((await Promise.all([grant(locationId), grant(secondLocation!.id)])).map(({ status }) => status)).toEqual([204, 204]);
+      expect((await readBranch()).body.map((contact: { id: string }) => contact.id)).toEqual([branch!.id, secondRow!.id]);
+      expect((await grant(locationId, owner, "delete")).status).toBe(204);
+      expect((await readBranch()).body.map((contact: { id: string }) => contact.id)).toEqual([secondRow!.id]);
+      const locationAudit = await db.select({ action: auditEvents.action }).from(auditEvents).where(and(
+        eq(auditEvents.organizationId, orgId), eq(auditEvents.targetId, `${member!.id}/${locationId}`),
+      ));
+      expect(locationAudit.map(({ action }) => action).sort())
+        .toEqual(["crm.location_access_granted", "crm.location_access_revoked"]);
+      expect((await grant(secondLocation!.id, owner, "delete")).status).toBe(204);
+      expect((await readBranch()).status).toBe(403);
+    } finally {
+      await grant(locationId, owner, "delete");
+      await grant(secondLocation!.id, owner, "delete");
+      await db.update(saasSubscriptions).set(subscription!).where(eq(saasSubscriptions.organizationId, orgId));
+      await db.update(memberships).set({ role: member!.role, status: member!.status }).where(eq(memberships.id, member!.id));
+      await db.delete(crmCustomers).where(inArray(crmCustomers.id, [branch!.id, privateRow!.id, secondRow!.id]));
+    }
+  });
+  it("limits radius searches to nearby public coordinates and sorts by distance", async () => {
+    const place = { organizationId: orgId, categoryId, name: "Geo QA", description: "", city: "Geo QA",
+      district: "", address: "QA", postalCode: "00001", imageKey: "illustration", published: true };
+    const fixtures = await db.insert(locations).values([
+      { ...place, slug: "geo-closest-" + suffix, latitude: 51.45, longitude: 7.01 },
+      { ...place, slug: "geo-near-" + suffix, latitude: 51.48, longitude: 7.01 },
+      { ...place, slug: "geo-far-" + suffix, latitude: 52.51, longitude: 13.41 },
+      { ...place, slug: "geo-missing-" + suffix },
+      { ...place, slug: "geo-hidden-" + suffix, latitude: 51.46, longitude: 7.01, published: false },
+    ]).returning({ id: locations.id, slug: locations.slug });
+    try {
+      const near = (radiusKm: number) => request(app).post("/api/businesses/nearby")
+        .set("X-Forwarded-For", "192.0.2.120").send({ q: "Geo QA", latitude: 51.45, longitude: 7.01, radiusKm });
+      const response = await near(10);
+      expect(response.status).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(response.body.map((row: { slug: string }) => row.slug)).toEqual(fixtures.slice(0, 2).map(({ slug }) => slug));
+      expect(response.body[0].distanceKm).toBeCloseTo(0);
+      expect(response.body[1].distanceKm).toBeGreaterThan(3);
+      expect((await near(101)).status).toBe(400);
+    } finally {
+      await db.delete(locations).where(inArray(locations.id, fixtures.map(({ id }) => id)));
+    }
+  });
+
+  it("accepts only matching building-level geocodes and binds confirmation to the address", async () => {
+    const { geocodeAddress, confirmsBuilding } = await import("../services/geocoding");
+    const address = { city: "Essen", postalCode: "45127", street: "Teststraße", houseNumber: "12a" };
+    const match = { lat: 51.45, lon: 7.01, formatted: "Teststraße 12a, Essen", city: "Essen", country_code: "de",
+      street: "Teststraße", postcode: "45127", housenumber: "12a", result_type: "building",
+      rank: { confidence_building_level: 0.95 } };
+    const fetch = vi.fn(async () => Response.json({ results: [{ ...match, result_type: "street" },
+      { ...match, housenumber: "14" }, match] }));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubEnv("GEOAPIFY_API_KEY", "synthetic-geocoding-key");
+    try {
+      const { matches } = await geocodeAddress(orgId, address);
+      expect(matches).toHaveLength(1);
+      const [result] = matches;
+      expect(confirmsBuilding(orgId, address, result!.latitude, result!.longitude, result!.token)).toBe(true);
+      expect(confirmsBuilding(otherOrg, address, result!.latitude, result!.longitude, result!.token)).toBe(false);
+      expect(confirmsBuilding(orgId, { ...address, houseNumber: "14" }, result!.latitude, result!.longitude, result!.token)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("offers distinct published locality options for a German postal code", async () => {
+    const postalCode = "00001";
+    const place = { organizationId: orgId, categoryId, name: "QA postal", description: "", city: "QA Stadt",
+      district: "Nord", address: "QA", postalCode, imageKey: "illustration", published: true };
+    const fixtures = await db.insert(locations).values([
+      { ...place, slug: "qa-postal-a-" + suffix },
+      { ...place, slug: "qa-postal-b-" + suffix },
+      { ...place, slug: "qa-postal-c-" + suffix, district: "Süd" },
+      { ...place, slug: "qa-postal-d-" + suffix, district: "Unveröffentlicht", published: false },
+    ]).returning({ id: locations.id });
+    try {
+      const lookup = (value: string) => request(app).get("/api/postal-places/" + value).set("X-Forwarded-For", "192.0.2.119");
+      expect((await lookup(postalCode)).body).toEqual([
+        { city: "QA Stadt", district: "Nord" }, { city: "QA Stadt", district: "Süd" },
+      ]);
+      expect((await lookup("00002")).body).toEqual([]);
+      expect((await lookup("1234")).status).toBe(400);
+    } finally {
+      await db.delete(locations).where(inArray(locations.id, fixtures.map(({ id }) => id)));
+    }
+  });
+
   it("reconciles platform aggregates and applies audited intake settings", async () => {
     const analytics = "/api/admin/platform-analytics";
     const settings = "/api/admin/platform-settings";

@@ -52,6 +52,10 @@ test("owner uploads a public photo and customer saves and removes the salon", as
     uploadedUrl = `${galleryPath}/${photoId}`;
     await expect(ownerPage.getByRole("img", { name: alt })).toBeVisible();
 
+    await ownerPage.getByRole("checkbox", { name: alt, exact: true }).check();
+    await ownerPage.getByTestId("save-public-gallery").click();
+    await expect(ownerPage.getByText("Galerieauswahl gespeichert.", { exact: true })).toBeVisible();
+
     const section = ownerPage.getByRole("region", { name: "Bilder zuordnen" });
     await section.getByLabel("Titelbild für Profil und Vorschau").selectOption(photoId);
     await expect(section.getByLabel("Titelbild für Profil und Vorschau")).toHaveValue(photoId);

@@ -1,11 +1,13 @@
 import { Router, type IRouter } from "express";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db, locations, saasChanges, saasPlans, saasSubscriptions } from "@workspace/db";
+import { db, locations, organizations, saasChanges, saasPlans, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId } from "../lib/input";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
-import { effectiveSaasState, lockSaasOrganization, saasDay } from "../services/saas-subscriptions";
+import { canAddSaasLocation, effectiveSaasState, lockSaasOrganization, saasDay } from "../services/saas-subscriptions";
+
+import { saasEntitlements } from "../services/saas-entitlements";
 
 export const saasRouter: IRouter = Router();
 const business = "/organizations/:organizationId/saas";
@@ -17,13 +19,25 @@ saasRouter.use(business, requireAuthentication, requireOrganization, allowRoles(
 saasRouter.get(business, async (req, res) => {
   const organizationId = tenantId(req);
   const view = await db.transaction(async (tx) => {
-    const [current] = await tx.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, organizationId));
+    const [entry] = await tx.select({
+      current: saasSubscriptions, keepsLegacyFeatures: organizations.keepsLegacyFeatures,
+    }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
+      .where(eq(organizations.id, organizationId));
+    const current = entry?.current ?? null;
+    const entitlements = saasEntitlements(entry?.keepsLegacyFeatures ?? false, current);
     const [usage] = await tx.select({ total: count() }).from(locations).where(eq(locations.organizationId, organizationId));
     const history = await tx.select().from(saasChanges).where(eq(saasChanges.organizationId, organizationId))
       .orderBy(desc(saasChanges.createdAt), desc(saasChanges.requestId)).limit(50);
-    return { current: current ? { ...current, state: effectiveSaasState(current) } : null, locationCount: usage?.total ?? 0, history };
+    const plans = await tx.select().from(saasPlans).orderBy(asc(saasPlans.monthlyCents), asc(saasPlans.code));
+    const subscription = current ? { ...current, state: effectiveSaasState(current) } : null;
+    const locationCount = usage?.total ?? 0;
+    const locationLimit = plans.find((plan) => plan.code === subscription?.planCode)?.locationLimit ?? null;
+    const canAddLocation = subscription && locationLimit !== null
+      ? canAddSaasLocation(subscription.state, locationCount, locationLimit)
+      : true;
+    return { current: subscription, locationCount, locationLimit, canAddLocation, entitlements, history, plans };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
-  res.json({ ...view, plans: await listPlans(), currency: "EUR" });
+  res.json({ ...view, currency: "EUR" });
 });
 
 saasRouter.post(business + "/changes", async (req, res) => {

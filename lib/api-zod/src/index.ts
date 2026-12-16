@@ -17,5 +17,5 @@ export { ListPublicBusinessReviewsParams } from "./generated/api";
 export { GetAppointmentTransactionsParams } from "./generated/api";
 export { GetMarketingAudienceCountParams } from "./generated/api";
 export { ListOrganizationReviewsParams } from "./generated/api";
-export { GetOrganizationAnalyticsParams } from "./generated/api";
+export { ExportOrganizationAnalyticsParams, GetOrganizationAnalyticsParams } from "./generated/api";
 export { GetCustomerSupportCaseParams, GetPlatformSupportCaseParams } from "./generated/api";

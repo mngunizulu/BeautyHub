@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import type { BusinessWorkspace, OrganizationAnalytics } from '@workspace/api-client-react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { customFetch, type BusinessWorkspace, type OrganizationAnalytics } from '@workspace/api-client-react';
 import { Field, FormStatus, Panel, inputCls } from '@/components/forms';
 import { errorText } from '@/lib/api';
 import { dateInZone, getBookingData } from '@/lib/booking';
@@ -24,7 +24,19 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
     queryKey: ['business-analytics', path], enabled: valid,
     queryFn: ({ signal }) => getBookingData<OrganizationAnalytics>(path, signal),
   });
+  const download = useMutation({
+    mutationFn: async () => {
+      const file = await customFetch<Blob>(path.replace('/analytics?', '/analytics/export?'), { responseType: 'blob' });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `beautyhub-standortbericht-${filters.from}-${filters.to}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+  });
   const data = report.data;
+  const limitedToOneLocation = data?.multiLocationAnalytics === 'upgrade';
   const total = (key: keyof Omit<LocationMetrics, 'id' | 'name'>) =>
     data?.locations.reduce((sum, location) => sum + location[key], 0) ?? 0;
 
@@ -37,7 +49,7 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
           value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} /></Field>
         <Field id="report-location" label="Standort"><select id="report-location" className={inputCls}
           value={filters.locationId} onChange={(event) => setFilters({ ...filters, locationId: event.target.value })}>
-          <option value="">Alle Standorte</option>
+          <option value="">{limitedToOneLocation ? 'Erster Standort' : 'Alle Standorte'}</option>
           {workspace.locations.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></Field>
       </div>
@@ -45,6 +57,9 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
       <FormStatus error={valid ? report.error ? errorText(report.error) : null : 'Wähle einen Zeitraum von höchstens 366 Tagen.'} />
       {valid && report.isPending && <p role="status" className="mt-4">Bericht wird geladen …</p>}
       {report.isError && <button type="button" className="underline" onClick={() => report.refetch()}>Bericht erneut laden</button>}
+      {data?.advancedExports === 'included' && <button type="button" className="mt-3 underline"
+        disabled={download.isPending || report.isFetching} onClick={() => download.mutate()}>Standortbericht als CSV herunterladen</button>}
+      <FormStatus error={download.error ? errorText(download.error) : null} />
       {data && <dl className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div><dt>Termine</dt><dd className="font-semibold">{number.format(total('bookings'))}</dd></div>
         <div><dt>Abgeschlossen</dt><dd className="font-semibold">{number.format(total('completed'))}</dd></div>
@@ -70,7 +85,7 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
         </div>}
       </Panel>
       <Panel title="Mitarbeitende">
-        {data.staff.length ? <ul className="space-y-2">{data.staff.map((row) => <li key={row.id}>
+        {data.staffAnalytics === 'upgrade' ? <p>Die Mitarbeitendenauswertung ist ab Professional verfügbar.</p> : data.staff.length ? <ul className="space-y-2">{data.staff.map((row) => <li key={row.id}>
           <strong>{row.name}</strong> · {number.format(row.completed)} abgeschlossene Termine · {number.format(row.minutes)} Leistungsminuten
           {' · '}{formatCents(row.receivedCents - row.refundedCents)} netto
         </li>)}</ul> : <p>Keine abgeschlossenen Termine im gewählten Zeitraum.</p>}

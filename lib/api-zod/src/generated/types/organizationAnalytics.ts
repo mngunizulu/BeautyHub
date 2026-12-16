@@ -5,11 +5,14 @@
  * BeautyHub Stage 1 API. Public development catalog; bookings and account activation are deferred.
  * OpenAPI spec version: 0.1.0
  */
+import type { OrganizationAnalyticsAdvancedExports } from './organizationAnalyticsAdvancedExports';
 import type { OrganizationAnalyticsCurrency } from './organizationAnalyticsCurrency';
 import type { OrganizationAnalyticsCustomers } from './organizationAnalyticsCustomers';
 import type { OrganizationAnalyticsLocationsItem } from './organizationAnalyticsLocationsItem';
 import type { OrganizationAnalyticsMarketing } from './organizationAnalyticsMarketing';
+import type { OrganizationAnalyticsMultiLocationAnalytics } from './organizationAnalyticsMultiLocationAnalytics';
 import type { OrganizationAnalyticsServicesItem } from './organizationAnalyticsServicesItem';
+import type { OrganizationAnalyticsStaffAnalytics } from './organizationAnalyticsStaffAnalytics';
 import type { OrganizationAnalyticsStaffItem } from './organizationAnalyticsStaffItem';
 
 export interface OrganizationAnalytics {
@@ -17,6 +20,10 @@ export interface OrganizationAnalytics {
   to: Date;
   currency: OrganizationAnalyticsCurrency;
   locations: OrganizationAnalyticsLocationsItem[];
+  advancedExports?: OrganizationAnalyticsAdvancedExports;
+  multiLocationAnalytics?: OrganizationAnalyticsMultiLocationAnalytics;
+  /** Tarifzugriff auf die Mitarbeitendenauswertung. Bei Upgrade-Bedarf bleibt staff leer. */
+  staffAnalytics?: OrganizationAnalyticsStaffAnalytics;
   staff: OrganizationAnalyticsStaffItem[];
   services: OrganizationAnalyticsServicesItem[];
   customers: OrganizationAnalyticsCustomers;

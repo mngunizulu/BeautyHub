@@ -6,7 +6,7 @@ import type { BookingTransaction } from "./booking-quote";
 
 export const saasDay = 86400000;
 
-export function effectiveSaasState(subscription: typeof saasSubscriptions.$inferSelect, now = new Date()) {
+export function effectiveSaasState(subscription: typeof saasSubscriptions.$inferSelect, now = new Date()): typeof saasSubscriptions.$inferSelect.state | "expired" {
   if (subscription.state === "cancelled") return "cancelled";
   return subscription.periodEndsAt <= now ? "expired" : subscription.state;
 }
@@ -28,6 +28,10 @@ export async function lockSaasOrganization(tx: BookingTransaction, organizationI
   await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, organizationId)).for("update");
 }
 
+export function canAddSaasLocation(state: ReturnType<typeof effectiveSaasState>, total: number, limit: number) {
+  return (state === "active" || state === "trial") && total < limit;
+}
+
 export async function requireLocationCapacity(tx: BookingTransaction, organizationId: string) {
   await lockSaasOrganization(tx, organizationId);
   const [entry] = await tx.select({ subscription: saasSubscriptions, limit: saasPlans.locationLimit })
@@ -36,7 +40,7 @@ export async function requireLocationCapacity(tx: BookingTransaction, organizati
   if (!entry) return;
   const state = effectiveSaasState(entry.subscription);
   const [usage] = await tx.select({ total: count() }).from(locations).where(eq(locations.organizationId, organizationId));
-  if (state === "expired" || state === "cancelled" || (usage?.total ?? 0) >= entry.limit) {
+  if (!canAddSaasLocation(state, usage?.total ?? 0, entry.limit)) {
     throw new HttpError(409, "Der aktuelle Tarif erlaubt keinen zusätzlichen Standort.", "SAAS_LOCATION_LIMIT");
   }
 }

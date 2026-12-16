@@ -1,3 +1,4 @@
+import { AccountMigrationPreview } from '@/components/account-migration-preview';
 import { PlatformBookingBlocks } from '@/components/customer-booking-blocks';
 import type { CustomerDeletionAssessment } from '@workspace/api-client-react';
 import { useState } from 'react';
@@ -34,6 +35,7 @@ export default function PlatformCustomers() {
 
   return <div className="mx-auto max-w-3xl space-y-4 px-5 py-10">
     <h1 className="market-page-heading font-display text-4xl">Kundenkonten und Löschanfragen</h1>
+    <AccountMigrationPreview />
     <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
       event.preventDefault();
       setFilters((current) => ({ ...current, search: term.trim(), offset: 0 }));

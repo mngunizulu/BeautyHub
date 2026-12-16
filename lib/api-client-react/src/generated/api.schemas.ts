@@ -1233,6 +1233,35 @@ export type OrganizationAnalyticsLocationsItem = {
   occupiedMinutes: number;
 };
 
+export type OrganizationAnalyticsAdvancedExports = typeof OrganizationAnalyticsAdvancedExports[keyof typeof OrganizationAnalyticsAdvancedExports];
+
+
+export const OrganizationAnalyticsAdvancedExports = {
+  included: 'included',
+  upgrade: 'upgrade',
+} as const;
+
+export type OrganizationAnalyticsMultiLocationAnalytics = typeof OrganizationAnalyticsMultiLocationAnalytics[keyof typeof OrganizationAnalyticsMultiLocationAnalytics];
+
+
+export const OrganizationAnalyticsMultiLocationAnalytics = {
+  included: 'included',
+  legacy: 'legacy',
+  upgrade: 'upgrade',
+} as const;
+
+/**
+ * Tarifzugriff auf die Mitarbeitendenauswertung. Bei Upgrade-Bedarf bleibt staff leer.
+ */
+export type OrganizationAnalyticsStaffAnalytics = typeof OrganizationAnalyticsStaffAnalytics[keyof typeof OrganizationAnalyticsStaffAnalytics];
+
+
+export const OrganizationAnalyticsStaffAnalytics = {
+  included: 'included',
+  legacy: 'legacy',
+  upgrade: 'upgrade',
+} as const;
+
 export type OrganizationAnalyticsStaffItem = {
   id: string;
   name: string;
@@ -1267,6 +1296,10 @@ export interface OrganizationAnalytics {
   to: string;
   currency: OrganizationAnalyticsCurrency;
   locations: OrganizationAnalyticsLocationsItem[];
+  advancedExports?: OrganizationAnalyticsAdvancedExports;
+  multiLocationAnalytics?: OrganizationAnalyticsMultiLocationAnalytics;
+  /** Tarifzugriff auf die Mitarbeitendenauswertung. Bei Upgrade-Bedarf bleibt staff leer. */
+  staffAnalytics?: OrganizationAnalyticsStaffAnalytics;
   staff: OrganizationAnalyticsStaffItem[];
   services: OrganizationAnalyticsServicesItem[];
   customers: OrganizationAnalyticsCustomers;
@@ -2400,6 +2433,12 @@ offset?: number;
 };
 
 export type GetOrganizationAnalyticsParams = {
+from: string;
+to: string;
+locationId?: string;
+};
+
+export type ExportOrganizationAnalyticsParams = {
 from: string;
 to: string;
 locationId?: string;

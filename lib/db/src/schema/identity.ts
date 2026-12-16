@@ -6,6 +6,8 @@ import { createInsertSchema } from "drizzle-zod";
 export const users = pgTable("users", {
   id: uuid("id").defaultRandom().primaryKey(),
   externalIdentityId: text("external_identity_id").notNull().unique(),
+  // NULL identifies an existing account whose domain has not been assigned.
+  accountDomain: text("account_domain", { enum: ["consumer", "business"] }),
   email: text("email").notNull().default(""),
   emailVerified: boolean("email_verified").notNull().default(false),
   displayName: text("display_name").notNull().default(""),
@@ -17,7 +19,7 @@ export const users = pgTable("users", {
   deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [check("users_account_domain_allowed", sql`${table.accountDomain} in ('consumer', 'business')`)]);
 
 export const platformAdminBootstraps = pgTable("platform_admin_bootstraps", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -45,6 +47,7 @@ export const organizations = pgTable("organizations", {
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
   suspendedAt: timestamp("suspended_at", { withTimezone: true }),
   isDemo: boolean("is_demo").notNull().default(false),
+  keepsLegacyFeatures: boolean("keeps_legacy_features").notNull().default(false),
   description: text("description").notNull().default(""),
   contactEmail: text("contact_email").notNull().default(""),
   phone: text("phone").notNull().default(""),

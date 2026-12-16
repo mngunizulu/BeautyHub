@@ -1,4 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { sendBookingData } from '@/lib/booking';
+import type { Business } from '@workspace/api-client-react';
 import { useLocation, useSearch } from 'wouter';
 import { SearchX } from 'lucide-react';
 import { type ListBusinessesParams, useListCategories, getListCategoriesQueryKey, useListBusinesses, getListBusinessesQueryKey, useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey } from '@workspace/api-client-react';
@@ -33,7 +36,27 @@ export default function Salons() {
     if (/^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) o.date = requestedDate;
     return o;
   }, [filters, service, maxPriceCents, requestedDate]);
-  const list = useListBusinesses(params, { query: { queryKey: getListBusinessesQueryKey(params) } });
+  const [origin, setOrigin] = useState<{ latitude: number; longitude: number }>();
+  const [radiusKm, setRadiusKm] = useState(20);
+  const [locationError, setLocationError] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const nearbyEnabled = !!origin && !filters.city;
+  const standard = useListBusinesses(params, { query: { queryKey: getListBusinessesQueryKey(params), enabled: !nearbyEnabled } });
+  const nearby = useQuery({
+    queryKey: ['nearby-businesses', params, origin, radiusKm], enabled: nearbyEnabled,
+    queryFn: () => sendBookingData<(Business & { distanceKm: number })[]>('/api/businesses/nearby', { ...params, ...origin, radiusKm }),
+    gcTime: 0,
+  });
+  const list = nearbyEnabled ? nearby : standard;
+  const locate = () => {
+    setLocationError(false);
+    if (!navigator.geolocation) { setLocationError(true); return; }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      setOrigin({ latitude: coords.latitude, longitude: coords.longitude });
+      setLocating(false);
+    }, () => { setLocationError(true); setLocating(false); }, { timeout: 8000, maximumAge: 0 });
+  };
   const summary = useGetMarketplaceSummary({ query: { queryKey: getGetMarketplaceSummaryQueryKey() } });
   const setFilters = (f: Filters, serviceName = service, price: number | null | undefined = maxPriceCents, date = requestedDate) => {
     const p = new URLSearchParams();
@@ -44,7 +67,7 @@ export default function Salons() {
     const s = p.toString();
     navigate(`/salons${s ? `?${s}` : ''}`, { replace: true });
   };
-  const reset = () => navigate('/salons', { replace: true });
+  const reset = () => { setOrigin(undefined); setLocationError(false); navigate('/salons', { replace: true }); };
   const submitServiceFilters = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -54,9 +77,9 @@ export default function Salons() {
     setFilters({ ...filters, category: typeof category === 'string' && category !== 'all' ? category : '' }, name, price === '' ? null : Math.round(Number(price) * 100), String(data.get('date') ?? ''));
   };
   const categories = useListCategories({ query: { queryKey: getListCategoriesQueryKey() } });
-  const active = Object.keys(params).length > 0;
+  const active = Object.keys(params).length > 0 || nearbyEnabled;
   const count = list.data?.length ?? 0;
-  const points = useMemo(() => list.data?.filter(hasCoordinates) ?? [], [list.data]);
+  const points = useMemo(() => (list.data as Business[] | undefined)?.filter(hasCoordinates) ?? [], [list.data]);
   const selected = points.some(({ id }) => id === activeId) ? activeId : undefined;
   const showResult = (id: string) => {
     setActiveId(id);
@@ -97,6 +120,19 @@ export default function Salons() {
         </div>
         <button type="submit" className="rounded-xl border border-border px-4 py-2 text-sm">{t("Filter anwenden", "Apply filters")}</button>
       </form>
+      <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+        {nearbyEnabled ? <>
+          <label>{t('Umkreis', 'Radius')}{' '}
+            <select className="rounded border bg-card p-1" value={radiusKm} onChange={(event) => setRadiusKm(Number(event.target.value))}>
+              {[5, 10, 20, 50, 100].map((km) => <option key={km} value={km}>{km} km</option>)}
+            </select>
+          </label>
+          <button type="button" className="underline" onClick={() => setOrigin(undefined)}>{t('Umkreissuche beenden', 'Stop nearby search')}</button>
+        </> : !filters.city && <button type="button" className="underline" disabled={locating} onClick={locate}>
+          {locating ? t('Standort wird ermittelt …', 'Locating…') : t('In meiner Nähe suchen', 'Search near me')}
+        </button>}
+        {locationError && <p role="status">{t('Standort nicht verfügbar. Wähle eine Stadt für deine Suche.', 'Location unavailable. Choose a city to search.')}</p>}
+      </div>
       <div className="mt-8 flex items-center justify-between border-b border-border pb-3 text-sm" aria-live="polite">
         <span data-testid="text-result-count">{list.isLoading ? t("Suche läuft …", "Searching…") : list.isError ? '' : t(`${count} ${count === 1 ? 'Betrieb' : 'Betriebe'} gefunden`, `${count} ${count === 1 ? 'business' : 'businesses'} found`)}</span>
         {active && <button onClick={reset} className="underline underline-offset-4 hover:text-primary" data-testid="button-reset-filters">{t("Filter zurücksetzen", "Reset filters")}</button>}
@@ -128,6 +164,9 @@ export default function Salons() {
                       setActiveId(business.id);
                       setMobileView('map');
                     } : undefined} />
+                    {'distanceKm' in business && typeof business.distanceKm === 'number' && <p className="px-3 py-1 text-sm">
+                      {new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(business.distanceKm)} km · {t('Luftlinie', 'straight-line distance')}
+                    </p>}
                   </li>
                 ))}
               </ul>

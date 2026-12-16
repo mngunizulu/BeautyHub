@@ -69,6 +69,7 @@ import type {
   CustomerDeletionReviewResult,
   CustomerServicePackage,
   EmployeeInput,
+  ExportOrganizationAnalyticsParams,
   FavoriteSalon,
   FindCrmCustomersParams,
   GalleryAssignmentInput,
@@ -7824,6 +7825,116 @@ export function useGetOrganizationAnalytics<TData = Awaited<ReturnType<typeof ge
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetOrganizationAnalyticsQueryOptions(organizationId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportOrganizationAnalyticsUrl = (organizationId: string,
+    params: ExportOrganizationAnalyticsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/organizations/${organizationId}/analytics/export?${stringifiedParams}` : `/api/organizations/${organizationId}/analytics/export`
+}
+
+export const exportOrganizationAnalytics = async (organizationId: string,
+    params: ExportOrganizationAnalyticsParams, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportOrganizationAnalyticsUrl(organizationId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportOrganizationAnalyticsQueryKey = (organizationId: string,
+    params?: ExportOrganizationAnalyticsParams,) => {
+    return [
+    `/api/organizations/${organizationId}/analytics/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportOrganizationAnalyticsQueryOptions = <TData = Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError = ErrorType<void>>(organizationId: string,
+    params: ExportOrganizationAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportOrganizationAnalyticsQueryKey(organizationId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportOrganizationAnalytics>>> = ({ signal }) => exportOrganizationAnalytics(organizationId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: organizationId !== null && organizationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ExportOrganizationAnalyticsQueryResult = NonNullable<Awaited<ReturnType<typeof exportOrganizationAnalytics>>>
+export type ExportOrganizationAnalyticsQueryError = ErrorType<void>
+
+
+export function useExportOrganizationAnalytics<TData = Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError = ErrorType<void>>(
+ organizationId: string,
+    params: ExportOrganizationAnalyticsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportOrganizationAnalytics>>,
+          TError,
+          Awaited<ReturnType<typeof exportOrganizationAnalytics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useExportOrganizationAnalytics<TData = Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError = ErrorType<void>>(
+ organizationId: string,
+    params: ExportOrganizationAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportOrganizationAnalytics>>,
+          TError,
+          Awaited<ReturnType<typeof exportOrganizationAnalytics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useExportOrganizationAnalytics<TData = Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError = ErrorType<void>>(
+ organizationId: string,
+    params: ExportOrganizationAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+
+export function useExportOrganizationAnalytics<TData = Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError = ErrorType<void>>(
+ organizationId: string,
+    params: ExportOrganizationAnalyticsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof exportOrganizationAnalytics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getExportOrganizationAnalyticsQueryOptions(organizationId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

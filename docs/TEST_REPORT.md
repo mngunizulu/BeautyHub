@@ -320,3 +320,62 @@ Migration 0048 adds a persistent palette choice defaulting to classic. All 79 Po
 ## Booking preview feedback
 
 All 79 PostgreSQL-backed tests passed. Booking tests verify stale overlapping start rejection for the same professional, the active appointment count and projected value, staff cancellation, German confirmations, English cancellations and the Resend request shape using a mocked provider. Desktop and mobile Chromium verified location-local time only, the service-to-professional-prices link, the workspace appointment summary, and persisted booking email preferences. Lint, type checking and the Docker application build passed. Live email delivery requires a configured provider and was not exercised.
+
+
+## 2026-12-16 · Phase 1A
+
+- `pnpm run typecheck`, `pnpm run lint` und der Vite-Produktionsbuild waren erfolgreich.
+- `pnpm test` mit isoliertem PostgreSQL 17, allen bestehenden Migrationen und synthetischen Testdaten ergab 79 bestandene Tests in sechs Dateien. Die Regression prüft die primäre verifizierte Clerk-Adresse vor einer sekundären Adresse sowie den Abgleich eines veralteten lokalen Profils.
+- Chromium mit gebautem CSS und derselben synthetischen langen Kontaktadresse wie in Phase 0 zeigte bei 390, 768, 1024 und 1440 px jeweils 0 px Textüberlauf und keine zusätzliche Dokumentbreite.
+- Das verwaltete Clerk-Development-Formular meldete die aktuelle Mindestlänge von 15 Zeichen auf Deutsch. Nach der Validierung war das Feld wieder editierbar, die Adresse blieb erhalten und das korrigierte Passwort führte ohne Reload zur Verifizierung. Clerk wies einen falschen Testcode mit HTTP 400 ab. Ein abgelaufener Code wurde nicht geprüft. Der Test verwendete eine reservierte Adresse und schloss die Registrierung nicht ab.
+- Die E-Mail-Suite prüfte lokale Capture-Dateien für Buchung, Umbuchung und Betriebsstorno, Deduplizierung, Wiederholung nach Transportfehler sowie den Versandauftrag beim Kundenstorno. Der Resend-Aufruf wurde simuliert. Die Zustellung in der gehosteten Umgebung wurde nicht geprüft.
+
+
+## 2026-12-16 · Phase 1B · Nur-Lese-Vorschau
+
+- TypeScript, Lint und der Vite-Produktionsbuild waren erfolgreich.
+- 80 Tests in sechs Dateien bestanden mit isoliertem PostgreSQL 17 und Migration 0052. Die API-Regression prüft Zugriff für Plattformadmins, Ablehnung von Gästen und Nicht-Admins, unveränderte Identität, Mitgliedschaften und Favoriten, Klassifizierung, Cursorgrenze und fehlende Provisionierung unbekannter Identitäten.
+- Die SQL-Migration wurde zusätzlich auf einer synthetischen Altzeile erprobt. UUID und externe Identität blieben erhalten, `account_domain` war NULL. Ein angemeldeter Chromium-Durchlauf als temporärer Plattformadmin verifizierte die Vorschau gegen eine isolierte lokale PostgreSQL-Datenbank. Die API antwortete mit HTTP 200 und Cache-Control: no-store. Die Anzeige unterschied ein Mischkonto mit einem Favoriten von einem geschäftlichen Prüffall mit verknüpftem Mitarbeiterprofil. Ein Vorher-Nachher-Abgleich der synthetischen Konten, Mitgliedschaften, Favoriten und Mitarbeiterprofile war identisch. Screenshot: generated-artifacts/beautyhub-kontentrennung-admin.png.
+
+- In einer weiteren isolierten Probe konnten sich zwei Clerk-Development-Testkonten mit getrennten verifizierten E-Mail-Adressen in unabhängigen Chromium-Sitzungen anmelden. Die App ordnete sie verschiedenen internen UUIDs zu. Eine anschließend zurückgerollte SQL-Transaktion übertrug im Test zwei Firmenrollen und eine Mitarbeiterzuordnung mit unveränderter Profil- und Standort-ID. Der private Favorit blieb beim Quellkonto. Nach dem Rollback waren die verglichenen Konten, Mitgliedschaften, Mitarbeiterzuordnungen und Favoriten identisch mit dem Ausgangszustand. Die temporären Clerk-Testkonten wurden entfernt. Die Probe testete keine produktive Umstellungsroutine.
+
+
+## 2026-12-16 · Render-Pilot und Kontopaar-Prüfung
+
+- Browser, Render-Vorschau, angemeldeter Plattformadmin. Die Kundenverwaltung und der Abschnitt Kundensperren waren sichtbar. Die Kontenmigrationsvorschau fehlte. Kein Schreibvorgang ausgeführt.
+- Isoliertes PostgreSQL 17 mit Migration 0052 und drei synthetischen Konten. Das Nur-Lese-SQL meldete eine fehlende aktive Firmenmitgliedschaft und identische Quell- und Zielkonten als Sperrgründe. Ein Aufruf mit einem Nicht-Admin als ausführender Identität schlug fehl.
+
+
+## 2026-12-16 · Phase 2 · Tarifrechte
+
+- Vollständiger Typecheck und 81 Tests in sechs Dateien mit isoliertem PostgreSQL 17 erfolgreich.
+- Migration 0053 an einer Organisation vor und einer nach dem Migrationszeitpunkt geprüft. Nur die Bestandsorganisation erhielt das dauerhafte Bestandsschutzmerkmal.
+- API-Regression prüft Starter-Ablehnung, Bestandszugriff im Starter-Tarif, Enterprise-Zugriff und Fremdmandanten-Ablehnung für Kampagnen, Vorlagen und Treueprogrammverwaltung. Die bestehende Prüfung paralleler Standortanlage bleibt aktiv.
+
+- Mitarbeitendenauswertung: Typecheck und 81 Tests erneut erfolgreich. Der direkte API-Test prüft Starter mit Standortbericht und leerer Mitarbeitendenliste, Zugriff über Bestandsschutz sowie die Ablehnung eines Fremdmandanten. Der bestehende Berichtstest prüft weiterhin die berechneten Kennzahlen.
+
+- Standortanalyse und CSV: 81 Tests erfolgreich. Die API-Prüfung deckt Exportfreigabe, Starter- und Fremdmandanten-Ablehnung sowie Einzelauswertung und gemeinsame Auswertung mehrerer Standorte ab.
+
+
+## 2026-12-16 · Phase 2 · CRM-Filialzugriff
+
+- Direkte API-Regression mit isoliertem PostgreSQL 17: Starter verweigert neue Freigaben, der bisherige CRM-Zugriff des Inhabers bleibt erhalten, eine Fachkraft kann sich nicht selbst freischalten und ein fremder Standort wird abgelehnt. Nach Freigabe erscheinen ausschließlich Kontakte der ausgewählten Filiale. Nicht zugeordnete Profile, fremde Filialkontakte, Notizen und Dokumente sind ausgeschlossen. Änderungen durch Mitarbeitende werden abgelehnt. Widerruf beendet den Zugriff.
+
+
+## 2026-12-16 · Phase 2 · Mehrere CRM-Filialfreigaben
+
+- PostgreSQL-Test zur Migration 0055: Eine Freigabe mit dem alten Primärschlüssel bleibt nach dem Wechsel erhalten. Dieselbe Mitgliedschaft kann anschließend eine zweite Filialfreigabe erhalten.
+- Die API-Regression prüft zwei gleichzeitig gültige Freigaben, parallele und wiederholte Zuweisung, filialgenaue Audit-Einträge, den gezielten Widerruf sowie die Sperre nach Entzug der letzten Freigabe.
+
+
+## 2026-12-16 · Phase 2 und 3 · Besuchsfilter und Ortsvorschläge
+
+- 83 Tests in sechs Dateien mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind Starter-Ablehnung und Bestandsschutz für den Besuchsfilter sowie mehrdeutige PLZ, Deduplizierung, Ausschluss unveröffentlichter Standorte, leere Treffer und ungültige Eingaben. Abschließender vollständiger Typecheck erfolgreich. Die neuen Auswahlfelder wurden nicht im Browser abgenommen.
+
+
+## 2026-12-16 · Phase 3 · Adressen, Entfernung und Galerievorschau
+
+- Chromium mit isoliertem Docker-Stack, Demokatalog und temporärem Clerk-Development-Konto: Stadt ausgewählt, Suchlink kontrolliert, PLZ-Vorschlag übernommen und manuelle Eingabe ohne Treffer geprüft.
+- Vollständiger Typecheck und 85 Tests in sechs Dateien mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind Sortierung und Radius, Ausschluss von Entwürfen und fehlenden Positionen, Gebäudefilter und gebundene Bestätigung mit synthetischer Providerantwort, Galerielimit, Reihenfolge, Foto- und Mandantengrenzen. Ein separater PostgreSQL-Test bestätigt, dass alte Galerien ihre bisherige Sichtbarkeit behalten und neue Standorte mit leerer Auswahl beginnen. Kein externer Geoapify-Aufruf mit einem Live-Schlüssel.
+
+- Browserprüfung nach Neubau: Geocoder-Fallback ohne Schlüssel, Upload zweier Bilder mit Auswahl und geänderter Reihenfolge sowie Umkreissuche mit simulierter Standortfreigabe und Luftlinienanzeige in Chromium erfolgreich. Temporäres Clerk-Testkonto nach dem Lauf entfernt.

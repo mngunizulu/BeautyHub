@@ -1,0 +1,1 @@
+CREATE INDEX "locations_public_postal_places_idx" ON "locations" USING btree ("postal_code","city","district") WHERE "locations"."published" = true and "locations"."country" = 'DE';

@@ -1,3 +1,5 @@
+import { rateLimit } from "express-rate-limit";
+import { confirmsBuilding, geocodeAddress, geocodeInput } from "../services/geocoding";
 import { Router, type IRouter } from "express";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -8,7 +10,7 @@ import {
   CreateOrganizationBody, SaveOrganizationProfileBody, SaveBusinessLocationBody,
   SetBusinessPublicationBody,
 } from "@workspace/api-zod";
-import { requireAuthentication, requireOrganization, allowRoles } from "../middlewares/authentication";
+import { requireAccountDomain, requireAuthentication, requireOrganization, allowRoles } from "../middlewares/authentication";
 import { input, uuid, emailOrEmpty, validHours } from "../lib/input";
 import { HttpError } from "../lib/http-error";
 import { myOrganizations, workspace, publicationIssues } from "../services/workspace";
@@ -30,7 +32,7 @@ async function selectedCategories(primary: string, all: string[] = [primary]) {
 const slugify = (name: string) => name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "studio";
 router.use("/organizations", requireAuthentication);
 router.get("/organizations", async (req, res): Promise<void> => { res.json(await myOrganizations(req.identity!.id)); });
-router.post("/organizations", async (req, res): Promise<void> => {
+router.post("/organizations", requireAccountDomain("business"), async (req, res): Promise<void> => {
   const data = input(CreateOrganizationBody.strict(), req.body);
   if (data.name.trim().length < 2) throw new HttpError(400, "Unternehmensname benötigt mindestens zwei Zeichen.");
   const additional = await selectedCategories(data.categoryId, data.categoryIds);
@@ -56,6 +58,11 @@ router.post("/organizations", async (req, res): Promise<void> => {
 });
 
 router.use("/organizations/:organizationId", requireOrganization);
+router.post("/organizations/:organizationId/geocode", allowRoles("owner", "manager"),
+  rateLimit({ windowMs: 60_000, limit: 10, keyGenerator: (req) => req.identity!.id }),
+  async (req, res) => {
+    res.json(await geocodeAddress(uuid(req.params.organizationId), input(geocodeInput, req.body)));
+  });
 router.get("/organizations/:organizationId/workspace", async (req, res): Promise<void> => {
   res.json(await workspace(uuid(req.params.organizationId), req.organizationRole!, req.identity!.id));
 });
@@ -106,17 +113,33 @@ async function saveLocation(req: Parameters<import("express").RequestHandler>[0]
     throw new HttpError(400, "Veröffentlichte Standorte benötigen vollständige Adresse und Öffnungszeiten.");
   }
   const { openingHours: hours, ...fields } = data;
+  const token = req.get("X-Geocode-Confirmation");
+  const samePosition = existing && data.latitude === existing.latitude && data.longitude === existing.longitude;
+  const addressChanged = existing && ["street", "houseNumber", "postalCode", "city"].some((key) => {
+    const field = key as "street" | "houseNumber" | "postalCode" | "city";
+    return data[field].trim() !== existing[field].trim();
+  });
+  const building = token && fields.latitude != null && fields.longitude != null
+    && confirmsBuilding(orgId, fields, fields.latitude, fields.longitude, token);
+  if (token && !building) throw new HttpError(409, "Die Adressprüfung ist abgelaufen oder die Adresse wurde geändert.");
+  if (!building && addressChanged && samePosition) {
+    fields.latitude = null;
+    fields.longitude = null;
+  }
+  const coordinateQuality = building ? "building"
+    : fields.latitude == null ? null
+    : samePosition && !addressChanged ? existing.coordinateQuality : "manual";
   await db.transaction(async (tx) => {
     if (create) {
       await requireLocationCapacity(tx, orgId);
       const [location] = await tx.insert(locations).values({
-        ...fields, organizationId: orgId, categoryId: reference.categoryId,
+        ...fields, coordinateQuality, organizationId: orgId, categoryId: reference.categoryId,
         description: reference.description, imageKey: "illustration", address: `${data.street} ${data.houseNumber}`.trim(),
         slug: `${slugify(data.name)}-${randomUUID().slice(0, 8)}`, id: locationId,
       }).returning();
       locationId = location!.id;
     } else {
-      await tx.update(locations).set({ ...fields, address: `${data.street} ${data.houseNumber}`.trim() }).where(eq(locations.id, locationId));
+      await tx.update(locations).set({ ...fields, coordinateQuality, address: `${data.street} ${data.houseNumber}`.trim() }).where(eq(locations.id, locationId));
       await tx.delete(openingHours).where(eq(openingHours.locationId, locationId));
     }
     if (hours.length) await tx.insert(openingHours).values(hours.map((hour) => ({ ...hour, locationId })));

@@ -10,7 +10,7 @@ router.get("/system", (_req, res) => {
 });
 router.get("/auth/session", async (req, res): Promise<void> => {
   res.setHeader("Cache-Control", "no-store");
-  const user = await loadIdentity(req);
+  const user = await loadIdentity(req, { refreshProfile: true });
   res.json(GetSessionResponse.parse(user
     ? { authenticated: true, configured: true, provider: "clerk", role: "consumer", message: "Angemeldet", user: publicProfile(user) }
     : guestSession));

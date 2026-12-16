@@ -13,15 +13,16 @@ declare global {
   }
 }
 
-export async function loadIdentity(req: Request): Promise<User | undefined> {
+export async function loadIdentity(req: Request, { refreshProfile = false, provision = true } = {}): Promise<User | undefined> {
   if (req.identity) return req.identity;
   const auth = getAuth(req);
   const providerId = auth?.sessionClaims?.userId || auth?.userId;
   if (typeof providerId !== "string" || !providerId) return undefined;
   const [existing] = await db.select().from(users).where(eq(users.externalIdentityId, providerId));
-  if (existing && !["/me", "/auth/session"].includes(req.path)) {
+  if (existing && !refreshProfile) {
     req.identity = existing; return existing;
   }
+  if (!existing && !provision) return undefined;
   const providerUser = await clerkClient.users.getUser(providerId);
   const primaryEmail = providerUser.emailAddresses.find((email) => email.id === providerUser.primaryEmailAddressId);
   if (existing) {
@@ -47,7 +48,25 @@ export const requireAuthentication: RequestHandler = async (req, res, next) => {
   next();
 };
 
+// Unclassified legacy accounts retain their existing access during the rollout.
+function assertAccountDomain(user: User, domain: NonNullable<User["accountDomain"]>) {
+  if (user.accountDomain && user.accountDomain !== domain) {
+    const message = domain === "consumer"
+      ? "Bitte verwende dein Privatkonto."
+      : "Bitte verwende dein Unternehmenskonto.";
+    throw new HttpError(403, message, "ACCOUNT_DOMAIN_REQUIRED");
+  }
+}
+
+export function requireAccountDomain(domain: NonNullable<User["accountDomain"]>): RequestHandler {
+  return (req, _res, next) => {
+    assertAccountDomain(req.identity!, domain);
+    next();
+  };
+}
+
 export const requireOrganization: RequestHandler = async (req, _res, next) => {
+  assertAccountDomain(req.identity!, "business");
   const id = req.params.organizationId;
   if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) throw new HttpError(400, "Ungültige Organisationsadresse.");
   const [membership] = await db.select().from(memberships).where(and(

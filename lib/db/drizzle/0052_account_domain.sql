@@ -1,0 +1,2 @@
+ALTER TABLE "users" ADD COLUMN "account_domain" text;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_account_domain_allowed" CHECK ("users"."account_domain" in ('consumer', 'business'));

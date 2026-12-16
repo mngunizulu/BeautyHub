@@ -1,7 +1,7 @@
 import { publicLocation } from "../services/marketplace-visibility";
 import { z } from "zod/v4";
 import { raw, Router, type IRouter } from "express";
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { db, galleryPhotos, inventoryProducts, locations, services } from "@workspace/db";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { galleryImageBytes, galleryImageTypes, sendImage, validateGalleryImage } from "../lib/gallery-image";
@@ -15,9 +15,10 @@ const imageFields = { mime: galleryPhotos.mime, content: galleryPhotos.content }
 export const galleryRouter: IRouter = Router();
 galleryRouter.get("/businesses/:slug/gallery", async (req, res) => {
   const rows = await db.select({ photo: photoFields }).from(locations)
-    .leftJoin(galleryPhotos, eq(galleryPhotos.locationId, locations.id))
+    .leftJoin(galleryPhotos, and(eq(galleryPhotos.locationId, locations.id),
+      sql`(${locations.publicGalleryPhotoIds} is null or ${galleryPhotos.id} = any(${locations.publicGalleryPhotoIds}))`))
     .where(and(eq(locations.slug, req.params.slug), publicLocation))
-    .orderBy(asc(galleryPhotos.createdAt), asc(galleryPhotos.id));
+    .orderBy(sql`array_position(${locations.publicGalleryPhotoIds}, ${galleryPhotos.id})`, asc(galleryPhotos.createdAt), asc(galleryPhotos.id));
   if (!rows.length) throw new HttpError(404, "Studio nicht gefunden.");
   res.set("Cache-Control", "no-store").json(rows.flatMap(({ photo }) => photo ? [photo] : []));
 });
@@ -25,7 +26,13 @@ galleryRouter.get("/businesses/:slug/gallery", async (req, res) => {
 galleryRouter.get("/gallery/:photoId", async (req, res) => {
   const [image] = await db.select(imageFields).from(galleryPhotos)
     .innerJoin(locations, eq(locations.id, galleryPhotos.locationId))
-    .where(and(eq(galleryPhotos.id, uuid(req.params.photoId)), publicLocation));
+    .where(and(eq(galleryPhotos.id, uuid(req.params.photoId)), publicLocation, sql`(
+      ${locations.publicGalleryPhotoIds} is null
+      or ${galleryPhotos.id} = any(${locations.publicGalleryPhotoIds})
+      or ${locations.coverPhotoId} = ${galleryPhotos.id}
+      or exists (select 1 from ${services} where ${services.locationId} = ${locations.id}
+        and ${services.photoId} = ${galleryPhotos.id} and ${services.published} = true and ${services.archived} = false)
+      )`));
   sendImage(res, image);
 });
 
@@ -59,6 +66,33 @@ galleryRouter.post(managementPath, raw({ type: galleryImageTypes, limit: gallery
     return created;
   });
   res.status(201).json(photo);
+});
+
+const selectionPath = `${managementPath}/selection` as const;
+galleryRouter.get(selectionPath, async (req, res) => {
+  const [location] = await db.select({ photoIds: locations.publicGalleryPhotoIds }).from(locations)
+    .where(ownedLocation(uuid(req.params.locationId), tenantId(req)));
+  if (!location) throw new HttpError(404, "Standort nicht gefunden.");
+  res.json(location);
+});
+
+galleryRouter.put(selectionPath, async (req, res) => {
+  const locationId = uuid(req.params.locationId);
+  const { photoIds } = input(z.strictObject({
+    photoIds: z.array(z.uuid()).max(4).refine((ids) => new Set(ids).size === ids.length),
+  }), req.body);
+  await db.transaction(async (tx) => {
+    const [location] = await tx.select({ id: locations.id }).from(locations)
+      .where(ownedLocation(locationId, tenantId(req))).for("update");
+    if (!location) throw new HttpError(404, "Standort nicht gefunden.");
+    if (photoIds.length) {
+      const owned = await tx.select({ id: galleryPhotos.id }).from(galleryPhotos)
+        .where(and(eq(galleryPhotos.locationId, locationId), inArray(galleryPhotos.id, photoIds)));
+      if (owned.length !== photoIds.length) throw new HttpError(404, "Foto nicht gefunden.");
+    }
+    await tx.update(locations).set({ publicGalleryPhotoIds: photoIds }).where(eq(locations.id, locationId));
+  });
+  res.status(204).end();
 });
 
 const assignmentsPath = `${managementPath}/assignments` as const;
@@ -127,6 +161,8 @@ galleryRouter.delete(`${managementPath}/:photoId`, async (req, res) => {
       .where(and(eq(galleryPhotos.id, photoId), eq(galleryPhotos.locationId, locationId)))
       .returning({ id: galleryPhotos.id });
     if (!removed) throw new HttpError(404, "Foto nicht gefunden.");
+    await tx.update(locations).set({ publicGalleryPhotoIds: sql`array_remove(${locations.publicGalleryPhotoIds}, ${photoId}::uuid)` })
+      .where(eq(locations.id, locationId));
   });
   res.status(204).end();
 });

@@ -36,9 +36,11 @@ export const locations = pgTable("locations", {
   addressExtra: text("address_extra").notNull().default(""),
   latitude: doublePrecision("latitude"),
   longitude: doublePrecision("longitude"),
+  coordinateQuality: text("coordinate_quality", { enum: ["building", "manual"] }),
   leadTimeHours: integer("lead_time_hours").notNull().default(2),
   advanceBookingDays: integer("advance_booking_days").notNull().default(90),
   contactPreference: text("contact_preference").notNull().default("email"),
+  publicGalleryPhotoIds: uuid("public_gallery_photo_ids").array().default(sql`ARRAY[]::uuid[]`),
   coverPhotoId: uuid("cover_photo_id").references((): AnyPgColumn => galleryPhotos.id, { onDelete: "set null" }),
   imageKey: text("image_key").notNull(),
   timezone: text("timezone").notNull().default("Europe/Berlin"),
@@ -51,6 +53,8 @@ export const locations = pgTable("locations", {
   check("location_professional_choice", sql`${table.allowProfessionalChoice} or ${table.allowAnyProfessional}`),
   index("locations_organization_idx").on(table.organizationId),
   index("locations_public_city_category_idx").on(table.published, table.city, table.categoryId),
+  index("locations_public_postal_places_idx").on(table.postalCode, table.city, table.district)
+    .where(sql`${table.published} = true and ${table.country} = 'DE'`),
 ]);
 
 export const serviceGroups = pgTable("business_service_categories", {
