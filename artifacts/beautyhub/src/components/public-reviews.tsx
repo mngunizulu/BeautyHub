@@ -11,6 +11,14 @@ type ReviewSort = 'newest' | 'highest' | 'lowest';
 const dateLabel = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'Europe/Berlin' });
 const ratingLabel = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 
+export function ReviewSummary({ summary }: { summary?: { average: number | null; count: number } }) {
+  const { t, language } = useLanguage();
+  if (!summary?.count || summary.average == null) return <span>{t("Noch keine Bewertungen", "No reviews yet")}</span>;
+  return <span><span aria-hidden="true" className="market-gold">★</span>{' '}
+    {new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(summary.average)}/5 · {summary.count}{' '}
+    {t("BeautyHub-Bewertungen", "BeautyHub reviews")}</span>;
+}
+
 export function PublicReviews({ slug }: { slug: string }) {
   const { t } = useLanguage();
   const { userId } = useAuth();

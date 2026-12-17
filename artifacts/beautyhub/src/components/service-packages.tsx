@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'wouter';
+import { useLanguage } from '@/lib/language';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
 import { errorText } from '@/lib/api';
@@ -13,6 +15,25 @@ type Offer = Terms & { business: string; service: string };
 type Purchase = { kind: Kind; id: string; name: string; service: string; business: string; remaining: number; expiresAt: string; priceCents: number };
 const account = '/api/me/service-packages';
 const dates = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'Europe/Berlin' });
+
+export function SalonPackageOffers({ slug }: { slug: string }) {
+  const { t, language } = useLanguage();
+  const url = '/api/businesses/' + encodeURIComponent(slug) + '/service-packages';
+  const query = useQuery({ queryKey: [url], queryFn: ({ signal }) => getBookingData<Offer[]>(url, signal) });
+  if (query.isError) return <button type="button" className="mt-6 underline" onClick={() => query.refetch()}>
+    {t('Paketangebote erneut laden', 'Reload package offers')}
+  </button>;
+  if (!query.data?.length) return null;
+  return <section className="mt-10 space-y-3" aria-labelledby="salon-packages">
+    <h2 id="salon-packages" className="font-display text-3xl">{t('Terminpakete', 'Appointment packages')}</h2>
+    <ul className="space-y-2">{query.data.map((offer) => <li key={offer.id} className="rounded-xl border p-4">
+      <strong>{offer.name}</strong>
+      <p>{offer.service} · {offer.visits} {t('Termine', 'appointments')} · {offer.validDays} {t('Tage gültig', 'days valid')}</p>
+      <p className="font-medium">{formatCents(offer.priceCents, language)}</p>
+    </li>)}</ul>
+    <Link href="/konto" className="underline">{t('Pakete im Konto öffnen', 'Open packages in your account')}</Link>
+  </section>;
+}
 
 export function CustomerPackages() {
   const [requests, setRequests] = useState<Record<string, string>>({});

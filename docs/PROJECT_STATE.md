@@ -1,5 +1,13 @@
 # Project state
 
+## Umsetzungsauftrag Phase 5 — 2026-12-17
+
+- Die regulären Öffnungs- und Arbeitszeiten, Pausen, Ressourcensperren und Regeln für zusammengesetzte Buchungen bleiben Grundlage der Verfügbarkeit. Standortbezogene Schließtage haben Vorrang vor Sonderöffnungszeiten, danach gelten die regulären Öffnungszeiten. Personal, Pausen und Sperren schränken alle Öffnungsfenster zusätzlich ein.
+- Die Tages-, Wochen- und Monatsansicht zeigt die Standortregeln mit Text und Farbmarkierung. Vor dem Anlegen zeigt die Vorschau betroffene bestätigte Buchungen. Der Server prüft die Anzahl beim Speichern erneut. Bestehende Buchungen bleiben bestehen. Änderungen an Ausnahmen werden mit der handelnden Person protokolliert.
+- Der Statusdialog trennt Abschluss, Nichterscheinen und Storno. Neue Statuswechsel dokumentieren die Herkunft und sind auditierbar. Inhaber können unverbuchte No-Shows nach Terminende korrigieren. Vorgänge mit Zahlungen oder einem Checkout-Gutschein erfordern eine gesonderte Abrechnungsprüfung. Ein No-Show speichert die geschätzte Gebühr, ohne eine Zahlung auszulösen.
+- Kalender und anstehende Termine zeigen den Zahlungsstatus aus dem bestehenden Zahlungsjournal getrennt an. Die Zusammenfassung lädt Zahlungsbewegungen, Erstattungen und Guthaben gebündelt für die angezeigten Termine. Die additive Migration 0062 lässt die Herkunft historischer Statuswechsel offen. Migration 0063 ergänzt Standortausnahmen.
+- Lokal umgesetzt und automatisiert geprüft. Eine angemeldete Browserabnahme der neuen Ansichten und ein Render-Deployment stehen aus.
+
 ## Recovery snapshot — 2026-11-24
 
 - **Current milestone:** Stage 10 — Integration and release readiness, complete for local development. Production launch gates remain open. Stage 9 is complete for local development. Stage 8 is complete for local development. Stage 7 is complete for local development. Stage 6 is complete for local development. Stage 5.5 is complete for local development.
@@ -104,3 +112,55 @@ Recover from ROADMAP.md and TEST_REPORT.md. Booking, staff operations and CRM ro
 - Die Services-Seite bietet eine freiwillige Umkreissuche von 5 bis 100 km an. Eine gewählte Stadt hat Vorrang. Die API filtert veröffentlichte Standorte anhand ihrer gespeicherten Position und sortiert nach Luftlinie. Gerätekoordinaten stehen ausschließlich im Suchrequest-Body und ohne Servercache; sie werden nicht gespeichert.
 - Migration 0057 erhält die öffentlich sichtbaren Fotos bestehender Standorte bis zur ersten ausdrücklichen Auswahl. Neue Standorte können bis zu vier Bilder aus ihrer bestehenden Bibliothek auswählen und sortieren. Titel-, Leistungs- und Lagerbilder behalten ihre vorhandenen Zuordnungen.
 - Dokumentation des Adressdienstes: [Geoapify Forward Geocoding](https://apidocs.geoapify.com/docs/geocoding/forward-geocoding/).
+
+
+## 2026-12-17 · Phase 3 und Einstieg Phase 4
+
+- Suchkarten und Profile zeigen die Zusammenfassung veröffentlichter BeautyHub-Bewertungen abgeschlossener Termine. Moderierte oder noch nicht veröffentlichte Bewertungen zählen nicht. Bestehende Betriebe erhalten dieselbe Anzeige.
+- Profile filtern Leistungen nach vorhandenen betrieblichen Leistungsgruppen. Alle und Ohne Gruppe bleiben anwählbar. Neue Such- und Profilnavigation beginnt oben. Browser-Zurück und der Buchungsanker behalten ihre Funktion.
+- Aktive Terminpakete erscheinen auf dem Profil des zugehörigen Standorts. Der bisherige simulierte Kauf und die Abrechnung bleiben unverändert. Mehrleistungs-Pakete, Warenkorb, Gutscheinabzug und Zahlungsanbieter gehören zum weiteren Phase-4-Umfang.
+- Plattformadmins können unter Betriebe verwalten einen Tarif mit Laufzeit freischalten. Die Freischaltung wird protokolliert und erzeugt keinen Abrechnungseintrag. Ein laufender höherer Tarif wird nicht überschrieben. Bestandsschutz bleibt standardmäßig aktiv und lässt sich beim Freischalten gezielt pro Betrieb ablösen. Es wurde keine Sammelumstellung durchgeführt.
+
+
+## 2026-12-17 · Phase 4 · Mehrleistungs-Pakete und Preisvorschau
+
+- Migration 0059 ergänzt standortbezogene Buchungsbündel. Die vorhandenen Mehrfachkarten und Mitgliedschaften behalten ihre Daten und Abläufe.
+- Im Betriebsportal unter Marketing lassen sich Entwürfe mit zwei bis acht Positionen und mindestens zwei unterschiedlichen Leistungen anlegen, bearbeiten, veröffentlichen und pausieren. Jede Position kann eine passende Variante enthalten. Der Server prüft Standort und Varianten und blendet Angebote aus, sobald eine Position nicht mehr online buchbar ist.
+- Die öffentliche Preisvorschau verwendet den gespeicherten Paketpreis in Cent und die vorhandene Preis- und Dauerberechnung für Einzelpositionen. Die Vergleichssumme und eine positive Ersparnis erscheinen nur ohne mitarbeiterabhängige Preise. Pufferzeiten fließen in die serverseitig berechnete belegte Dauer ein.
+- Für den nächsten Schritt muss der standortbezogene Warenkorb dieselbe Bündelauswahl und Terminprüfung verwenden. Der Checkout muss die aktuelle Paketversion und den Betrag nochmals serverseitig prüfen, einen unveränderlichen Buchungssnapshot speichern und Gutscheinabzug vor Fälligkeit berechnen. Die aktuelle öffentliche Ansicht ist eine Preisvorschau.
+
+
+## 2026-12-17 · Phase 4 · Standortbezogener Warenkorb
+
+- Kund:innen übernehmen ein Mehrleistungs-Paket vom Salonprofil in den Warenkorb dieses Standorts. Sie prüfen verfügbare Tage, Fachkräfte und Startzeiten mit dem vorhandenen Buchungskalender. Der Server lädt Paketpositionen und Festpreis aus dem veröffentlichten Angebot. Beim Entfernen des Pakets erscheint die vorherige Einzelauswahl.
+- Die Preis- und Terminvorschau reserviert keinen Termin. Bestehende Einzelbuchungen behalten ihren Bestätigungsablauf. Gutscheinabzug und verbindlicher Paket-Checkout folgen in Phase 4.
+
+
+## 2026-12-17 · Phase 4 · Gutscheinvorschau im Paket-Warenkorb
+
+- Angemeldete Kund:innen können nach der Terminauswahl einen Gutschein für das gewählte Paket prüfen. Der Server liest den veröffentlichten Paketpreis und verwendet dieselbe betriebs- und kontobezogene Gültigkeitsprüfung wie die bestehende Kasseneinlösung. Die Prüfung ist lesend, pro Konto begrenzt und verwendet einheitliche Fehler für ungültige, abgelaufene, eingelöste oder fremde Codes.
+- Die Vorschau zeigt Abzug, Zahlbetrag und bei Wertgutscheinen das rechnerisch verbleibende Guthaben. Ein Paketpreiswechsel erfordert eine neue Prüfung. Abzug und Restguthaben sind unverbindlich. Es wird kein Gutschein reserviert oder eingelöst.
+- Nächster Schritt ist der verbindliche Paket-Checkout mit erneuter Slot-, Preis- und Gutscheinprüfung, Buchungssnapshot und atomarer Verbuchung. Die tatsächliche Teilguthabenbuchung benötigt ein persistentes, mit der bisherigen Kasse konsistentes Guthabenmodell.
+
+
+## 2026-12-17 · Phase 4 · Verbindlicher Paket-Checkout
+
+- Migration 0060 ergänzt einen unveränderlichen Checkout-Datensatz in der Buchung und den aktuellen Stand von Wertgutscheinen. Altgutscheine ohne Restwertspalte verwenden bis zur ersten Verwendung ihren ursprünglichen Betrag. Einlösestatus und bisherige Kassenabläufe bleiben nutzbar.
+- Der Buchungsserver prüft Paketversion, Preis, Termin, Personal und Buchungsbedingungen erneut. Gutscheinguthaben wird unter Zeilensperre geändert. Buchung, Gutscheineinlösung, Ressourcen und Bestätigungsereignis werden gemeinsam gespeichert. Eine Wiederholung mit demselben Schlüssel erzeugt keine zweite Einlösung.
+- Wertgutscheine bleiben bis zur Ausschöpfung mit demselben Code verwendbar. Rabattcodes bleiben Einmalcodes. Der Kassenabgleich berücksichtigt den bereits beim Checkout angewandten Betrag. Bestätigung und Zahlungsübersicht weisen Gutscheinabzug und offenen Betrag aus.
+- Der offene Betrag ist vor Ort fällig. Die bisherige simulierte Zahlungsmethode dient weiterhin der Buchungsvoraussetzung. Eine automatische Gutscheinrückbuchung bei Storno benötigt eine separat definierte Regel.
+
+
+## 2026-12-17 · Phase 4 · Wertgutschrift bei Paketstorno
+
+- Bei rechtzeitiger Kundenstornierung oder einer Absage durch den Betrieb wird der verwendete Wertgutscheinbetrag auf denselben Gutschein zurückgebucht. Bei verspäteter Kundenstornierung wird die Gebühr aus der gespeicherten Richtlinie vom verwendeten Gutscheinbetrag abgezogen. Nur der positive Rest wird gutgeschrieben. Einmal-Rabatte werden nicht in Guthaben umgewandelt.
+- Migration 0061 speichert die Gutschrift mit der Buchungs-ID als eindeutigem Schlüssel. Storno, Gutschrift, Gutscheinstand und Benachrichtigung werden gemeinsam gespeichert. Die Gutscheinsperre serialisiert Rückbuchung und Einlösung auch bei unterschiedlichen Terminen. Die ursprüngliche Gültigkeitsfrist gilt weiter. Bereits stornierte Termine wurden nicht rückwirkend geändert.
+- Zahlungsverlauf und Stornobestätigung weisen die Gutschrift aus. Im stornierten Paket verbleibt höchstens die bestehende Stornogebühr als Forderung, abzüglich des einbehaltenen Gutscheinbetrags. Es wird keine automatische Kartenbelastung oder Barerstattung ausgelöst.
+
+
+## 2026-12-17 · Phase 4 · Zahlungsstatus und Transaktions-E-Mails
+
+- Der Paket-Checkout erfasst die verbindliche Terminbuchung mit Zahlung vor Ort. Die vorhandene simulierte Zahlungsmethode ist weiterhin Voraussetzung im Buchungsablauf. In der Kasse kann Personal Barzahlungen erfassen oder die vorhandene Kartensimulation verwenden. Ein Echtzahlungsprovider, Live-Webhooks und echte externe Transaktionen sind nicht Bestandteil dieser Abnahme.
+- Kundenkonto und Kasse zeigen für Paketbuchungen einen vom Terminstatus getrennten Zahlungsstatus. Der Status berücksichtigt offenen Betrag, Teilzahlung, erfasste Zahlung und Erstattungen. Ein mit Gutschein gedeckter Termin zeigt keinen offenen Betrag, ohne einen Zahlungseingang zu behaupten.
+- Deutsche und englische Bestätigungen nennen Paket, Leistungen, Termin, Standort, Abruflink, Gutscheinabzug und den bei Buchung offenen Vor-Ort-Betrag. Stornobestätigungen nennen die tatsächlich angewandte Gebühr und die Wertgutschrift. Beides läuft über die vorhandene Transaktions-Outbox.
+- Phase 4 ist für den freigegebenen lokalen Vorschau- und Simulationsumfang abgeschlossen. Ein produktiver Zahlungs- oder Mailversand benötigt separate Anbieterfreigabe und Live-Abnahme.

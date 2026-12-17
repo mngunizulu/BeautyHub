@@ -16,6 +16,7 @@ import { BranchCrm, CrmLocationAccess, PrivateCrm } from '@/components/private-c
 import { StaffOperations } from '@/components/staff-operations';
 import { BusinessSaasPlan } from '@/components/saas-plans';
 import { BusinessAnalytics } from '@/components/business-analytics';
+import { BusinessBookingBundles } from '@/components/booking-bundles';
 import { BusinessPackages } from '@/components/service-packages';
 import { LoyaltySettings } from '@/components/loyalty';
 import { BusinessReviews } from '@/components/business-reviews';
@@ -115,7 +116,7 @@ export default function WorkspacePage() {
           {section === 'standorte' && <div className="space-y-6"><LocationsSection ws={ws} perms={perms} /><PublicationPanel ws={ws} perms={perms} />{perms.canEdit && <Link className="underline" href={`/unternehmen/${ws.id}?bereich=galerie`}>Galerie öffnen</Link>}</div>}
           {section === 'galerie' && perms.canEdit && <GalleryPanel ws={ws} />}
           {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={ws} />}
-          {section === 'marketing' && <div className="space-y-6"><MarketingCampaigns organizationId={ws.id} /><LoyaltySettings key={'loyalty-' + ws.id} organizationId={ws.id} /><BusinessPackages key={'packages-' + ws.id} organizationId={ws.id} services={ws.services} /><BusinessReviews key={ws.id} organizationId={ws.id} /></div>}
+          {section === 'marketing' && <div className="space-y-6"><MarketingCampaigns organizationId={ws.id} /><LoyaltySettings key={'loyalty-' + ws.id} organizationId={ws.id} /><BusinessBookingBundles key={'bundles-' + ws.id} workspace={ws} /><BusinessPackages key={'packages-' + ws.id} organizationId={ws.id} services={ws.services} /><BusinessReviews key={ws.id} organizationId={ws.id} /></div>}
           {section === 'kunden' && (perms.canEdit
             ? <div className="space-y-6"><CustomerBookingBlocks organizationId={ws.id} />
               <PrivateCrm organizationId={ws.id} locations={perms.isOwner ? ws.locations : undefined} /></div>

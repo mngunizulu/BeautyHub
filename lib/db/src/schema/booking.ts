@@ -31,11 +31,16 @@ export const reservations = pgTable("bookings", {
   startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
   endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
   status: text("status", { enum: ["confirmed", "cancelled", "completed", "no_show"] }).notNull().default("confirmed"),
+  statusOrigin: text("status_origin", { enum: ["customer", "business"] }),
   items: jsonb("items").$type<BookingLine[]>().notNull(),
   priceCents: integer("price_cents").notNull(),
   durationMinutes: integer("duration_minutes").notNull(),
   policyVersion: integer("policy_version").notNull(),
   policyNoticeHours: integer("policy_notice_hours").notNull(),
+  bundleCheckout: jsonb("bundle_checkout").$type<{
+    bundleId: string; bundleName: string; priceCents: number; dueCents: number;
+    voucher: { id: string; appliedCents: number; remainingGiftCents: number | null } | null;
+  }>(),
   policySnapshot: jsonb("policy_snapshot").$type<typeof cancellationPolicies.$inferSelect>().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [
@@ -45,6 +50,7 @@ export const reservations = pgTable("bookings", {
     or (${t.source} in ('manual', 'walk_in') and ${t.userId} is null and ${t.guestName} is not null and ${t.paymentMethodId} is null)`),
   index("booking_location_start_idx").on(t.locationId, t.startsAt),
   check("booking_valid_interval", sql`${t.startsAt} < ${t.endsAt}`),
+  check("booking_status_origin", sql`${t.statusOrigin} in ('customer', 'business')`),
   check("booking_valid_status", sql`${t.status} in ('confirmed', 'cancelled', 'completed', 'no_show')`),
 ]);
 

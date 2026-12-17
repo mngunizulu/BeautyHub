@@ -9,7 +9,15 @@ export function findPublicPostalPlaces(postalCode: string) {
     .orderBy(asc(locations.city), asc(locations.district)).limit(20);
 }
 
+const reviewSummary = sql<{ count: number; average: number | null }>`(
+  select jsonb_build_object('count', count(*)::int, 'average', avg(r.rating)::float8)
+  from bookings b join booking_reviews r on r.booking_id = b.id
+  where b.location_id = ${locations.id} and b.status = 'completed'
+    and not r.hidden_by_moderator and r.published <= now()
+)`;
+
 const publicFields = {
+  reviewSummary,
   id: locations.id,
   slug: locations.slug,
   name: locations.name,

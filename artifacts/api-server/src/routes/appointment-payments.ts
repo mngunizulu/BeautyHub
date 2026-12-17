@@ -1,12 +1,13 @@
 import { Router, type IRouter } from "express";
-import { and, asc, desc, eq, exists, gt, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import { RecordAppointmentPaymentBody, RecordAppointmentRefundBody } from "@workspace/api-zod";
-import { appointmentPayments, appointmentRefunds, customerPackages, db, inventoryMovements, inventoryProducts, locations, loyaltyRedemptions, packageUses, posVouchers, reservations, retailRefunds, retailSales, servicePackages } from "@workspace/db";
+import { appointmentPayments, appointmentRefunds, bookingEvents, bookingVoucherCredits, customerPackages, db, inventoryMovements, inventoryProducts, locations, packageUses, posVouchers, reservations, retailRefunds, retailSales, servicePackages } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
 import { simulatedAppointmentPayments } from "../lib/payments";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
+import { eligibleVoucher, voucherCodeInput } from "../services/voucher-eligibility";
 import type { BookingTransaction } from "../services/booking-quote";
 
 export const appointmentPaymentsRouter: IRouter = Router();
@@ -67,7 +68,7 @@ appointmentPaymentsRouter.get(dailyPath, requireAuthentication, requireOrganizat
   res.set("Cache-Control", "no-store").json(report);
 });
 
-const voucherCodeInput = z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{4,32}$/);
+
 const vouchersPath = "/organizations/:organizationId/pos-vouchers";
 appointmentPaymentsRouter.use(vouchersPath, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
 
@@ -114,20 +115,16 @@ appointmentPaymentsRouter.get(vouchersPath + "/:code", async (req, res) => {
   if (!voucher || voucher.redeemedAt || (voucher.expiresAt && +voucher.expiresAt <= Date.now())) {
     throw new HttpError(404, "Gutschein ist nicht verfuegbar.");
   }
-  res.set("Cache-Control", "no-store").json({ code: voucher.code, discountCents: voucher.discountCents });
+  res.set("Cache-Control", "no-store").json({ code: voucher.code, discountCents: voucher.remainingCents ?? voucher.discountCents });
 });
 
 async function redeemVoucher(tx: BookingTransaction, organizationId: string, code: string, customerId?: string | null) {
-  const unrestricted = eq(posVouchers.loyaltyOnly, false);
-  const allowed = customerId ? or(unrestricted, exists(tx.select({ id: loyaltyRedemptions.voucherId })
-    .from(loyaltyRedemptions).where(and(eq(loyaltyRedemptions.voucherId, posVouchers.id),
-      eq(loyaltyRedemptions.userId, customerId))))) : unrestricted;
-  const [voucher] = await tx.update(posVouchers).set({ redeemedAt: new Date() }).where(and(
-    eq(posVouchers.organizationId, organizationId), eq(posVouchers.code, code), allowed,
-    sql`${posVouchers.redeemedAt} is null and (${posVouchers.expiresAt} is null or ${posVouchers.expiresAt} > clock_timestamp())`,
-  )).returning();
+  const [voucher] = await tx.select().from(posVouchers)
+    .where(eligibleVoucher(tx, organizationId, code, customerId)).for("update");
   if (!voucher) throw new HttpError(409, "Gutschein ist nicht verfuegbar.");
-  return voucher;
+  await tx.update(posVouchers).set({ redeemedAt: new Date(), remainingCents: voucher.isGift ? 0 : null })
+    .where(eq(posVouchers.id, voucher.id));
+  return { ...voucher, discountCents: voucher.remainingCents ?? voucher.discountCents };
 }
 
 async function appointmentBalance(tx: BookingTransaction, organizationId: string, bookingId: string, lock = false) {
@@ -136,6 +133,11 @@ async function appointmentBalance(tx: BookingTransaction, organizationId: string
     .where(and(eq(reservations.id, bookingId), eq(locations.organizationId, organizationId)));
   const [row] = await (lock ? lookup.for("update", { of: reservations }) : lookup);
   if (!row) throw new HttpError(404, "Termin nicht gefunden.");
+  return appointmentLedger(tx, row.booking);
+}
+
+async function appointmentLedger(tx: BookingTransaction, booking: typeof reservations.$inferSelect) {
+  const bookingId = booking.id;
   const entries = await tx.select().from(appointmentPayments).where(eq(appointmentPayments.bookingId, bookingId))
     .orderBy(desc(appointmentPayments.createdAt), desc(appointmentPayments.id));
   const refunds = entries.length ? await tx.select().from(appointmentRefunds)
@@ -146,39 +148,100 @@ async function appointmentBalance(tx: BookingTransaction, organizationId: string
   const packageCoveredCents = coverage?.coveredCents ?? 0;
   const refundedCents = refunds.reduce((sum, entry) => sum + entry.amountCents, 0);
   const paidCents = entries.reduce((sum, entry) => sum + entry.amountCents, 0);
-  const discountCents = entries.reduce((sum, entry) => sum + entry.discountCents, 0);
-  return { booking: row.booking, entries, refunds, refundedCents, paidCents, discountCents,
-    packageCoveredCents, outstandingCents: row.booking.priceCents - paidCents - discountCents - packageCoveredCents };
+  const [cancellation] = booking.status === "cancelled" && booking.bundleCheckout
+    ? await tx.select({ fee: bookingEvents.estimatedFeeCents, credit: bookingVoucherCredits.amountCents })
+      .from(bookingEvents).leftJoin(bookingVoucherCredits, eq(bookingVoucherCredits.bookingId, bookingEvents.bookingId))
+      .where(and(eq(bookingEvents.bookingId, bookingId), eq(bookingEvents.kind, "cancelled"))).limit(1) : [];
+  return { ...ledgerAmounts(booking, { paidCents, refundedCents, packageCoveredCents, ...cancellation,
+    discounts: entries.reduce((sum, entry) => sum + entry.discountCents, 0) }), booking, entries, refunds };
+}
+
+type LedgerBooking = Pick<typeof reservations.$inferSelect, "id" | "priceCents" | "status" | "bundleCheckout">;
+
+function ledgerAmounts(booking: LedgerBooking, amounts: {
+  paidCents: number; refundedCents: number; discounts: number; packageCoveredCents: number; fee?: number | null; credit?: number | null;
+}) {
+  const { paidCents, refundedCents, packageCoveredCents } = amounts;
+  const voucher = booking.bundleCheckout?.voucher;
+  const cancelledCheckout = booking.status === "cancelled" && !!booking.bundleCheckout;
+  const applied = booking.status === "cancelled" && voucher?.remainingGiftCents == null ? 0 : voucher?.appliedCents ?? 0;
+  const baseCents = cancelledCheckout ? amounts.fee ?? 0 : booking.priceCents;
+  const checkoutCredit = cancelledCheckout ? amounts.credit ?? 0 : 0;
+  const discountCents = amounts.discounts + Math.min(baseCents, applied - checkoutCredit);
+  const outstandingCents = baseCents - paidCents - discountCents - packageCoveredCents;
+  return { booking, refundedCents, paidCents, discountCents, packageCoveredCents, checkoutCredit,
+    outstandingCents: cancelledCheckout ? Math.max(0, outstandingCents) : outstandingCents };
+}
+
+export async function appointmentPaymentSummaries<T extends LedgerBooking>(tx: BookingTransaction, bookings: T[]) {
+  if (!bookings.length) return [];
+  const ids = bookings.map(({ id }) => id);
+  const cancelled = bookings.filter((booking) => booking.status === "cancelled" && booking.bundleCheckout).map(({ id }) => id);
+  const collected = await tx.select({ id: appointmentPayments.bookingId, paidCents: sql<number>`sum(${appointmentPayments.amountCents})`.mapWith(Number),
+      discounts: sql<number>`sum(${appointmentPayments.discountCents})`.mapWith(Number) }).from(appointmentPayments)
+      .where(inArray(appointmentPayments.bookingId, ids)).groupBy(appointmentPayments.bookingId);
+  const refunded = await tx.select({ id: appointmentPayments.bookingId, cents: sql<number>`sum(${appointmentRefunds.amountCents})`.mapWith(Number) })
+      .from(appointmentRefunds).innerJoin(appointmentPayments, eq(appointmentRefunds.paymentId, appointmentPayments.id))
+      .where(inArray(appointmentPayments.bookingId, ids)).groupBy(appointmentPayments.bookingId);
+  const coverage = await tx.select({ id: packageUses.bookingId, cents: packageUses.coveredCents }).from(packageUses).where(inArray(packageUses.bookingId, ids));
+  const cancellations = cancelled.length ? await tx.select({ id: bookingEvents.bookingId, fee: bookingEvents.estimatedFeeCents, credit: bookingVoucherCredits.amountCents })
+      .from(bookingEvents).leftJoin(bookingVoucherCredits, eq(bookingVoucherCredits.bookingId, bookingEvents.bookingId))
+      .where(and(inArray(bookingEvents.bookingId, cancelled), eq(bookingEvents.kind, "cancelled"))) : [];
+  const paidById = new Map(collected.map((entry) => [entry.id, entry]));
+  const refundedById = new Map(refunded.map(({ id, cents }) => [id, cents]));
+  const coverageById = new Map(coverage.map(({ id, cents }) => [id, cents]));
+  const cancellationById = new Map(cancellations.map((entry) => [entry.id, entry]));
+  return bookings.map((booking) => {
+    const paid = paidById.get(booking.id);
+    return { ...booking, payment: paymentSummary(ledgerAmounts(booking, {
+      paidCents: paid?.paidCents ?? 0, discounts: paid?.discounts ?? 0, refundedCents: refundedById.get(booking.id) ?? 0,
+      packageCoveredCents: coverageById.get(booking.id) ?? 0, ...cancellationById.get(booking.id),
+    })) };
+  });
+}
+
+function paymentSummary(ledger: ReturnType<typeof ledgerAmounts>) {
+  const { booking, paidCents, refundedCents, outstandingCents } = ledger;
+  const paymentStatus = refundedCents > 0
+    ? refundedCents >= paidCents ? "refunded" : "partially_refunded"
+    : outstandingCents > 0
+      ? booking.status === "no_show" ? "review_required" : paidCents > 0 ? "partially_paid" : "due_in_person"
+      : paidCents > 0 ? "paid" : "no_amount_due";
+  return { paymentStatus, outstandingCents: Math.max(0, outstandingCents), paidCents, refundedCents };
 }
 
 appointmentPaymentsRouter.get("/me/bookings/:id/payment-history", requireAuthentication, async (req, res) => {
   const bookingId = uuid(req.params.id);
   const result = await db.transaction(async (tx) => {
-    const [row] = await tx.select({ priceCents: reservations.priceCents }).from(reservations)
+    const [booking] = await tx.select().from(reservations)
       .where(and(eq(reservations.id, bookingId), eq(reservations.userId, req.identity!.id)));
-    if (!row) throw new HttpError(404, "Termin nicht gefunden.");
-    const payments = await tx.select({
-      id: appointmentPayments.id, kind: appointmentPayments.kind, method: appointmentPayments.method,
-      amountCents: appointmentPayments.amountCents, discountCents: appointmentPayments.discountCents, createdAt: appointmentPayments.createdAt,
-    }).from(appointmentPayments).where(eq(appointmentPayments.bookingId, bookingId)).orderBy(desc(appointmentPayments.createdAt));
-    const refunds = payments.length ? await tx.select({
-      id: appointmentRefunds.id, paymentId: appointmentRefunds.paymentId,
-      amountCents: appointmentRefunds.amountCents, createdAt: appointmentRefunds.createdAt,
-    }).from(appointmentRefunds).where(inArray(appointmentRefunds.paymentId, payments.map(({ id }) => id)))
-      .orderBy(desc(appointmentRefunds.createdAt)) : [];
-    const [coverage] = await tx.select({ coveredCents: packageUses.coveredCents }).from(packageUses)
-      .where(eq(packageUses.bookingId, bookingId));
-    return { currency: "EUR", payments, refunds, packageCoveredCents: coverage?.coveredCents ?? 0 };
+    if (!booking) throw new HttpError(404, "Termin nicht gefunden.");
+    const ledger = await appointmentLedger(tx, booking);
+    const payments = ledger.entries.map(({ id, kind, method, amountCents, discountCents, createdAt }) =>
+      ({ id, kind, method, amountCents, discountCents, createdAt }));
+    const refunds = ledger.refunds.map(({ id, paymentId, amountCents, createdAt }) => ({ id, paymentId, amountCents, createdAt }));
+    return { currency: "EUR", payments, refunds, packageCoveredCents: ledger.packageCoveredCents,
+      ...(booking.bundleCheckout ? {
+        bundleCheckout: booking.bundleCheckout,
+        payment: paymentSummary(ledger),
+      } : {}),
+      ...(ledger.checkoutCredit ? { voucherCreditCents: ledger.checkoutCredit } : {}),
+    };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  res.setHeader("Cache-Control", "no-store");
   res.json(result);
 });
 
 appointmentPaymentsRouter.get(path, async (req, res) => {
-  const { entries, refunds, refundedCents, paidCents, discountCents, outstandingCents, packageCoveredCents } = await db.transaction(
+  const ledger = await db.transaction(
     (tx) => appointmentBalance(tx, tenantId(req), uuid(req.params.id)),
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
-  res.set("Cache-Control", "no-store").json({ entries, refunds, refundedCents, paidCents, discountCents, outstandingCents, packageCoveredCents, currency: "EUR" });
+  const { entries, refunds, refundedCents, paidCents, discountCents, outstandingCents, packageCoveredCents } = ledger;
+  res.set("Cache-Control", "no-store").json({
+    entries, refunds, refundedCents, paidCents, discountCents, outstandingCents, packageCoveredCents, currency: "EUR",
+    ...(ledger.booking.bundleCheckout ? { payment: paymentSummary(ledger) } : {}),
+  });
 });
 
 appointmentPaymentsRouter.post(path + "/package", async (req, res) => {
@@ -229,6 +292,9 @@ appointmentPaymentsRouter.post(path, async (req, res) => {
         throw new HttpError(409, "Dieser Zahlungsschl\u00fcssel wurde bereits verwendet.");
       }
       return { created: false, entry: existing };
+    }
+    if (balance.booking.bundleCheckout?.voucher && requestedDiscount) {
+      throw new HttpError(409, "Für diesen Termin wurde bereits ein Gutschein angewendet.");
     }
     const voucher = data.voucherCode ? await redeemVoucher(tx, tenantId(req), data.voucherCode, balance.booking.userId) : undefined;
     const discountCents = voucher?.discountCents ?? manualDiscount;

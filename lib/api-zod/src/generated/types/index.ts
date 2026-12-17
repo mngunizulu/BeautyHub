@@ -45,6 +45,7 @@ export * from './business';
 export * from './businessDetail';
 export * from './businessMarketingPreference';
 export * from './businessMarketingPreferenceInput';
+export * from './businessReviewSummary';
 export * from './businessSaasSubscription';
 export * from './businessSaasSubscriptionCurrent';
 export * from './businessSaasSubscriptionCurrentState';

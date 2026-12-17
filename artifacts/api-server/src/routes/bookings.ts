@@ -1,3 +1,4 @@
+import { appointmentPaymentSummaries } from "./appointment-payments";
 import { assertCustomerCanBook } from "./customer-booking-blocks";
 import { publicLocation } from "../services/marketplace-visibility";
 import { createHash } from "node:crypto";
@@ -5,24 +6,29 @@ import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, notInArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
-  db, auditEvents, bookingReviews, bookingBlocks, bookingEvents, bookingResources, bookingResourceReservations,
-  bookingServiceResources, bookingStaffReservations, hiddenBookingStarts, bookingWaitlist, cancellationPolicies, employees, locations, loyaltyAwards, loyaltyPrograms, paymentReferences, reservations, services, users,
+  db, appointmentPayments, auditEvents, bookingReviews, bookingBlocks, bookingEvents, bookingResources, bookingResourceReservations,
+  bookingServiceResources, bookingStaffReservations, hiddenBookingStarts, bookingWaitlist, cancellationPolicies, employees, locations, loyaltyAwards, loyaltyPrograms, paymentReferences, posVouchers, reservations, services, users,
 } from "@workspace/db";
 import { input, tenantId, uuid } from "../lib/input";
 import { HttpError } from "../lib/http-error";
 import { simulatedPaymentProvider } from "../lib/payments";
 import { requireAccountDomain, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
+import { eligibleVoucher, voucherBalance, voucherCodeInput } from "../services/voucher-eligibility";
+import { loadPublicBookingBundle } from "../services/booking-bundle";
 import { availability, bookingLocation } from "../services/booking-availability";
 import { bookingCalendarFile } from "../services/booking-calendar-file";
 import { recordBookingEvent } from "../services/booking-notifications";
 import { persistBooking } from "../services/booking-persistence";
 import type { BookingTransaction } from "../services/booking-quote";
+import { creditCancelledBookingVoucher } from "../services/booking-voucher-credit";
 import { estimatedFeeCents, isLateCancellation } from "../services/booking-policy";
 import { dateNumber, localClock, minute } from "../services/booking-time";
 
 export const bookingRouter: IRouter = Router();
 const slugSchema = z.string().regex(/^[a-z0-9-]{1,100}$/);
 const selection = z.array(z.strictObject({ serviceId: z.uuid(), variantId: z.uuid().optional() })).min(1).max(12);
+const cartSelection = { items: selection.optional(), bundleId: z.uuid().optional() };
+const hasSelection = (data: { items?: unknown; bundleId?: string }) => !!data.items !== !!data.bundleId;
 const instant = z.iso.datetime().transform((value) => new Date(value));
 const notFound = () => new HttpError(404, "Termin nicht gefunden.");
 const conflict = () => new HttpError(409, "Dieser Termin ist nicht mehr verfügbar.", "BOOKING_CONFLICT");
@@ -30,12 +36,12 @@ const rescheduleNotice = sql<number>`greatest(${reservations.policyNoticeHours},
 const view = {
   rescheduleNoticeHours: sql<number>`coalesce((${reservations.policySnapshot}->>'rescheduleNoticeHours')::int, 0)`,
   id: reservations.id, locationId: reservations.locationId, employeeId: reservations.employeeId,
-  startsAt: reservations.startsAt, endsAt: reservations.endsAt, status: reservations.status,
-  items: reservations.items, appointmentNote: reservations.appointmentNote, priceCents: reservations.priceCents, durationMinutes: reservations.durationMinutes,
+  startsAt: reservations.startsAt, endsAt: reservations.endsAt, status: reservations.status, statusOrigin: reservations.statusOrigin,
+  bundleCheckout: reservations.bundleCheckout, items: reservations.items, appointmentNote: reservations.appointmentNote, priceCents: reservations.priceCents, durationMinutes: reservations.durationMinutes,
 };
 function bookingView(row: typeof reservations.$inferSelect) {
   return { id: row.id, locationId: row.locationId, employeeId: row.employeeId, startsAt: row.startsAt,
-    endsAt: row.endsAt, status: row.status, items: row.items, appointmentNote: row.appointmentNote, rescheduleNoticeHours: row.policySnapshot.rescheduleNoticeHours ?? 0, priceCents: row.priceCents, durationMinutes: row.durationMinutes };
+    endsAt: row.endsAt, status: row.status, ...(row.bundleCheckout ? { bundleCheckout: row.bundleCheckout } : {}), items: row.items, appointmentNote: row.appointmentNote, rescheduleNoticeHours: row.policySnapshot.rescheduleNoticeHours ?? 0, priceCents: row.priceCents, durationMinutes: row.durationMinutes };
 }
 function pgCode(error: unknown): string | undefined {
   if (typeof error !== "object" || !error) return undefined;
@@ -51,16 +57,17 @@ async function notifyWaitlist(tx: BookingTransaction, locationId: string, starts
 }
 
 bookingRouter.post("/businesses/:slug/available-dates", async (req, res) => {
-  const { items, from } = input(z.strictObject({ items: selection, from: z.iso.date() }), req.body);
+  const { bundleId, items, from } = input(z.strictObject({ ...cartSelection, from: z.iso.date() }).refine(hasSelection), req.body);
   const slug = input(slugSchema, req.params.slug);
   const dates = await db.transaction(async (tx) => {
     const location = await bookingLocation(tx, slug);
     const now = new Date();
+    const entries = bundleId ? (await loadPublicBookingBundle(tx, slug, bundleId)).items : items!;
     const start = dateNumber(from);
     const dates: { date: string; available: boolean }[] = [];
     for (let offset = 0; offset < 7; offset++) {
       const date = new Date(start + offset * 86400000).toISOString().slice(0, 10);
-      const { slots } = await availability(tx, location, items, date, now, undefined, { firstOnly: true });
+      const { slots } = await availability(tx, location, entries, date, now, undefined, { firstOnly: true });
       dates.push({ date, available: slots.length > 0 });
     }
     return dates;
@@ -69,17 +76,23 @@ bookingRouter.post("/businesses/:slug/available-dates", async (req, res) => {
 });
 
 bookingRouter.post("/businesses/:slug/availability", async (req, res) => {
-  const { items, date, professionalId } = input(z.strictObject({ items: selection, date: z.iso.date(), professionalId: z.uuid().optional() }), req.body);
+  const { bundleId, items, date, professionalId } = input(z.strictObject({
+    ...cartSelection, date: z.iso.date(), professionalId: z.uuid().optional(),
+  }).refine(hasSelection), req.body);
   const slug = input(slugSchema, req.params.slug);
   const result = await db.transaction(async (tx) => {
     const location = await bookingLocation(tx, slug);
     if (professionalId && !location.allowProfessionalChoice) throw new HttpError(400, "Dieses Studio vergibt Teammitglieder automatisch.");
-    const { quote, slots } = await availability(tx, location, items, date, new Date(), undefined, { professionalId });
+    const bundle = bundleId ? await loadPublicBookingBundle(tx, slug, bundleId) : undefined;
+    const { quote, slots } = await availability(tx, location, bundle?.items ?? items!, date, new Date(), undefined, { professionalId });
     const shownSlots = location.allowProfessionalChoice ? slots
       : slots.filter((slot, index) => index === 0 || slots[index - 1]?.startsAt !== slot.startsAt);
     const [policy] = await tx.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, location.organizationId))
       .orderBy(desc(cancellationPolicies.version)).limit(1);
-    return { quote, slots: shownSlots, professionalChoice: { individual: location.allowProfessionalChoice, any: location.allowAnyProfessional }, policy: policy ? {
+    return {
+      quote, slots: shownSlots,
+      ...(bundle ? { bundle: { id: bundle.id, name: bundle.name, priceCents: bundle.priceCents, version: bundle.version } } : {}),
+      professionalChoice: { individual: location.allowProfessionalChoice, any: location.allowAnyProfessional }, policy: policy ? {
       version: policy.version, noticeHours: policy.noticeHours, rescheduleNoticeHours: policy.rescheduleNoticeHours, lateFeeType: policy.lateFeeType, lateFeeValue: policy.lateFeeValue,
       noShowFeeType: policy.noShowFeeType, noShowFeeValue: policy.noShowFeeValue, exceptions: policy.exceptions,
     } : null };
@@ -90,10 +103,14 @@ bookingRouter.post("/businesses/:slug/availability", async (req, res) => {
 bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireAccountDomain("consumer"), async (req, res) => {
   const slug = input(slugSchema, req.params.slug);
   const data = input(z.strictObject({
-    items: selection, employeeId: z.uuid(), startsAt: instant, idempotencyKey: z.uuid(),
+    items: selection.optional(), employeeId: z.uuid(), startsAt: instant, idempotencyKey: z.uuid(),
     policyVersion: z.number().int().positive(), expectedPriceCents: z.number().int().nonnegative(),
     appointmentNote: z.string().trim().max(500).optional(), paymentMethodId: z.uuid(), acceptPolicy: z.literal(true), expectedEndsAt: instant.optional(), expectedProfessionals: z.array(z.uuid()).min(1).max(12).optional(),
-  }), req.body);
+    bundleId: z.uuid().optional(), bundleVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+    voucherCode: voucherCodeInput.optional(), expectedDueCents: z.number().int().nonnegative().optional(),
+  }).refine((value) => hasSelection(value) && (value.bundleId
+    ? !!value.bundleVersion && !!value.expectedEndsAt && value.expectedDueCents != null
+    : !value.bundleVersion && !value.voucherCode && value.expectedDueCents == null)), req.body);
   const userId = req.identity!.id;
   const key = and(eq(reservations.userId, userId), eq(reservations.idempotencyKey, data.idempotencyKey));
   const requestHash = createHash("sha256").update(JSON.stringify({ slug, ...data })).digest("hex");
@@ -116,7 +133,11 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
       if (!method) throw new HttpError(412, "Speichere zuerst eine simulierte Zahlungsmethode.");
       const now = new Date();
       const date = localClock(location.timezone)(+data.startsAt).date;
-      const { slots, resourceIds } = await availability(tx, location, data.items, date, now);
+      const bundle = data.bundleId ? await loadPublicBookingBundle(tx, slug, data.bundleId, true) : undefined;
+      if (bundle && bundle.version !== data.bundleVersion) {
+        throw new HttpError(409, "Das Leistungspaket wurde geändert. Bitte prüfe das aktuelle Angebot.");
+      }
+      const { slots, resourceIds } = await availability(tx, location, bundle?.items ?? data.items!, date, now);
       const atTime = slots.filter((candidate) => candidate.startsAt === data.startsAt.toISOString());
       const slot = location.allowProfessionalChoice ? atTime.find((candidate) => candidate.employeeId === data.employeeId) : atTime[0];
       if (!slot || slot.employeeId !== data.employeeId || (slot.mixed && !data.expectedProfessionals)) throw conflict();
@@ -125,14 +146,34 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
       const quote = slot.quote;
       const [policy] = await tx.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, location.organizationId))
         .orderBy(desc(cancellationPolicies.version)).limit(1);
-      if (!policy || policy.version !== data.policyVersion || quote.priceCents !== data.expectedPriceCents ||
+      const priceCents = bundle?.priceCents ?? quote.priceCents;
+      if (!policy || policy.version !== data.policyVersion || priceCents !== data.expectedPriceCents ||
         (data.expectedEndsAt && data.expectedEndsAt.toISOString() !== slot.endsAt)) {
         throw new HttpError(409, "Preis, Dauer oder Buchungsbedingungen wurden geändert. Bitte prüfe den aktuellen Stand.");
       }
+      let voucherSnapshot: NonNullable<typeof reservations.$inferSelect.bundleCheckout>["voucher"] = null;
+      if (bundle && data.voucherCode) {
+        const [voucher] = await tx.select({ id: posVouchers.id, isGift: posVouchers.isGift, value: voucherBalance })
+          .from(posVouchers).where(eligibleVoucher(tx, location.organizationId, data.voucherCode, userId)).for("update");
+        if (!voucher) throw new HttpError(409, "Gutschein nicht verfügbar.", "VOUCHER_UNAVAILABLE");
+        const appliedCents = Math.min(priceCents, voucher.value);
+        const remainingGiftCents = voucher.isGift ? voucher.value - appliedCents : null;
+        voucherSnapshot = { id: voucher.id, appliedCents, remainingGiftCents };
+        await tx.update(posVouchers).set({
+          remainingCents: remainingGiftCents, redeemedAt: remainingGiftCents ? null : now,
+        }).where(eq(posVouchers.id, voucher.id));
+      }
+      const dueCents = priceCents - (voucherSnapshot?.appliedCents ?? 0);
+      if (bundle && dueCents !== data.expectedDueCents) {
+        throw new HttpError(409, "Der Gutscheinbetrag wurde geändert. Bitte prüfe den aktuellen Zahlbetrag.");
+      }
       const endsAt = new Date(slot.endsAt);
+      const bundleCheckout = bundle ? {
+        bundleId: bundle.id, bundleName: bundle.name, priceCents, dueCents, voucher: voucherSnapshot,
+      } : null;
       const created = await persistBooking(tx, {
         userId, paymentMethodId: method.id, locationId: location.id, employeeId: data.employeeId, idempotencyKey: data.idempotencyKey, requestHash,
-        startsAt: data.startsAt, endsAt, items: quote.items, appointmentNote: data.appointmentNote || null, priceCents: quote.priceCents, durationMinutes: quote.durationMinutes,
+        startsAt: data.startsAt, endsAt, items: quote.items, appointmentNote: data.appointmentNote || null, priceCents, bundleCheckout, durationMinutes: quote.durationMinutes,
         policyVersion: policy.version, policyNoticeHours: policy.noticeHours, policySnapshot: policy,
       }, resourceIds);
       return { created: true, value: bookingView(created) };
@@ -218,13 +259,19 @@ bookingRouter.post("/me/bookings/:id/cancel", async (req, res) => {
       .where(and(eq(reservations.id, id), eq(reservations.userId, req.identity!.id))).for("update");
     if (!row) throw notFound();
     if (row.status === "cancelled") return;
-    if (row.status !== "confirmed" || +row.startsAt <= Date.now()) throw new HttpError(409, "Dieser Termin kann nicht mehr storniert werden.");
-    await tx.update(reservations).set({ status: "cancelled" }).where(eq(reservations.id, id));
+    const now = new Date();
+    if (row.status !== "confirmed" || +row.startsAt <= +now) throw new HttpError(409, "Dieser Termin kann nicht mehr storniert werden.");
+    await tx.update(reservations).set({ status: "cancelled", statusOrigin: "customer" }).where(eq(reservations.id, id));
     await tx.delete(bookingResourceReservations).where(eq(bookingResourceReservations.bookingId, id));
     const policy = row.policySnapshot;
-    const estimate = isLateCancellation(row.startsAt, new Date(), row.policyNoticeHours)
+    const estimate = isLateCancellation(row.startsAt, now, row.policyNoticeHours)
       ? estimatedFeeCents(row.priceCents, { kind: policy.lateFeeType, value: policy.lateFeeValue }) : 0;
-    await recordBookingEvent(tx, row, "cancelled", estimate);
+    const credited = await creditCancelledBookingVoucher(tx, row, estimate);
+    await recordBookingEvent(tx, row, "cancelled", estimate, credited);
+    const [location] = await tx.select({ organizationId: locations.organizationId }).from(locations)
+      .where(eq(locations.id, row.locationId));
+    await tx.insert(auditEvents).values({ organizationId: location!.organizationId, actorId: req.identity!.id,
+      targetId: id, action: "booking.status.confirmed.cancelled.customer" });
     await notifyWaitlist(tx, row.locationId, row.startsAt);
   });
   res.status(204).end();
@@ -367,17 +414,26 @@ bookingRouter.delete("/me/booking-waitlist/:locationId/:date", async (req, res) 
   res.status(204).end();
 });
 
+const noShowFeeCents = sql<number | null>`case when ${reservations.source} = 'online' then
+  case when ${reservations.policySnapshot}->>'noShowFeeType' = 'fixed'
+    then (${reservations.policySnapshot}->>'noShowFeeValue')::int
+    else round(${reservations.priceCents}::numeric * (${reservations.policySnapshot}->>'noShowFeeValue')::int / 100)::int end
+  else null end`;
 const calendar = "/organizations/:organizationId/booking-calendar" as const;
 bookingRouter.use(calendar, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
 bookingRouter.get(calendar, async (req, res) => {
   const { from, to } = input(z.strictObject({ from: instant, to: instant }), req.query);
   if (+from >= +to || +to - +from > 93 * 86400000) throw new HttpError(400, "Ungültiger Kalenderzeitraum.");
-  res.json(await db.select({ ...view, salon: locations.name, employeeName: employees.displayName, customerName: sql<string>`coalesce(${reservations.guestName}, ${users.displayName})`, source: reservations.source, timezone: locations.timezone })
-    .from(reservations).innerJoin(locations, eq(locations.id, reservations.locationId))
-    .innerJoin(employees, eq(employees.id, reservations.employeeId))
-    .leftJoin(users, eq(users.id, reservations.userId))
-    .where(and(eq(locations.organizationId, tenantId(req)), lt(reservations.startsAt, to), gt(reservations.endsAt, from)))
-    .orderBy(asc(reservations.startsAt)));
+  const data = await db.transaction(async (tx) => {
+    const bookings = await tx.select({ ...view, noShowFeeCents, salon: locations.name, employeeName: employees.displayName, customerName: sql<string>`coalesce(${reservations.guestName}, ${users.displayName})`, source: reservations.source, timezone: locations.timezone })
+      .from(reservations).innerJoin(locations, eq(locations.id, reservations.locationId))
+      .innerJoin(employees, eq(employees.id, reservations.employeeId))
+      .leftJoin(users, eq(users.id, reservations.userId))
+      .where(and(eq(locations.organizationId, tenantId(req)), lt(reservations.startsAt, to), gt(reservations.endsAt, from)))
+      .orderBy(asc(reservations.startsAt));
+    return appointmentPaymentSummaries(tx, bookings);
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  res.json(data);
 });
 
 bookingRouter.get(`${calendar}/upcoming`, async (req, res) => {
@@ -388,12 +444,12 @@ bookingRouter.get(`${calendar}/upcoming`, async (req, res) => {
       count: sql<number>`count(*)::int`,
       expectedCents: sql<number>`coalesce(sum(${reservations.priceCents}), 0)`.mapWith(Number),
     }).from(reservations).innerJoin(locations, eq(reservations.locationId, locations.id)).where(scope);
-    const appointments = await tx.select({ ...view, salon: locations.name, employeeName: employees.displayName,
+    const appointments = await tx.select({ ...view, source: reservations.source, noShowFeeCents, salon: locations.name, employeeName: employees.displayName,
       customerName: sql<string>`coalesce(${reservations.guestName}, ${users.displayName}, '')`, timezone: locations.timezone })
       .from(reservations).innerJoin(locations, eq(reservations.locationId, locations.id))
       .innerJoin(employees, eq(reservations.employeeId, employees.id)).leftJoin(users, eq(users.id, reservations.userId))
       .where(scope).orderBy(asc(reservations.startsAt), asc(reservations.id)).limit(50);
-    return { ...totals!, appointments };
+    return { ...totals!, appointments: await appointmentPaymentSummaries(tx, appointments) };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json(data);
 });
@@ -500,21 +556,38 @@ bookingRouter.post(`${calendar}/:id/reschedule`, async (req, res) => {
 
 bookingRouter.post(`${calendar}/:id/status`, async (req, res) => {
   const id = uuid(req.params.id);
-  const { status } = input(z.strictObject({ status: z.enum(["cancelled", "completed", "no_show"]) }), req.body);
+  const { status, correctNoShow } = input(z.strictObject({
+    status: z.enum(["cancelled", "completed", "no_show"]), correctNoShow: z.literal(true).optional(),
+  }).refine((value) => !value.correctNoShow || value.status === "completed"), req.body);
   const organizationId = tenantId(req);
   await db.transaction(async (tx) => {
     const [row] = await tx.select({ booking: reservations }).from(reservations)
       .innerJoin(locations, eq(locations.id, reservations.locationId))
       .where(and(eq(reservations.id, id), eq(locations.organizationId, organizationId))).for("update", { of: reservations });
     if (!row) throw notFound();
+    if (correctNoShow && req.organizationRole !== "owner") throw new HttpError(403, "Nur Inhaber dürfen ein erfasstes Nichterscheinen korrigieren.");
     if (row.booking.status === status) return;
     const threshold = status === "completed" ? row.booking.endsAt : row.booking.startsAt;
-    if (row.booking.status !== "confirmed" || (status !== "cancelled" && +threshold > Date.now())) throw conflict();
-    await tx.update(reservations).set({ status }).where(eq(reservations.id, id));
+    const correction = correctNoShow && row.booking.status === "no_show";
+    if (correctNoShow && !correction) {
+      throw new HttpError(403, "Nur Inhaber dürfen ein erfasstes Nichterscheinen korrigieren.");
+    }
+    if ((!correction && row.booking.status !== "confirmed") || (status !== "cancelled" && +threshold > Date.now())) throw conflict();
+    if (correction) {
+      const [payment] = await tx.select({ id: appointmentPayments.id }).from(appointmentPayments)
+        .where(eq(appointmentPayments.bookingId, id)).limit(1);
+      if (payment || row.booking.bundleCheckout?.voucher) {
+        throw new HttpError(409, "Zu diesem Termin ist bereits eine Zahlung oder ein Gutschein verbucht. Die Korrektur erfordert eine Abrechnungsprüfung.");
+      }
+    }
+    await tx.update(reservations).set({ status, statusOrigin: "business" }).where(eq(reservations.id, id));
+    await tx.insert(auditEvents).values({ organizationId, actorId: req.identity!.id, targetId: id,
+      action: `booking.status.${row.booking.status}.${status}.business` });
     await tx.delete(bookingResourceReservations).where(eq(bookingResourceReservations.bookingId, id));
     const policy = row.booking.policySnapshot;
     const estimate = status === "no_show" && row.booking.source === "online" ? estimatedFeeCents(row.booking.priceCents, { kind: policy.noShowFeeType, value: policy.noShowFeeValue }) : null;
-    await recordBookingEvent(tx, row.booking, status, estimate);
+    const credited = status === "cancelled" ? await creditCancelledBookingVoucher(tx, row.booking, 0) : 0;
+    await recordBookingEvent(tx, row.booking, status, estimate, credited);
     if (status !== "completed") await notifyWaitlist(tx, row.booking.locationId, row.booking.startsAt);
     if (status === "completed" && row.booking.userId) {
       const [program] = await tx.select({ points: loyaltyPrograms.pointsPerVisit }).from(loyaltyPrograms)

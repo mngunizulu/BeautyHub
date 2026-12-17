@@ -1,7 +1,7 @@
-import { and, eq, gte, gt, inArray, lt, ne } from "drizzle-orm";
+import { and, eq, gte, gt, inArray, lt, lte, ne, sql } from "drizzle-orm";
 import {
   bookingBlocks, bookingResources, bookingResourceReservations, bookingServiceResources, employees, bookingStaffReservations, type BookingLine,
-  employeeServices, hiddenBookingStarts, locations, organizations, openingHours, staffBreaks, professionalPrices,
+  employeeServices, hiddenBookingStarts, locationOpeningRules, locations, organizations, openingHours, staffBreaks, professionalPrices,
 } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { quoteSelection, type BookingSelection, type BookingTransaction } from "./booking-quote";
@@ -43,9 +43,17 @@ export async function availability(
   const result = { quote, slots, resourceIds, emptyReason: null as EmptyReason | null };
   const empty = (reason: EmptyReason) => ({ ...result, emptyReason: reason });
   if (requestedDay < today || requestedDay > today + location.advanceBookingDays * 1440 * minute) return empty("outside_window");
-  const [opening] = await tx.select().from(openingHours)
-    .where(and(eq(openingHours.locationId, location.id), eq(openingHours.weekday, weekday)));
-  if (!opening) return empty("closed");
+  const [opening] = await tx.select({
+    opens: sql<string | null>`case when ${locationOpeningRules.kind} = 'closed' then null else coalesce(${locationOpeningRules.opens}, ${openingHours.opens}) end`,
+    closes: sql<string | null>`case when ${locationOpeningRules.kind} = 'closed' then null else coalesce(${locationOpeningRules.closes}, ${openingHours.closes}) end`,
+  }).from(locations)
+    .leftJoin(openingHours, and(eq(openingHours.locationId, locations.id), eq(openingHours.weekday, weekday)))
+    .leftJoin(locationOpeningRules, and(eq(locationOpeningRules.locationId, locations.id),
+      lte(locationOpeningRules.fromDate, date), gte(locationOpeningRules.throughDate, date)))
+    .where(eq(locations.id, location.id))
+    .orderBy(sql`case when ${locationOpeningRules.kind} = 'closed' then 0 else 1 end`).limit(1);
+  if (!opening?.opens || !opening.closes) return empty("closed");
+  const { opens, closes } = opening;
   const staff = await tx.select().from(employees).where(and(
     eq(employees.organizationId, location.organizationId), eq(employees.locationId, location.id), eq(employees.active, true),
   ));
@@ -109,7 +117,7 @@ export async function availability(
     const blocked = [...occupiedResources, ...blocks.filter((entry) => !entry.employeeId || entry.employeeId === employee.id),
       ...busy.filter((entry) => entry.employeeId === employee.id)];
     const employeeBreaks = breaks.filter((entry) => entry.employeeId === employee.id);
-    const open = dayMinutes.map(({ time }) => time >= opening.opens && time < opening.closes &&
+    const open = dayMinutes.map(({ time }) => time >= opens && time < closes &&
       time >= schedule.opens && time < schedule.closes && !employeeBreaks.some((entry) => time >= entry.begins && time < entry.ends));
     // Store the length of the next uninterrupted work interval at each minute.
     const contiguous: number[] = [];

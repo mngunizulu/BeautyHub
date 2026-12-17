@@ -1,0 +1,2 @@
+ALTER TABLE "bookings" ADD COLUMN "status_origin" text;--> statement-breakpoint
+ALTER TABLE "bookings" ADD CONSTRAINT "booking_status_origin" CHECK ("bookings"."status_origin" in ('customer', 'business'));

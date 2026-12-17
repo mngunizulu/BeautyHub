@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { MapPin, Search, X } from 'lucide-react';
 import type { Business } from '@workspace/api-client-react';
+import { ReviewSummary } from '@/components/public-reviews';
 import { FavoriteButton } from '@/components/favorites';
 import { DemoBadge } from '@/components/site';
 import { formatCents, imageFor } from '@/lib/format';
@@ -28,6 +29,7 @@ export function BusinessCard({ b, index = 0, editorial = false, onLocate }: { b:
       <div className="absolute top-2 right-2"><FavoriteButton id={b.id} slug={b.slug} compact /></div>
       <div className="flex flex-wrap items-end justify-between gap-2 px-3 pt-1 pb-2 text-xs">
         <div className="grid gap-1">
+          <ReviewSummary summary={b.reviewSummary} />
           <span className="inline-flex items-center gap-1"><MapPin className="market-gold size-3.5" aria-hidden />{b.city}</span>
           {onLocate && <Link href={`/salons/${b.slug}`} className="underline">{t("Profil ansehen", "View profile")}</Link>}
         </div>

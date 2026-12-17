@@ -1,11 +1,14 @@
 import { useLanguage } from '@/lib/language';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'wouter';
 import { ArrowLeft, CalendarX2, Clock, MapPin } from 'lucide-react';
 import { useGetBusiness, getGetBusinessQueryKey, getGetPublicGalleryImageUrl } from '@workspace/api-client-react';
+import { PublicBookingBundles } from '@/components/booking-bundles';
+import { SalonPackageOffers } from '@/components/service-packages';
+import type { BookingCartBundle } from '@/lib/booking';
 import { SalonBooking } from '@/components/booking';
 import { PublicGallery } from '@/components/gallery';
-import { PublicReviews } from '@/components/public-reviews';
+import { PublicReviews, ReviewSummary } from '@/components/public-reviews';
 import { FavoriteButton } from '@/components/favorites';
 import { DemoBadge, ErrorState } from '@/components/site';
 import { dayLabel, formatCents, formatDuration, imageFor } from '@/lib/format';
@@ -15,6 +18,11 @@ export default function SalonDetail() {
   const { slug = '' } = useParams<{ slug: string }>();
   const q = useGetBusiness(slug, { query: { enabled: !!slug, queryKey: getGetBusinessQueryKey(slug), retry: (n, e) => (e as { status?: number })?.status !== 404 && n < 2 } });
   const b = q.data;
+  const [selectedGroup, setSelectedGroup] = useState<{ slug: string; name: string | null }>();
+  const groups = [...new Set(b?.services.map((service) => service.groupName ?? null))];
+  const group = selectedGroup?.slug === slug ? selectedGroup.name : undefined;
+  const visibleServices = b?.services.filter((service) => group === undefined || (service.groupName ?? null) === group);
+  const [cart, setCart] = useState<{ slug: string; bundle: BookingCartBundle }>();
   const bookingSection = useRef<HTMLDivElement>(null);
   const loadedSlug = b?.slug;
   useEffect(() => {
@@ -45,6 +53,7 @@ export default function SalonDetail() {
               <p className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground">{b.categoryName}</p>
               {b.logoUrl?.startsWith('https://') && <img src={b.logoUrl} alt="" referrerPolicy="no-referrer" className="mt-3 size-16 rounded-xl object-contain" />}
               <h1 className="mt-1 font-display text-5xl sm:text-6xl" data-testid="text-business-name">{b.name}</h1>
+              <p className="mt-2 text-sm"><ReviewSummary summary={b.reviewSummary} /></p>
               {b.verified && <p className="mt-2 text-sm font-medium text-primary">{t("Verifizierter Betrieb", "Verified business")}</p>}
               <p className="mt-4 text-lg text-muted-foreground">{b.description}</p>
               <p className="mt-5 flex items-start gap-2"><MapPin className="mt-1 h-4 w-4 text-accent" /><span data-testid="text-address">{b.address}<br />{b.addressExtra && <>{b.addressExtra}<br /></>}{b.postalCode} {b.city} · {b.district}</span></p>
@@ -66,9 +75,16 @@ export default function SalonDetail() {
           <section className="mt-16 grid gap-10 lg:grid-cols-[2fr_1fr]">
             <div>
               <h2 className="font-display text-3xl">{t("Leistungen", "Services")} <span className="font-mono text-sm text-muted-foreground">({b.services.length})</span></h2>
+              {groups.length > 1 && <div role="group" aria-label={t("Leistungsgruppen", "Service groups")} className="mt-4 flex flex-wrap gap-2">
+                {[undefined, ...groups].map((name) => <button key={JSON.stringify([name === undefined, name])}
+                  type="button" className="rounded-full border px-3 py-1 aria-pressed:bg-secondary" aria-pressed={group === name}
+                  onClick={() => setSelectedGroup(name === undefined ? undefined : { slug, name })}>
+                  {name === undefined ? t("Alle", "All") : name ?? t("Ohne Gruppe", "Ungrouped")}
+                </button>)}
+              </div>}
               {b.services.length === 0 ? <p className="mt-4 text-muted-foreground">{t("Noch keine Leistungen hinterlegt.", "No services listed yet.")}</p> : (
                 <ul className="mt-4 divide-y divide-dashed divide-border border-y border-border">
-                  {b.services.map((s) => (
+                  {visibleServices?.map((s) => (
                     <li key={s.id} className="group flex items-start justify-between gap-6 py-5 transition-colors hover:bg-secondary/50 sm:px-3" data-testid={`row-service-${s.id}`}>
                       <div className="min-w-0">
                         {s.photoId && <img src={getGetPublicGalleryImageUrl(s.photoId)} alt={s.photoAlt ?? ''} loading="lazy" className="mb-2 aspect-video w-32 rounded-lg object-cover" />}
@@ -100,7 +116,14 @@ export default function SalonDetail() {
               )}
             </aside>
           </section>
-          <div ref={bookingSection} id="salon-booking" tabIndex={-1} className="mt-8 scroll-mt-24"><SalonBooking business={b} /></div>
+          <div ref={bookingSection} id="salon-booking" tabIndex={-1} className="mt-8 scroll-mt-24"><SalonBooking key={b.slug} business={b} bundle={cart?.slug === b.slug ? cart.bundle : undefined}
+            removeBundle={() => setCart(undefined)} /></div>
+          <PublicBookingBundles key={b.slug} slug={b.slug} onSelect={(bundle) => {
+            setCart({ slug: b.slug, bundle });
+            bookingSection.current?.focus({ preventScroll: true });
+            bookingSection.current?.scrollIntoView({ block: 'start' });
+          }} />
+          <SalonPackageOffers slug={b.slug} />
           <PublicGallery slug={b.slug} />
           <PublicReviews slug={b.slug} />
           {!!b.staff?.length && (

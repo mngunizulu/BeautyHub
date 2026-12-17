@@ -3407,6 +3407,12 @@ components:
         district: { type: string }
         address: { type: string }
         postalCode: { type: string }
+        reviewSummary:
+          type: object
+          required: [count, average]
+          properties:
+            count: { type: integer, minimum: 0 }
+            average: { type: number, nullable: true }
         categorySlug: { type: string }
         categoryName: { type: string }
         coverPhotoId: { type: [string, "null"], format: uuid }

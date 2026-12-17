@@ -1,11 +1,11 @@
 import { enUS } from '@clerk/localizations';
 import { LanguageProvider, useLanguage } from '@/lib/language';
 import { PaletteSync } from '@/components/palette-sync';
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ClerkProvider } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
-import { Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
+import { Redirect, Route, Switch, useLocation, useSearch, Router as WouterRouter } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -107,6 +107,26 @@ function Router() {
   );
 }
 
+function MarketplaceScroll() {
+  const [pathname] = useLocation();
+  const search = useSearch();
+  const previous = useRef<string | undefined>(undefined);
+  const returning = useRef(false);
+  useEffect(() => {
+    const onPop = () => { returning.current = true; };
+    window.addEventListener('popstate', onPop, true);
+    return () => window.removeEventListener('popstate', onPop, true);
+  }, []);
+  useEffect(() => {
+    const key = pathname === '/salons' ? pathname + '?' + search : pathname;
+    if (previous.current !== undefined && previous.current !== key && !returning.current && !window.location.hash
+      && (pathname === '/' || pathname === '/salons' || pathname.startsWith('/salons/'))) window.scrollTo(0, 0);
+    previous.current = key;
+    returning.current = false;
+  }, [pathname, search]);
+  return null;
+}
+
 function RoutedErrorBoundary({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
@@ -132,6 +152,7 @@ function ClerkProviderWithRoutes() {
         <TooltipProvider>
           <SessionExpiryWatcher />
           <PageMetadata />
+          <MarketplaceScroll />
           <Router />
           <Toaster />
         </TooltipProvider>

@@ -4,7 +4,7 @@ import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/
 import { getBookingData, sendBookingData } from '@/lib/booking';
 import { errorText } from '@/lib/api';
 
-type Business = { id: string; name: string; verifiedAt: string | null; suspendedAt: string | null; locationCount: number };
+type Business = { id: string; name: string; verifiedAt: string | null; suspendedAt: string | null; locationCount: number; planCode?: string | null; periodEndsAt?: string | null; keepsLegacyFeatures?: boolean };
 type Action = 'verify' | 'unverify' | 'suspend' | 'reactivate';
 const actions = { verify: 'Verifizieren', unverify: 'Verifizierung entfernen', suspend: 'Sperren', reactivate: 'Reaktivieren' };
 const path = '/api/admin/businesses';
@@ -56,6 +56,7 @@ export default function PlatformBusinesses() {
             onClick={() => { setSelection(undefined); save.reset(); }}>Abbrechen</button>
         </div>
       </div>}
+      <PlanGrant business={business} refresh={query.refetch} />
     </Panel>)}
     <div className="flex gap-3">
       {criteria.offset > 0 && <button type="button" className="underline" disabled={save.isPending}
@@ -64,4 +65,35 @@ export default function PlatformBusinesses() {
         onClick={() => { setSelection(undefined); setCriteria({ ...criteria, offset: criteria.offset + 20 }); }}>Weitere Betriebe</button>}
     </div>
   </div>;
+}
+
+function PlanGrant({ business, refresh }: { business: Business; refresh: () => Promise<unknown> }) {
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const grant = useMutation({
+    mutationFn: (terms: { planCode: string; days: number; applyPlanRules: boolean }) =>
+      sendBookingData(`${path}/${business.id}/plan-grants/${requestId}`, terms, 'PUT'),
+    onSuccess: async () => { await refresh(); setRequestId(crypto.randomUUID()); },
+  });
+  return <details className="mt-4">
+    <summary className="cursor-pointer">Tarif freischalten</summary>
+    {business.planCode && <p className="mt-2 text-sm">Hinterlegter Tarif {business.planCode}
+      {business.periodEndsAt && ' · bis ' + new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin' }).format(new Date(business.periodEndsAt))}
+    </p>}
+    <form className="mt-2 flex flex-wrap items-end gap-3" onSubmit={(event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      grant.mutate({ planCode: String(data.get('plan')), days: Number(data.get('days')), applyPlanRules: data.has('applyPlanRules') });
+    }}>
+      <label className="grid gap-1">Tarif<select name="plan" className={inputCls}>
+        <option value="starter">Starter</option><option value="professional">Professional</option><option value="enterprise">Enterprise</option>
+      </select></label>
+      <label className="grid gap-1">Laufzeit in Tagen<input name="days" type="number" min={1} max={365} defaultValue={30} required className={inputCls} /></label>
+      {business.keepsLegacyFeatures && <label className="flex items-start gap-2 text-sm sm:basis-full">
+        <input type="checkbox" name="applyPlanRules" className="mt-1" />
+        Neue Tarifregeln für diesen Betrieb anwenden. Funktionen außerhalb des gewählten Tarifs verlieren ihren Bestandsschutz.
+      </label>}
+      <PrimaryButton testId={'grant-plan-' + business.id} pending={grant.isPending} disabled={grant.isPending}>Ohne Zahlung freischalten</PrimaryButton>
+    </form>
+    <FormStatus error={grant.error ? errorText(grant.error) : null} success={grant.isSuccess ? 'Tarif freigeschaltet.' : null} />
+  </details>;
 }

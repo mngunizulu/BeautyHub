@@ -1,3 +1,4 @@
+import type { PaymentSummary } from "@/components/booking-payment-status";
 import { customFetch } from '@workspace/api-client-react';
 
 export interface SelectionItem { serviceId: string; variantId?: string }
@@ -16,7 +17,10 @@ export interface BookingPolicy {
   lateFeeType: 'fixed' | 'percentage'; lateFeeValue: number;
   noShowFeeType: 'fixed' | 'percentage'; noShowFeeValue: number; exceptions: string;
 }
+export type BookingCartBundle = { id: string; name: string; priceCents: number; items: QuoteLine[] };
+
 export interface Availability {
+  bundle?: Pick<BookingCartBundle, 'id' | 'name' | 'priceCents'> & { version: string };
   quote: BookingQuote;
   professionalChoice?: { individual: boolean; any: boolean };
   slots: Slot[];
@@ -29,7 +33,11 @@ export interface Booking {
   reviewRating?: number | null;
   appointmentNote?: string | null;
   status: 'confirmed' | 'cancelled' | 'completed' | 'no_show';
+  statusOrigin?: 'customer' | 'business' | null; payment?: PaymentSummary;
+  noShowFeeCents?: number | null;
   items: { name: string; variantName: string | null; serviceId: string; variantId: string | null; employeeId?: string; professionalName?: string }[];
+  bundleCheckout?: { bundleName: string; priceCents: number; dueCents: number;
+    voucher: { appliedCents: number; remainingGiftCents: number | null } | null } | null;
   priceCents: number; salon: string; slug: string; timezone: string; employeeName?: string; customerName?: string; source?: 'online' | 'manual' | 'walk_in';
 }
 export const myBookingsKey = ['/api/me/bookings'] as const;

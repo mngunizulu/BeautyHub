@@ -1586,6 +1586,13 @@ export interface Category {
   businessCount: number;
 }
 
+export type BusinessReviewSummary = {
+  /** @minimum 0 */
+  count: number;
+  /** @nullable */
+  average: number | null;
+};
+
 export interface Business {
   /** @nullable */
   latitude?: number | null;
@@ -1599,6 +1606,7 @@ export interface Business {
   district: string;
   address: string;
   postalCode: string;
+  reviewSummary?: BusinessReviewSummary;
   categorySlug: string;
   categoryName: string;
   /** @nullable */

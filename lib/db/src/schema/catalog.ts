@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, primaryKey, text, uuid, integer, boolean, index, check, uniqueIndex, doublePrecision, timestamp, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, primaryKey, text, uuid, integer, boolean, index, check, uniqueIndex, doublePrecision, timestamp, date, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { galleryPhotos } from "./marketplace";
 import { organizations } from "./identity";
@@ -94,6 +94,26 @@ export const openingHours = pgTable("opening_hours", {
   uniqueIndex("opening_hours_location_day_unique").on(table.locationId, table.weekday),
   check("opening_hours_weekday_range", sql`${table.weekday} between 1 and 7`),
   check("opening_hours_valid_time", sql`${table.opens} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.closes} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.opens} < ${table.closes}`),
+]);
+
+export const locationOpeningRules = pgTable("location_opening_rules", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  locationId: uuid("location_id").notNull().references(() => locations.id, { onDelete: "cascade" }),
+  fromDate: date("from_date", { mode: "string" }).notNull(),
+  throughDate: date("through_date", { mode: "string" }).notNull(),
+  kind: text("kind", { enum: ["closed", "special"] }).notNull(),
+  opens: text("opens"),
+  closes: text("closes"),
+}, (table) => [
+  index("location_opening_rules_range_idx").on(table.locationId, table.fromDate, table.throughDate),
+  check("location_opening_rules_valid_range", sql`${table.throughDate} - ${table.fromDate} between 0 and 365`),
+  check("location_opening_rules_valid_hours", sql`(
+    ${table.kind} = 'closed' and ${table.opens} is null and ${table.closes} is null
+  ) or (
+    ${table.kind} = 'special' and ${table.opens} is not null and ${table.closes} is not null
+    and ${table.opens} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    and ${table.closes} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${table.opens} < ${table.closes}
+  )`),
 ]);
 
 export const insertCategorySchema = createInsertSchema(categories).omit({ id: true });

@@ -52,6 +52,10 @@ export const ListBusinessesQueryParams = zod.object({
   "date": zod.coerce.string().regex(listBusinessesQueryDateRegExp).optional().describe('Local date with at least one bookable slot for a matching offering')
 })
 
+export const listBusinessesResponseReviewSummaryCountMin = 0;
+
+
+
 export const ListBusinessesResponseItem = zod.object({
   "latitude": zod.number().nullish(),
   "longitude": zod.number().nullish(),
@@ -63,6 +67,10 @@ export const ListBusinessesResponseItem = zod.object({
   "district": zod.string(),
   "address": zod.string(),
   "postalCode": zod.string(),
+  "reviewSummary": zod.object({
+  "count": zod.int().min(listBusinessesResponseReviewSummaryCountMin),
+  "average": zod.number().nullable()
+}).optional(),
   "categorySlug": zod.string(),
   "categoryName": zod.string(),
   "coverPhotoId": zod.uuid().nullish(),
@@ -86,6 +94,10 @@ export const GetBusinessParams = zod.object({
   "slug": zod.coerce.string().min(1).max(getBusinessPathSlugMax).regex(getBusinessPathSlugRegExp)
 })
 
+export const getBusinessResponseOneReviewSummaryCountMin = 0;
+
+
+
 export const GetBusinessResponse = zod.object({
   "latitude": zod.number().nullish(),
   "longitude": zod.number().nullish(),
@@ -97,6 +109,10 @@ export const GetBusinessResponse = zod.object({
   "district": zod.string(),
   "address": zod.string(),
   "postalCode": zod.string(),
+  "reviewSummary": zod.object({
+  "count": zod.int().min(getBusinessResponseOneReviewSummaryCountMin),
+  "average": zod.number().nullable()
+}).optional(),
   "categorySlug": zod.string(),
   "categoryName": zod.string(),
   "coverPhotoId": zod.uuid().nullish(),

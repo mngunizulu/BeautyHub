@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { reservations } from "./booking";
-import { services } from "./catalog";
+import { locations, services } from "./catalog";
 import { organizations, users } from "./identity";
 
 export const servicePackages = pgTable("service_packages", {
@@ -41,4 +41,18 @@ export const packageUses = pgTable("package_uses", {
   usedAt: timestamp("used_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   check("package_use_value", sql`${table.coveredCents} > 0`),
+]);
+
+export const bookingBundles = pgTable("booking_bundles", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  locationId: uuid("location_id").notNull().references(() => locations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  items: jsonb("items").$type<{ serviceId: string; variantId?: string }[]>().notNull(),
+  priceCents: integer("price_cents").notNull(),
+  active: boolean("active").notNull().default(false),
+}, (table) => [
+  index("booking_bundles_location_idx").on(table.locationId, table.id),
+  check("booking_bundle_price", sql`${table.priceCents} between 1 and 10000000`),
+  check("booking_bundle_items", sql`jsonb_typeof(${table.items}) = 'array' and jsonb_array_length(${table.items}) between 2 and 8`),
 ]);

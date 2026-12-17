@@ -1,9 +1,11 @@
 import { Router, type IRouter } from "express";
 import { asc, eq, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { auditEvents, db, locations, organizations } from "@workspace/db";
+import { auditEvents, db, locations, organizations, saasPlans, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, uuid } from "../lib/input";
+
+import { effectiveSaasState, lockSaasOrganization, saasDay } from "../services/saas-subscriptions";
 
 export const platformBusinessesRouter: IRouter = Router();
 // Foundation authentication and platform-role middleware protects this prefix.
@@ -17,10 +19,47 @@ platformBusinessesRouter.get(path, async (req, res) => {
   const { search, offset } = input(z.strictObject({
     search: z.string().trim().max(120).default(""), offset: z.coerce.number().int().min(0).max(1000000).default(0),
   }), req.query);
-  const rows = await db.select({ ...fields, locationCount: db.$count(locations, eq(locations.organizationId, organizations.id)) })
-    .from(organizations).where(search ? sql`strpos(lower(${organizations.name}), lower(${search})) > 0` : undefined)
+  const rows = await db.select({ ...fields, keepsLegacyFeatures: organizations.keepsLegacyFeatures, planCode: saasSubscriptions.planCode, periodEndsAt: saasSubscriptions.periodEndsAt,
+    locationCount: db.$count(locations, eq(locations.organizationId, organizations.id)) })
+    .from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
+    .where(search ? sql`strpos(lower(${organizations.name}), lower(${search})) > 0` : undefined)
     .orderBy(asc(organizations.name), asc(organizations.id)).limit(21).offset(offset);
   res.json({ businesses: rows.slice(0, 20), hasMore: rows.length > 20 });
+});
+
+const planRank = ["starter", "professional", "enterprise"] as const;
+platformBusinessesRouter.put(path + "/:id/plan-grants/:requestId", async (req, res) => {
+  const orgId = uuid(req.params.id);
+  const requestId = uuid(req.params.requestId);
+  const { planCode, days, applyPlanRules } = input(z.strictObject({
+    planCode: z.enum(planRank), days: z.number().int().min(1).max(365), applyPlanRules: z.boolean().default(false),
+  }), req.body);
+  const targetId = `${orgId}/${requestId}`;
+  const action = `platform.business.plan_granted.${planCode}.${days}${applyPlanRules ? ".apply_rules" : ""}`;
+  await db.transaction(async (tx) => {
+    await lockSaasOrganization(tx, orgId);
+    const [org] = await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, orgId));
+    if (!org) throw new HttpError(404, "Unternehmen nicht gefunden.");
+    const [prior] = await tx.select({ action: auditEvents.action }).from(auditEvents).where(
+      sql`${auditEvents.organizationId} = ${orgId} and ${auditEvents.targetId} = ${targetId}`);
+    if (prior) {
+      if (prior.action !== action) throw new HttpError(409, "Die Freigabe wurde bereits mit anderen Angaben gespeichert.");
+      return;
+    }
+    const [plan] = await tx.select({ code: saasPlans.code }).from(saasPlans).where(eq(saasPlans.code, planCode));
+    if (!plan) throw new HttpError(404, "Tarif nicht gefunden.");
+    const [current] = await tx.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, orgId));
+    const now = new Date();
+    const currentRank = planRank.findIndex((code) => code === current?.planCode);
+    const active = current && ["active", "trial"].includes(effectiveSaasState(current, now));
+    if (active && currentRank > planRank.indexOf(planCode)) throw new HttpError(409, "Ein höherer Tarif ist bereits aktiv.");
+    const periodEndsAt = new Date(Math.max(+now + days * saasDay, active ? +current.periodEndsAt : 0));
+    await tx.insert(saasSubscriptions).values({ organizationId: orgId, planCode, state: "active", periodEndsAt })
+      .onConflictDoUpdate({ target: saasSubscriptions.organizationId, set: { planCode, state: "active", periodEndsAt } });
+    if (applyPlanRules) await tx.update(organizations).set({ keepsLegacyFeatures: false }).where(eq(organizations.id, orgId));
+    await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id, targetId, action });
+  });
+  res.status(204).end();
 });
 
 platformBusinessesRouter.put(path + "/:id", async (req, res) => {

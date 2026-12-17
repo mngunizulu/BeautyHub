@@ -52,13 +52,20 @@ packagesRouter.get(account, async (req, res) => {
     .where(eq(customerPackages.userId, req.identity!.id)).orderBy(desc(customerPackages.purchasedAt)));
 });
 
-packagesRouter.get(account + "/offers", async (_req, res) => {
-  res.json(await db.select({ id: servicePackages.id, kind: servicePackages.kind, name: servicePackages.name, service: services.name, business: organizations.name,
+function publicPackageOffers(slug?: string) {
+  return db.select({ id: servicePackages.id, kind: servicePackages.kind, name: servicePackages.name, service: services.name, business: organizations.name,
     visits: servicePackages.visits, priceCents: servicePackages.priceCents, validDays: servicePackages.validDays })
     .from(servicePackages).innerJoin(services, eq(services.id, servicePackages.serviceId))
     .innerJoin(locations, eq(locations.id, services.locationId))
     .innerJoin(organizations, eq(organizations.id, servicePackages.organizationId))
-    .where(catalogScope).orderBy(asc(organizations.name), asc(servicePackages.name), asc(servicePackages.id)));
+    .where(and(catalogScope, slug ? eq(locations.slug, slug) : undefined))
+    .orderBy(asc(organizations.name), asc(servicePackages.name), asc(servicePackages.id));
+}
+packagesRouter.get(account + "/offers", async (_req, res) => {
+  res.json(await publicPackageOffers());
+});
+packagesRouter.get("/businesses/:slug/service-packages", async (req, res) => {
+  res.json(await publicPackageOffers(input(z.string().min(1).max(200), req.params.slug)));
 });
 
 packagesRouter.post(account + "/offers/:id", requireAccountDomain("consumer"), async (req, res) => {

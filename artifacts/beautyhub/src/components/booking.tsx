@@ -1,3 +1,4 @@
+import { BookingPaymentStatus, type PaymentSummary } from '@/components/booking-payment-status';
 import { useLanguage } from '@/lib/language';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '@clerk/react';
@@ -10,10 +11,12 @@ import { errorText, statusOf } from '@/lib/api';
 import { formatCents } from '@/lib/format';
 import {
   appointmentLabel, dateInZone, getBookingData, myBookingsKey, sendBookingData, statusLabel,
-  type Availability, type Booking, type QuoteLine, type SelectionItem, type Slot,
+  type Availability, type Booking, type BookingCartBundle, type QuoteLine, type SelectionItem, type Slot,
 } from '@/lib/booking';
 
-export function SalonBooking({ business }: { business: BusinessDetail }) {
+export function SalonBooking({ business, bundle, removeBundle }: {
+  business: BusinessDetail; bundle?: BookingCartBundle; removeBundle?: () => void;
+}) {
   const { t } = useLanguage();
   const auth = useAuth();
   const [items, setItems] = useState<SelectionItem[]>([]);
@@ -33,10 +36,13 @@ export function SalonBooking({ business }: { business: BusinessDetail }) {
     return [{ name: service.name, variantName: variant?.name ?? null,
       priceCents: variant?.priceCents ?? service.priceCents, durationMinutes: variant?.durationMinutes ?? service.durationMinutes }];
   });
-  if (!services.length) return null;
+  if (!services.length && !bundle) return null;
   return (
     <Panel title={t("Termin buchen", "Book an appointment")}>
-      <fieldset className="space-y-2">
+      {bundle ? <div className="flex flex-wrap items-center justify-between gap-2">
+        <p>{t('Paket im Warenkorb', 'Bundle in cart')} · <strong>{bundle.name}</strong></p>
+        <button type="button" className="underline" onClick={removeBundle}>{t('Paket entfernen', 'Remove bundle')}</button>
+      </div> : <fieldset className="space-y-2">
         <legend className="mb-3 font-medium">{t("Leistungen auswählen", "Select services")}</legend>
         {[...groups].map(([name, group]) => <details key={name ?? ''} open className="rounded-lg border border-border px-3 py-2">
           <summary className="cursor-pointer font-medium">{name ?? 'Weitere Leistungen'}</summary>
@@ -61,9 +67,9 @@ export function SalonBooking({ business }: { business: BusinessDetail }) {
           </div>;
           })}</div>
         </details>)}
-      </fieldset>
-      {items.length > 0 && <BookSelection key={JSON.stringify(items)} business={business} items={items} signedIn={!!auth.userId}
-        date={date} setDate={setDate} selectedServices={selectedServices} />}
+      </fieldset>}
+      {(bundle || items.length > 0) && <BookSelection key={bundle?.id ?? JSON.stringify(items)} business={business} items={items}
+        bundle={bundle} signedIn={!!auth.userId} date={date} setDate={setDate} selectedServices={bundle?.items ?? selectedServices} />}
     </Panel>
   );
 }
@@ -92,16 +98,16 @@ function SlotPicker({ slots, zone, selected, onChange }: { slots: Slot[]; zone: 
   </Field>;
 }
 
-function AvailableDays({ endpoint, items, date, busy, chooseDate }: {
-  endpoint: string; items?: SelectionItem[]; date: string; busy: boolean; chooseDate: (date: string) => void;
+function AvailableDays({ endpoint, items, bundleId, date, busy, chooseDate }: {
+  endpoint: string; items?: SelectionItem[]; bundleId?: string; date: string; busy: boolean; chooseDate: (date: string) => void;
 }) {
   const { language, t } = useLanguage();
   const calendarDate = new Intl.DateTimeFormat(language, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   const spokenDate = new Intl.DateTimeFormat(language, { dateStyle: "full", timeZone: "UTC" });
   const [weekStart, setWeekStart] = useState(() => date);
   const availableDates = useQuery({
-    queryKey: [endpoint, 'available-dates', items, weekStart],
-    queryFn: () => sendBookingData<{ date: string; available: boolean }[]>(endpoint, { ...(items ? { items } : {}), from: weekStart }),
+    queryKey: [endpoint, 'available-dates', items, bundleId, weekStart],
+    queryFn: () => sendBookingData<{ date: string; available: boolean }[]>(endpoint, { ...(bundleId ? { bundleId } : items ? { items } : {}), from: weekStart }),
   });
   const showNextDays = () => {
     const next = new Date(weekStart + 'T00:00:00Z');
@@ -138,8 +144,8 @@ const feeLabel = (type: 'fixed' | 'percentage', value: number, priceCents?: numb
   return priceCents === undefined ? `${value} %` : `${formatCents(Math.round(priceCents * value / 100))} (${value} %)`;
 };
 
-function BookSelection({ business, items, signedIn, date, setDate, selectedServices }: {
-  business: BusinessDetail; items: SelectionItem[]; signedIn: boolean; date: string; setDate: (date: string) => void; selectedServices: QuoteLine[];
+function BookSelection({ business, items, bundle, signedIn, date, setDate, selectedServices }: {
+  business: BusinessDetail; items: SelectionItem[]; bundle?: BookingCartBundle; signedIn: boolean; date: string; setDate: (date: string) => void; selectedServices: QuoteLine[];
 }) {
   const { language, t } = useLanguage();
   const qc = useQueryClient();
@@ -148,6 +154,8 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
   const [appointmentNote, setAppointmentNote] = useState('');
   const [professionalId, setProfessionalId] = useState('');
   const [key, setKey] = useState(() => crypto.randomUUID());
+  const [voucher, setVoucher] = useState<{ scope: string; code: string; dueCents: number }>();
+  const [voucherPendingScope, setVoucherPendingScope] = useState<string>();
   const base = `/api/businesses/${business.slug}`;
   const methodsKey = getListMyPaymentMethodsQueryKey();
   const methods = useListMyPaymentMethods({ query: { queryKey: methodsKey, enabled: signedIn } });
@@ -156,25 +164,27 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
     mutationFn: () => sendBookingData('/api/me/payment-methods/simulated'),
     onSuccess: () => qc.invalidateQueries({ queryKey: methodsKey }),
   });
-  const search = useMutation({ mutationFn: (requestedDate: string) => sendBookingData<Availability>(`${base}/availability`, { date: requestedDate, items }) });
+  const search = useMutation({ mutationFn: (requestedDate: string) => sendBookingData<Availability>(`${base}/availability`, { date: requestedDate, ...(bundle ? { bundleId: bundle.id } : { items }) }) });
   const waitlist = useMutation({ mutationFn: () => sendBookingData(`${base}/waitlist`, { date }) });
   const confirm = useMutation({
     mutationFn: ({ slot, result }: { slot: Slot; result: Availability }) => sendBookingData<Booking>(`${base}/bookings`, {
-      employeeId: slot.employeeId, startsAt: slot.startsAt, items, idempotencyKey: key,
-      policyVersion: result.policy?.version, expectedPriceCents: slot.quote?.priceCents ?? result.quote.priceCents,
+      employeeId: slot.employeeId, startsAt: slot.startsAt, idempotencyKey: key,
+      ...(result.bundle ? { bundleId: result.bundle.id, bundleVersion: result.bundle.version,
+        voucherCode: appliedVoucher?.code, expectedDueCents: appliedVoucher?.dueCents ?? result.bundle.priceCents } : { items }),
+      policyVersion: result.policy?.version, expectedPriceCents: result.bundle?.priceCents ?? slot.quote?.priceCents ?? result.quote.priceCents,
       paymentMethodId: paymentMethod?.id, acceptPolicy: accepted, expectedEndsAt: slot.endsAt, appointmentNote: appointmentNote.trim() || undefined,
       expectedProfessionals: slot.mixed ? slot.quote?.items.map((line) => line.employeeId) : undefined,
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: myBookingsKey }),
     onError: (error) => {
       if (statusOf(error) !== 409) return;
-      setSelected(''); setAccepted(false);
+      setSelected(''); setAccepted(false); setVoucher(undefined); setKey(crypto.randomUUID());
       void qc.invalidateQueries({ queryKey: [`${base}/available-dates`, 'available-dates'] });
       search.mutate(date);
     },
   });
   const chooseDate = (next: string) => {
-    setDate(next); setSelected(''); setProfessionalId(''); setAccepted(false);
+    setDate(next); setSelected(''); setProfessionalId(''); setAccepted(false); setVoucher(undefined);
     waitlist.reset(); confirm.reset(); setKey(crypto.randomUUID());
     if (/^\d{4}-\d{2}-\d{2}$/.test(next) && next >= dateInZone(business.timezone)) search.mutate(next);
     else search.reset();
@@ -186,12 +196,20 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
     : eligibleSlots.filter((entry, index) => !index || eligibleSlots[index - 1]?.startsAt !== entry.startsAt);
   const slot = shownSlots.find((entry) => slotKey(entry) === selected);
   const lines = slot?.quote?.items ?? selectedServices;
-  const total = slot?.quote?.priceCents ?? lines.reduce((sum, line) => sum + line.priceCents, 0);
+  const total = result?.bundle?.priceCents ?? bundle?.priceCents ?? slot?.quote?.priceCents ?? lines.reduce((sum, line) => sum + line.priceCents, 0);
+  const voucherScope = `${result?.bundle?.version}/${selected}/${total}`;
+  const appliedVoucher = voucher?.scope === voucherScope ? voucher : undefined;
   const treatmentMinutes = lines.reduce((sum, line) => sum + line.durationMinutes, 0);
-  if (confirm.isSuccess) return <p className="mt-4" role="status">{t("Termin bestätigt.", "Appointment confirmed.")} <Link className="underline" href="/konto">{t("Meine Termine", "My appointments")}</Link></p>;
+  if (confirm.isSuccess) return <div className="mt-4 space-y-2" role="status">
+    <p>{t("Termin bestätigt.", "Appointment confirmed.")} <Link className="underline" href="/konto">{t("Meine Termine", "My appointments")}</Link></p>
+    {confirm.data.bundleCheckout && <p>{t('Offen zur Zahlung vor Ort', 'Balance due in person')} · {formatCents(confirm.data.bundleCheckout.dueCents, language)}</p>}
+    {confirm.data.bundleCheckout?.voucher?.remainingGiftCents != null && <p>
+      {t('Verbleibendes Gutscheinguthaben', 'Remaining voucher balance')} · {formatCents(confirm.data.bundleCheckout.voucher.remainingGiftCents, language)}
+    </p>}
+  </div>;
   return <div className="market-booking-grid mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
-      <AvailableDays endpoint={`${base}/available-dates`} items={items} date={date}
+      <AvailableDays endpoint={`${base}/available-dates`} items={bundle ? undefined : items} bundleId={bundle?.id} date={date}
         busy={search.isPending || confirm.isPending || waitlist.isPending} chooseDate={chooseDate} />
       <Field id="booking-date" label={t("Terminkalender", "Appointment calendar")}>
         <input type="date" id="booking-date" className={inputCls} value={date} min={dateInZone(business.timezone)}
@@ -222,8 +240,8 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
           }} />
           : <p role="status">{t("An diesem Tag sind keine Termine verfügbar.", "No appointments are available on this date.")}</p>}
         {!signedIn ? <Link className="underline" href={`/sign-in?redirect_url=${encodeURIComponent(`/salons/${business.slug}`)}`}>{t("Anmelden zum Buchen", "Sign in to book")}</Link>
-          : !result.slots.length ? <PrimaryButton type="button" testId="booking-waitlist" pending={waitlist.isPending}
-            disabled={waitlist.isSuccess} onClick={() => waitlist.mutate()}>{waitlist.isSuccess ? t("Auf der Warteliste", "On the waiting list") : t("Auf die Warteliste setzen", "Join the waiting list")}</PrimaryButton>
+          : !result.slots.length ? (!bundle && <PrimaryButton type="button" testId="booking-waitlist" pending={waitlist.isPending}
+            disabled={waitlist.isSuccess} onClick={() => waitlist.mutate()}>{waitlist.isSuccess ? t("Auf der Warteliste", "On the waiting list") : t("Auf die Warteliste setzen", "Join the waiting list")}</PrimaryButton>)
           : result.policy && <>
             {paymentMethod ? <p>{t("Simulierte Zahlungsmethode hinterlegt.", "Simulated payment method saved.")}</p>
               : methods.isError ? <button type="button" className="underline" onClick={() => methods.refetch()}>{t("Zahlungsmethoden erneut laden", "Reload payment methods")}</button>
@@ -247,23 +265,77 @@ function BookSelection({ business, items, signedIn, date, setDate, selectedServi
       <FormStatus error={search.error || confirm.error || waitlist.error ? errorText(search.error ?? confirm.error ?? waitlist.error) : null} />
     </div>
     <div className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-      <section aria-label={t("Buchungsübersicht", "Booking summary")} className="market-detail-card space-y-3 rounded-2xl p-5">
+      <section aria-label={t("Warenkorb", "Cart")} className="market-detail-card space-y-3 rounded-2xl p-5">
         <p className="font-medium">{lines.length === 1 ? t('1 ausgewählte Leistung', '1 selected service') : t(`${lines.length} ausgewählte Leistungen`, `${lines.length} selected services`)}</p>
         <ul className="space-y-1 text-sm">{lines.map((line, index) =>
-          <li key={index}>{[line.name, line.variantName, line.professionalName, `${line.durationMinutes} Min.`, formatCents(line.priceCents, language)].filter(Boolean).join(' · ')}</li>)}</ul>
-        <p>{slot ? t('Endbetrag', 'Total') : t('Standardpreis', 'Standard price')} · {formatCents(total, language)} · {treatmentMinutes} {t("Min. Behandlung", "min treatment")}
+          <li key={index}>{[line.name, line.variantName, line.professionalName, `${line.durationMinutes} Min.`, (bundle ? undefined : formatCents(line.priceCents, language))].filter(Boolean).join(' · ')}</li>)}</ul>
+        <p>{bundle ? t('Paketpreis', 'Bundle price') : slot ? t('Endbetrag', 'Total') : t('Standardpreis', 'Standard price')} · {formatCents(total, language)} · {treatmentMinutes} {t("Min. Behandlung", "min treatment")}
           {slot?.quote && ` · ${slot.quote.occupiedMinutes} ${t("Min. inkl. Puffer", "min incl. buffers")}`}</p>
         {slot && <div className="text-sm">
           <p>{business.name} · {business.address}, {business.postalCode} {business.city}</p>
           <p>{appointmentLabel(slot.startsAt, business.timezone, language)} {t("bis", "to")} {appointmentLabel(slot.endsAt, business.timezone, language)}</p>
         </div>}
-        {signedIn && result?.slots.length && result.policy ? <div className="border-t border-border pt-3">
-          <PrimaryButton type="button" testId="booking-confirm" pending={confirm.isPending} disabled={!slot || !accepted || !paymentMethod}
-              onClick={() => { if (slot) confirm.mutate({ slot, result }); }}>{t("Termin bestätigen", "Confirm appointment")}</PrimaryButton>
+        {bundle && signedIn && slot && result?.bundle && <PackageVoucherPreview key={voucherScope}
+          endpoint={`${base}/booking-bundles/${bundle.id}/voucher-preview`} priceCents={total} disabled={confirm.isPending} onPending={(pending) => setVoucherPendingScope((current) =>
+            pending ? voucherScope : current === voucherScope ? undefined : current)}
+          refreshPrice={() => chooseDate(date)} updateVoucher={(value) => {
+            setVoucher(value ? { ...value, scope: voucherScope } : undefined);
+            setAccepted(false); setKey(crypto.randomUUID());
+          }} />}
+        {signedIn && result?.slots.length && result.policy ? <div className="space-y-2 border-t border-border pt-3">
+          {bundle && <p>{t('Zahlung vor Ort', 'Pay in person')} · {formatCents(appliedVoucher?.dueCents ?? total, language)}</p>}
+          <PrimaryButton type="button" testId="booking-confirm" pending={confirm.isPending}
+              disabled={!slot || !accepted || !paymentMethod || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
+              onClick={() => { if (slot) confirm.mutate({ slot, result }); }}>
+            {bundle ? t('Paket verbindlich buchen', 'Confirm bundle booking') : t("Termin bestätigen", "Confirm appointment")}
+          </PrimaryButton>
         </div> : null}
       </section>
     </div>
   </div>;
+}
+
+type VoucherPreview = { priceCents: number; discountCents: number; dueCents: number; remainingGiftCents: number | null };
+
+function PackageVoucherPreview({ endpoint, priceCents, refreshPrice, disabled, updateVoucher, onPending }: {
+  endpoint: string; priceCents: number; refreshPrice: () => void; disabled: boolean;
+  updateVoucher: (value?: { code: string; dueCents: number }) => void;
+  onPending: (pending: boolean) => void;
+}) {
+  const { t, language } = useLanguage();
+  const id = useId();
+  const [code, setCode] = useState('');
+  const check = useMutation({
+    mutationFn: (value: string) => sendBookingData<VoucherPreview>(endpoint, { code: value, expectedPriceCents: priceCents }),
+    onSuccess: (preview, code) => updateVoucher({ code, dueCents: preview.dueCents }),
+    onSettled: () => onPending(false),
+  });
+  const result = check.data;
+  return <form className="space-y-2 border-t border-border pt-3" onSubmit={(event) => {
+    event.preventDefault();
+    if (!disabled) { onPending(true); check.mutate(code.trim()); }
+  }}>
+    <Field id={id} label={t('Gutscheincode', 'Voucher code')}>
+      <input id={id} className={inputCls} value={code} maxLength={32} autoComplete="off" disabled={disabled || check.isPending}
+        onChange={(event) => { setCode(event.target.value); check.reset(); updateVoucher(); }} />
+    </Field>
+    <div className="flex flex-wrap gap-3">
+      <PrimaryButton testId="check-package-voucher" pending={check.isPending}
+        disabled={disabled || check.isPending || code.trim().length < 4}>{t('Gutschein prüfen', 'Check voucher')}</PrimaryButton>
+      {!!code && <button type="button" className="underline" disabled={disabled || check.isPending}
+        onClick={() => { setCode(''); check.reset(); updateVoucher(); }}>{t('Gutschein entfernen', 'Remove voucher')}</button>}
+    </div>
+    <FormStatus error={check.error ? errorText(check.error) : null} />
+    {statusOf(check.error) === 409 && <button type="button" className="underline" onClick={refreshPrice}>
+      {t('Paketpreis und Termin neu prüfen', 'Refresh bundle price and availability')}
+    </button>}
+    {result && <dl className="grid gap-1 text-sm" aria-live="polite">
+      <div><dt>{t('Gutscheinabzug', 'Voucher deduction')}</dt><dd>{formatCents(result.discountCents, language)}</dd></div>
+      <div><dt>{t('Voraussichtlich zu zahlen', 'Estimated amount due')}</dt><dd>{formatCents(result.dueCents, language)}</dd></div>
+      {result.remainingGiftCents !== null && <div><dt>{t('Voraussichtliches Restguthaben', 'Estimated remaining balance')}</dt>
+        <dd>{formatCents(result.remainingGiftCents, language)}</dd></div>}
+    </dl>}
+  </form>;
 }
 
 function BookingReview({ booking }: { booking: Booking }) {
@@ -330,14 +402,21 @@ function PaymentHistoryPanel({ booking }: { booking: Booking }) {
   const [open, setOpen] = useState(false);
   const history = useQuery({
     queryKey: ['my-booking-payment-history', booking.id], enabled: open,
-    queryFn: ({ signal }) => getBookingData<MyAppointmentPaymentHistory>('/api/me/bookings/' + booking.id + '/payment-history', signal),
+    queryFn: ({ signal }) => getBookingData<MyAppointmentPaymentHistory & { voucherCreditCents?: number; payment?: PaymentSummary }>('/api/me/bookings/' + booking.id + '/payment-history', signal),
   });
   return <details className="text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer underline">{t("Zahlungsverlauf", "Payment history")}</summary>
     {open && history.isPending && <p role="status">Zahlungen werden geladen.</p>}
     {history.isError && <button type="button" className="underline" onClick={() => history.refetch()}>Zahlungen erneut laden</button>}
+    {history.data?.payment && <BookingPaymentStatus payment={history.data.payment} />}
+    {booking.bundleCheckout?.voucher && <p>
+      Gutschein beim Checkout · {formatCents(booking.bundleCheckout.voucher.appliedCents, language)}
+    </p>}
+    {!!history.data?.voucherCreditCents && <p>
+      Gutschrift auf den Wertgutschein · {formatCents(history.data.voucherCreditCents, language)}
+    </p>}
     {!!history.data?.packageCoveredCents && <p>Mit einem Paket bezahlt · {formatCents(history.data.packageCoveredCents, language)}</p>}
-    {history.data?.payments.length === 0 && !history.data.packageCoveredCents && <p>Keine Zahlungen erfasst.</p>}
+    {history.data?.payments.length === 0 && !history.data.packageCoveredCents && !history.data.payment && <p>Keine Zahlungen erfasst.</p>}
     {!!history.data?.payments.length && <ul className="space-y-1">{history.data.payments.map((payment) => <li key={payment.id}>
       <p>{payment.kind === 'deposit' ? 'Anzahlung' : 'Restzahlung'} · {formatCents(payment.amountCents, language)} ·
         {payment.method === 'cash' ? ' Bar' : ' Simulierte Kartenzahlung'} · {appointmentLabel(payment.createdAt, booking.timezone, language)}</p>
@@ -378,7 +457,10 @@ function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: (
   const cancel = useMutation({ mutationFn: () => sendBookingData(`${path}/cancel`),
     onSuccess: async () => {
       onCancelled();
-      await qc.invalidateQueries({ queryKey: myBookingsKey });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: myBookingsKey }),
+        qc.invalidateQueries({ queryKey: ['my-booking-payment-history', booking.id] }),
+      ]);
     } });
   const search = useMutation({ mutationFn: (requestedDate: string) => sendBookingData<Availability>(`${path}/availability`, { date: requestedDate }) });
   const move = useMutation({ mutationFn: (slot: Slot) => sendBookingData(`${path}/reschedule`, {

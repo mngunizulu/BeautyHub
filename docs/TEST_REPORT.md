@@ -1,5 +1,12 @@
 # Test report
 
+## Umsetzungsauftrag Phase 5 — 2026-12-17
+
+- 87 Tests in 6 Dateien bestanden. Die API-Integration lief mit frischem PostgreSQL 17 und Migrationen bis 0063, mit gemockter externer Clerk-Grenze. Der Testlauf schloss die bestehenden Sommerzeit-Tests für Berlin ein.
+- Geprüft wurden mandantenfremder Zugriff, Vorschau betroffener Termine, Zurückweisung einer veralteten Vorschau, Vorrang eines Schließtages, Ablehnung überlappender Sonderöffnungszeiten, erhaltene bestätigte Buchung und auf Sonderöffnungszeiten begrenzte Paket-Slots.
+- Geprüft wurden Stornoherkunft, abgelehntes Nichterscheinen vor Beginn, Gebühr nach gespeicherten Bedingungen, nur ein Status- und Audit-Eintrag bei konkurrierenden Anfragen, Korrektursperre bei verbuchter Zahlung, Zugriffssperre für fremde Konten, idempotente Korrektur und getrennt ausgewiesener Erstattungsstatus.
+- Typprüfung, Lint der Phase-5-Dateien, Frontend-Build und `git diff --check` bestanden. Im vollständigen Lint bleibt ein bestehender Befund zu `featureNames` in `saas-entitlements.ts`. Die neue Oberfläche wurde in diesem Lauf nicht in einem angemeldeten Browser geprüft.
+
 ## Stage 2 incremental verification
 - Managed authentication provisioning succeeded; no credentials were printed.
 - Additive migration applied without a database reset. Original 3 synthetic businesses / 9 services were explicitly verified.
@@ -379,3 +386,51 @@ All 79 PostgreSQL-backed tests passed. Booking tests verify stale overlapping st
 - Vollständiger Typecheck und 85 Tests in sechs Dateien mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind Sortierung und Radius, Ausschluss von Entwürfen und fehlenden Positionen, Gebäudefilter und gebundene Bestätigung mit synthetischer Providerantwort, Galerielimit, Reihenfolge, Foto- und Mandantengrenzen. Ein separater PostgreSQL-Test bestätigt, dass alte Galerien ihre bisherige Sichtbarkeit behalten und neue Standorte mit leerer Auswahl beginnen. Kein externer Geoapify-Aufruf mit einem Live-Schlüssel.
 
 - Browserprüfung nach Neubau: Geocoder-Fallback ohne Schlüssel, Upload zweier Bilder mit Auswahl und geänderter Reihenfolge sowie Umkreissuche mit simulierter Standortfreigabe und Luftlinienanzeige in Chromium erfolgreich. Temporäres Clerk-Testkonto nach dem Lauf entfernt.
+
+
+## 2026-12-17 · Phase 3 und 4 · Profile, Pakete und Tariffreigaben
+
+- Vollständiger Typecheck und 86 Tests in sechs Dateien mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind Übereinstimmung der Bewertungszusammenfassungen nach Moderation, öffentliche Sichtbarkeit aktiver Angebote am passenden Standort, Admin-Schutz, idempotente Tarifvergabe ohne Abrechnung, Bestandsschutz und dessen ausdrückliche Ablösung.
+- Chromium mit isoliertem Docker-Stack prüfte Suchnavigation, Profilwechsel, Leistungsgruppen, die Anzeige ohne Bewertungen, den Buchungsanker und die Scrollposition nach Browser-Zurück. Keine Browserabnahme des neuen Adminformulars, kein Render-Deploy.
+
+
+## 2026-12-17 · Phase 4 · Mehrleistungs-Pakete
+
+- Vollständiger Typecheck und 87 Tests in sechs Dateien mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind Standort- und Mandantengrenzen, passende Varianten und deren Archivierung, Veröffentlichungszustand, Centbeträge, Puffer, Preisänderung und das Weglassen einer Ersparnis bei höherem Paketpreis oder mitarbeiterabhängiger Preisbasis.
+
+- Chromium mit isoliertem Docker-Stack und temporärem Clerk-Development-Konto: Ein Inhaber legte am Teststandort zwei Leistungen an, speicherte das Bündel, veröffentlichte es und prüfte im öffentlichen Profil 80,00 EUR Einzelpreise, 65,00 EUR Paketpreis und 15,00 EUR Ersparnis. Das synthetische Clerk-Konto wurde nach dem Test entfernt.
+
+
+## 2026-12-17 · Phase 4 · Paket-Warenkorb
+
+- Vollständiger Typecheck und 87 Tests in sechs Dateien mit isoliertem PostgreSQL 17 erfolgreich. Die API-Regression prüft buchbare Tage für Paketpositionen, einen realen angebotenen Slot inklusive Puffer, den serverseitigen Paketpreis nach Änderung sowie Ablehnung fehlender Pakete und gemischter Eingaben.
+
+- Chromium mit temporärem Clerk-Testkonto: Aus dem veröffentlichten Angebot in den Warenkorb gewechselt und 65,00 EUR Paketpreis geprüft. Nach Entfernung war die zuvor ausgewählte Einzelleistung wieder aktiv und zeigte 50,00 EUR. Das temporäre Clerk-Konto wurde entfernt.
+
+
+## 2026-12-17 · Phase 4 · Gutscheinvorschau
+
+- Vollständiger Typecheck und 87 Tests mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind 65 EUR minus 10 EUR, Zahlbetrag null mit rechnerischem Wertgutscheinrest, abgelaufene und eingelöste Codes, Fremdmandanten, personengebundene Treuegutscheine, Preiswechsel und unveränderte Gutscheindaten nach wiederholter Vorschau.
+
+- Chromium mit temporärem Clerk-Testkonto: Termin im Paket-Warenkorb gewählt, Gutschein geprüft, 55,00 EUR als voraussichtlichen Zahlbetrag bestätigt und den Gutschein aus der Vorschau entfernt. Das Testkonto wurde nach dem Lauf entfernt.
+
+
+## 2026-12-17 · Phase 4 · Verbindlicher Paket-Checkout
+
+- Vollständiger Typecheck und 87 Tests mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind Rollback nach geändertem Zahlbetrag, konkurrierende Buchungen mit einem Wertgutschein, identische Wiederholung, gespeicherte 10 EUR Restguthaben, erneute Teilverwendung und Kassenabgleich bei 0 EUR Forderung.
+- Chromium mit isoliertem Docker-Stack und temporärem Clerk-Testkonto: 65 EUR Paket mit 75 EUR Wertgutschein gebucht, 0 EUR vor Ort in der Bestätigung und 10 EUR verbleibendes Guthaben über die Kassen-API überprüft. Der Test verwendete die bestehende simulierte Zahlungsmethode.
+
+
+## 2026-12-17 · Phase 4 · Gutscheingutschrift
+
+- Vollständiger Typecheck und 87 Tests mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind voller und teilweiser Ausgleich, Wiederöffnung eines ausgeschöpften Gutscheins, parallele Stornos unterschiedlicher Termine, wiederholte Kunden- und Betriebsstornos, Gutschrift im Zahlungsverlauf und der Ausschluss von Einmalrabatten.
+
+- Chromium mit isoliertem Stack: 65 EUR Paket per 75-EUR-Wertgutschein gebucht, fristgerecht im Kundenkonto storniert und anschließend 65 EUR Gutschrift im Zahlungsverlauf sowie wieder 75 EUR verfügbares Guthaben in der Kassen-API geprüft. Das temporäre Clerk-Testkonto wurde entfernt.
+
+
+## 2026-12-17 · Phase 4 · Zahlungsoptionen und E-Mail-Abnahme
+
+- Vollständiger Typecheck und 87 Tests mit isoliertem PostgreSQL 17 erfolgreich. Geprüft sind offene Vor-Ort-Zahlung, Teilzahlung, Gutschein ohne Zahlungseingang, erfasste simulierte Restzahlung und Erstattung, Ablehnung überhöhter Beträge und Fremdmandanten sowie wiederholte Requests.
+- Paket-E-Mails in deutscher und englischer Sprache in der Outbox geprüft und lokal erfasst. Abgedeckt sind einmalige Buchungsbestätigung, Gutscheinabzug, offener Betrag, Stornogebühr, Gutschrift und stornierter Kalenderanhang. Der vorhandene Worker-Regressionstest prüft Versandfehler und Retry. Kein Versand an echte Kunden und keine Prüfung eines Live-Providers.
+
+- Chromium nach gezielter Cache-Aktualisierung: bestätigte Paketbuchung mit 0 EUR offen, Storno, Anzeige der 65-EUR-Gutschrift im aktualisierten Kunden-Zahlungsverlauf und weiterhin separater Termin- und Zahlungsstatus erfolgreich. Isolierter Docker-Stack, synthetisches Clerk-Testkonto.

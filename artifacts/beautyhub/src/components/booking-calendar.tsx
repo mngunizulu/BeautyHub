@@ -1,3 +1,6 @@
+import { BookingPaymentStatus } from "@/components/booking-payment-status";
+import { CalendarOpeningRules } from "@/components/calendar-opening-rules";
+import { BookingStatusActions } from "@/components/booking-status-actions";
 import { OnlineSlots } from '@/components/online-slots';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -40,16 +43,13 @@ export function BusinessCalendar({ workspace }: { workspace: BusinessWorkspace }
   const list = useQuery({ queryKey: [path, startDay, endDay], refetchInterval: 15000, refetchOnWindowFocus: 'always', queryFn: ({ signal }) => getBookingData<Booking[]>(`${path}?${params}`, signal) });
   const waitlist = useQuery({ queryKey: [path, 'waitlist'], queryFn: ({ signal }) =>
     getBookingData<{ locationId: string; date: string; salon: string; createdAt: string }[]>(`${path}/waitlist`, signal) });
-  const change = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) => sendBookingData(`${path}/${id}/status`, { status }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: [path] }),
-  });
   const filtered = list.data?.filter((booking) => {
     const day = dayAt(booking.startsAt, booking.timezone);
     return day >= startDay && day < endDay && (!selectedLocation || booking.locationId === selectedLocation) && (!employeeId || booking.employeeId === employeeId || booking.items.some((item) => item.employeeId === employeeId));
   });
   const days = Array.from({ length: (+end - +start) / 86400000 }, (_, index) =>
     new Date(+start + index * 86400000).toISOString().slice(0, 10));
+  const rulesLocation = workspace.locations.find(({ id }) => id === selectedLocation);
   const canMove = (booking: Booking) => booking.status === 'confirmed' && Date.parse(booking.startsAt) > Date.now();
   return <div className="space-y-6">
     <ManualAppointment workspace={workspace} onCreated={(value, locationId) => { setDate(value); setSelectedLocation(locationId); setEmployeeId(''); }} />
@@ -72,6 +72,10 @@ export function BusinessCalendar({ workspace }: { workspace: BusinessWorkspace }
           </select>
         </Field>
       </div>
+      {rulesLocation ? <CalendarOpeningRules key={rulesLocation.id + date}
+        path={`/api/organizations/${workspace.id}/locations/${rulesLocation.id}/calendar-rules`}
+        date={date} days={days} timezone={rulesLocation.timezone} />
+        : <p className="mt-3 text-sm text-muted-foreground">Wähle einen Standort, um Öffnungszeiten und Schließtage zu bearbeiten.</p>}
       {dragged && <div className="mt-4 flex flex-wrap gap-2" aria-label="Termindatum für Verschiebung">
         {days.map((day) => <div key={day} className="rounded-lg border border-dashed border-primary px-3 py-2 text-sm"
           onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }}
@@ -94,23 +98,18 @@ export function BusinessCalendar({ workspace }: { workspace: BusinessWorkspace }
             onDragEnd={() => setDragged(undefined)}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-medium">{appointmentLabel(booking.startsAt, booking.timezone)} · {booking.salon}</p>
-              <span className="market-status" data-status={booking.status}>{statusLabel[booking.status]}</span>
+              <span className="market-status" data-status={booking.status}>{statusLabel[booking.status]}{booking.status === 'cancelled' && booking.statusOrigin && (booking.statusOrigin === 'customer' ? ' · durch Kund:in' : ' · durch Betrieb')}</span>
             </div>
             {booking.appointmentNote && <p className="whitespace-pre-wrap break-words text-sm">{booking.appointmentNote}</p>}
             <p className="text-sm">{booking.employeeName} · {booking.customerName}{booking.source === 'walk_in' ? ' · Laufkundschaft' : booking.source === 'manual' ? ' · Manuell' : ''} · {booking.items.map((item) => [item.name, item.professionalName].filter(Boolean).join(' · ')).join(', ')}</p>
             <AppointmentPayments booking={booking} calendarPath={path} organizationId={workspace.id} />
             {booking.status === 'confirmed' && <div className="flex flex-wrap gap-3 text-sm">
               {canMove(booking) && <button type="button" className="market-reschedule" onClick={() => setMoveTarget({ booking, date: dayAt(booking.startsAt, booking.timezone) })}>Verschieben</button>}
-              <button type="button" className="market-cancel" disabled={change.isPending}
-                onClick={() => { if (window.confirm('Termin wirklich stornieren?')) change.mutate({ id: booking.id, status: 'cancelled' }); }}>Stornieren</button>
-              {Date.parse(booking.endsAt) <= Date.now() && <button type="button" className="underline" disabled={change.isPending}
-                onClick={() => change.mutate({ id: booking.id, status: 'completed' })}>Abschließen</button>}
-              {Date.parse(booking.startsAt) <= Date.now() && <button type="button" className="underline" disabled={change.isPending}
-                onClick={() => change.mutate({ id: booking.id, status: 'no_show' })}>Nichterscheinen erfassen</button>}
             </div>}
+            {booking.payment && <BookingPaymentStatus payment={booking.payment} />}
+            <BookingStatusActions booking={booking} path={path} owner={workspace.role === 'owner'} />
           </li>)}
         </ul>}
-      <FormStatus error={change.error ? errorText(change.error) : null} />
     </Panel>
     <RetailCheckout workspace={workspace} />
     <PosVouchers organizationId={workspace.id} />

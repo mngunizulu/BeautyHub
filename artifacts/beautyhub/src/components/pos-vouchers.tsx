@@ -38,7 +38,7 @@ export function PosVouchers({ organizationId }: { organizationId: string }) {
   const path = pathFor(organizationId);
   const vouchers = useQuery({
     queryKey: [path], enabled: open,
-    queryFn: ({ signal }) => getBookingData<(Quote & { id: string; isGift: boolean; redeemedAt: string | null; expiresAt: string | null })[]>(path, signal),
+    queryFn: ({ signal }) => getBookingData<(Quote & { id: string; isGift: boolean; remainingCents?: number | null; redeemedAt: string | null; expiresAt: string | null })[]>(path, signal),
   });
   const cents = /^[0-9]{1,8}([.,][0-9]{1,2})?$/.test(amount) ? Math.round(Number(amount.replace(',', '.')) * 100) : 0;
   const issue = useMutation({
@@ -69,7 +69,7 @@ export function PosVouchers({ organizationId }: { organizationId: string }) {
       {issueGift.data && <p role="status">Geschenkcode · <code className="break-all select-all">{issueGift.data.code}</code></p>}
       <FormStatus error={issue.error || issueGift.error || vouchers.error ? errorText(issue.error ?? issueGift.error ?? vouchers.error) : null} />
       {!!vouchers.data?.length && <ul className="mt-3 space-y-1 text-sm">
-        {vouchers.data.map((voucher) => <li key={voucher.id}>{voucher.isGift ? 'Geschenk · ' : ''}{voucher.code} · {formatCents(voucher.discountCents)} ·
+        {vouchers.data.map((voucher) => <li key={voucher.id}>{voucher.isGift ? 'Geschenk · ' : ''}{voucher.code} · {formatCents(voucher.remainingCents ?? voucher.discountCents)} ·
           {voucher.redeemedAt ? ' Eingelöst' : voucher.expiresAt && Date.parse(voucher.expiresAt) <= Date.now() ? ' Abgelaufen' : ' Verfügbar'}
         </li>)}
       </ul>}

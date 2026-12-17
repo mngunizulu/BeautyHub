@@ -26,7 +26,7 @@ const copy = {
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;")
   .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-export async function recordBookingEvent(tx: BookingTransaction, booking: Booking, kind: Exclude<EventKind, "reminder" | "follow_up">, estimatedFeeCentsValue?: number | null) {
+export async function recordBookingEvent(tx: BookingTransaction, booking: Booking, kind: Exclude<EventKind, "reminder" | "follow_up">, estimatedFeeCentsValue?: number | null, voucherCreditCents = 0) {
   if (kind !== "confirmed") {
     const reminders = tx.select({ id: bookingEvents.id }).from(bookingEvents)
       .where(and(eq(bookingEvents.bookingId, booking.id), eq(bookingEvents.kind, "reminder")));
@@ -69,7 +69,7 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
     .where(and(eq(bookingEvents.bookingId, booking.id), inArray(bookingEvents.kind, ["rescheduled", "cancelled"])));
   const formatter = new Intl.DateTimeFormat(words.locale, { dateStyle: "full", timeStyle: "short", timeZone: venue.timezone });
   const address = [venue.address, venue.addressExtra, [venue.postalCode, venue.city].filter(Boolean).join(" "), venue.country].filter(Boolean).join(", ");
-  const services = booking.items.map((line) => [line.name, line.variantName, line.professionalName, line.durationMinutes + " min", euro(line.priceCents)]
+  const services = booking.items.map((line) => [line.name, line.variantName, line.professionalName, line.durationMinutes + " min", booking.bundleCheckout ? undefined : euro(line.priceCents)]
     .filter(Boolean).join(" · "));
   const policy = booking.policySnapshot;
   const lateFee = euro(estimatedFeeCents(booking.priceCents, { kind: policy.lateFeeType, value: policy.lateFeeValue }));
@@ -79,8 +79,21 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
     words.greeting + " " + profile.name + ",",
     words.booking + " " + booking.id,
     formatter.format(booking.startsAt) + " " + words.until + " " + formatter.format(booking.endsAt) + " (" + venue.timezone + ")",
+    ...(booking.bundleCheckout ? [(language === "de" ? "Leistungspaket: " : "Service bundle: ") + booking.bundleCheckout.bundleName] : []),
     ...services,
     words.total + " " + euro(booking.priceCents),
+    ...(booking.bundleCheckout?.voucher ? [
+      (language === "de" ? "Gutscheinabzug: " : "Voucher deduction: ") + euro(booking.bundleCheckout.voucher.appliedCents),
+    ] : []),
+    ...(booking.bundleCheckout && kind !== "cancelled" ? [
+      (language === "de" ? "Bei Buchung vor Ort fällig: " : "Balance due in person at booking: ") + euro(booking.bundleCheckout.dueCents),
+    ] : []),
+    ...(booking.bundleCheckout && kind === "cancelled" ? [
+      (language === "de" ? "Stornogebühr: " : "Cancellation fee: ") + euro(estimatedFeeCentsValue ?? 0),
+    ] : []),
+    ...(voucherCreditCents > 0 ? [
+      (language === "de" ? "Gutschrift auf deinen Wertgutschein: " : "Credit returned to your gift voucher: ") + euro(voucherCreditCents),
+    ] : []),
     words.terms(policy.noticeHours, lateFee, noShowFee),
     ...(policy.exceptions ? [policy.exceptions] : []),
     venue.name + " · " + address,

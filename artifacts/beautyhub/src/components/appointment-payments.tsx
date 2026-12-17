@@ -1,3 +1,4 @@
+import { BookingPaymentStatus, type PaymentSummary } from '@/components/booking-payment-status';
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch, type AppointmentPaymentBalance, type AppointmentPaymentInputMethod, type AppointmentRefund } from '@workspace/api-client-react';
@@ -14,7 +15,7 @@ const methods = { cash: 'Bar', simulated_card: 'Simulierte Kartenzahlung' };
 export function AppointmentPayments({ booking, calendarPath, organizationId }: { booking: Booking; calendarPath: string; organizationId: string }) {
   const qc = useQueryClient();
   const voucher = useVoucher(organizationId);
-  const refreshDaily = () => qc.invalidateQueries({ queryKey: ["appointment-transactions"] });
+  const refreshDaily = () => Promise.all([qc.invalidateQueries({ queryKey: ["appointment-transactions"] }), qc.invalidateQueries({ queryKey: [calendarPath] })]);
   const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState('');
   const [discount, setDiscount] = useState('');
@@ -23,20 +24,21 @@ export function AppointmentPayments({ booking, calendarPath, organizationId }: {
   const [key, setKey] = useState(() => crypto.randomUUID());
   const fieldId = useId();
   const path = calendarPath + '/' + booking.id + '/payments';
-  const balance = useQuery({ queryKey: [path], enabled: open, queryFn: ({ signal }) => getBookingData<AppointmentPaymentBalance>(path, signal) });
+  const balance = useQuery({ queryKey: [path], enabled: open, queryFn: ({ signal }) => getBookingData<AppointmentPaymentBalance & { payment?: PaymentSummary }>(path, signal) });
   const deposit = booking.status === 'confirmed';
   const outstanding = balance.data?.outstandingCents ?? 0;
-  const discountCents = deposit ? 0 : centsFromInput(discount);
-  const validDiscount = deposit || !discount.trim() || (discountCents > 0 && !!discountReason.trim());
-  const cents = deposit ? centsFromInput(amount) : outstanding - (voucher.quote?.discountCents ?? discountCents);
+  const canDiscount = !deposit && !booking.bundleCheckout?.voucher;
+  const discountCents = canDiscount ? centsFromInput(discount) : 0;
+  const validDiscount = !canDiscount || !discount.trim() || (discountCents > 0 && !!discountReason.trim());
+  const cents = deposit ? centsFromInput(amount) : outstanding - (canDiscount ? voucher.quote?.discountCents ?? discountCents : 0);
   const record = useMutation({
     mutationFn: () => sendBookingData(path, { idempotencyKey: key, amountCents: cents, method, kind: deposit ? 'deposit' : 'settlement',
-      discountCents: discountCents || undefined, discountReason: discountCents ? discountReason.trim() : undefined, voucherCode: deposit ? undefined : voucher.quote?.code }),
+      discountCents: discountCents || undefined, discountReason: discountCents ? discountReason.trim() : undefined, voucherCode: canDiscount ? voucher.quote?.code : undefined }),
     onSuccess: async () => { await Promise.all([balance.refetch(), refreshDaily(), qc.invalidateQueries({ queryKey: ['/api/organizations/' + organizationId + '/pos-vouchers'] })]); voucher.update(''); setKey(crypto.randomUUID()); setAmount(''); setDiscount(''); setDiscountReason(''); },
   });
   const applyPackage = useMutation({
     mutationFn: () => sendBookingData(path + '/package'),
-    onSuccess: () => balance.refetch(),
+    onSuccess: () => Promise.all([balance.refetch(), refreshDaily()]),
   });
   return <details className="text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
     <summary className="cursor-pointer underline">Zahlungen</summary>
@@ -44,6 +46,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId }: {
       {balance.isPending && <p role="status">Zahlungen werden geladen \u2026</p>}
       {balance.isError && <button type="button" className="underline" onClick={() => balance.refetch()}>Zahlungen erneut laden</button>}
       {balance.data && <>
+        {balance.data.payment && <BookingPaymentStatus payment={balance.data.payment} />}
         <p>Erfasst {formatCents(balance.data.paidCents)}
           {(deposit || booking.status === 'completed') && ' \u00b7 Offen ' + formatCents(outstanding)}
           {!!balance.data.packageCoveredCents && ' · Paket ' + formatCents(balance.data.packageCoveredCents)}
@@ -60,7 +63,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId }: {
             <input id={fieldId + '-amount'} inputMode="decimal" className={inputCls} value={amount}
               onChange={(event) => { setAmount(event.target.value); setKey(crypto.randomUUID()); }} />
           </Field>}
-          {!deposit && <>
+          {canDiscount && <>
             {!discount.trim() && <VoucherInput voucher={voucher} onChange={() => setKey(crypto.randomUUID())} />}
             <Field id={fieldId + '-discount'} label="Rabatt (EUR, optional)">
               <input id={fieldId + '-discount'} className={inputCls} inputMode="decimal" value={discount} disabled={!!voucher.code.trim()}
@@ -82,7 +85,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId }: {
           {booking.source === 'online' && !deposit && booking.items.length === 1 && !booking.items[0]?.variantId && !balance.data.entries.length &&
             <PrimaryButton type="button" testId="apply-appointment-package" variant="ghost" pending={applyPackage.isPending}
               onClick={() => applyPackage.mutate()}>Kundenpaket anwenden</PrimaryButton>}
-          <PrimaryButton type="button" testId="record-appointment-payment" pending={record.isPending} disabled={!validDiscount || (!deposit && !!voucher.code.trim() && !voucher.quote) || cents <= 0 || cents > outstanding}
+          <PrimaryButton type="button" testId="record-appointment-payment" pending={record.isPending} disabled={!validDiscount || (canDiscount && !!voucher.code.trim() && !voucher.quote) || cents <= 0 || cents > outstanding}
             onClick={() => record.mutate()}>{deposit ? 'Anzahlung erfassen' : 'Restzahlung erfassen'}</PrimaryButton>
         </fieldset>}
       </>}

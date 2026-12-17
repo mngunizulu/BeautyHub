@@ -7,9 +7,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  db, pool, users, organizations, memberships, locations, services, categories, favorites, crmCustomers,
+  db, pool, users, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
-  auditEvents, platformSettings, platformSettingChanges, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
+  auditEvents, platformSettings, platformSettingChanges, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
 import app from "../app";
 import { recordBookingEvent } from "../services/booking-notifications";
@@ -775,6 +775,9 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
             reportedAt: expect.any(String) } }));
         expect((await authed("put", decision, worker).send({ action: "hide" })).status).toBe(204);
         expect((await request(app).get(url + "/reviews")).body).toMatchObject({ count: 2, average: 4 });
+        expect((await request(app).get(url).set("X-Forwarded-For", "192.0.2.177")).body.reviewSummary).toEqual({ count: 2, average: 4 });
+        expect((await request(app).get("/api/businesses").set("X-Forwarded-For", "192.0.2.177")).body).toContainEqual(
+          expect.objectContaining({ id: locationId, reviewSummary: { count: 2, average: 4 } }));
         expect((await authed("put", replyPath).send(reply)).status).toBe(404);
         expect((await authed("post", reportPath, outsider).send(report)).status).toBe(404);
         expect((await authed("get", moderation, worker)).body.reviews).toContainEqual(
@@ -938,6 +941,11 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const offer = await packageRequest("post", packagePath).send(offerInput);
       expect(offer.status).toBe(201);
       expect((await packageRequest("get", customerPath + "/offers")).body).toContainEqual(expect.objectContaining({ id: offer.body.id }));
+      const [offerLocation] = await db.select({ slug: locations.slug }).from(locations).where(eq(locations.id, locationId));
+      const publicOffers = "/api/businesses/" + offerLocation!.slug + "/service-packages";
+      expect((await request(app).get(publicOffers).set("X-Forwarded-For", "192.0.2.177")).body).toContainEqual(expect.objectContaining({
+        id: offer.body.id, priceCents: offerInput.priceCents,
+      }));
       const buy = customerPath + "/offers/" + offer.body.id;
       const purchaseInput = { requestId: randomUUID(), expectedPriceCents: offerInput.priceCents };
       expect((await packageRequest("post", buy).send({ ...purchaseInput, expectedPriceCents: 1 })).status).toBe(409);
@@ -947,6 +955,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await packageRequest("get", customerPath, outsider)).body).toEqual([]);
       expect((await packageRequest("put", packagePath + "/" + offer.body.id).send({ active: false })).status).toBe(200);
       expect((await packageRequest("post", buy).send({ ...purchaseInput, requestId: randomUUID() })).status).toBe(404);
+      expect((await request(app).get(publicOffers).set("X-Forwarded-For", "192.0.2.177")).body).not.toContainEqual(expect.objectContaining({ id: offer.body.id }));
       const firstPackageVisit = await completeVisit(8, ownerId, "completed", false, true);
       const packagePayment = (id: string) => orgPath("/booking-calendar/" + id + "/payments");
       const apply = (id: string) => packageRequest("post", packagePayment(id) + "/package");
@@ -1843,6 +1852,40 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect((await authed("put", "/api/admin/platform-settings", consumer).set(headers).send({})).status).toBe(403);
     expect((await authed("put", "/api/admin/platform-settings", owner).set(headers).send({})).status).toBe(403);
   });
+  it("grants a business plan once without a billing event or reducing an active higher plan", async () => {
+    const [original] = await db.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, orgId));
+    const [organization] = await db.select().from(organizations).where(eq(organizations.id, orgId));
+    const auditId = randomUUID();
+    const path = "/api/admin/businesses/" + orgId + "/plan-grants/";
+    const grant = (actor: string, requestId: string, planCode: string, applyPlanRules = false) => authed("put", path + requestId, actor)
+      .set("X-Forwarded-For", "192.0.2.178").send({ planCode, days: 30, applyPlanRules });
+    const targetId = orgId + "/" + auditId;
+    const transitionId = randomUUID();
+    await db.update(organizations).set({ keepsLegacyFeatures: true }).where(eq(organizations.id, orgId));
+    await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
+    try {
+      expect((await grant(owner, auditId, "enterprise")).status).toBe(403);
+      const billed = await db.select().from(saasChanges).where(eq(saasChanges.organizationId, orgId));
+      expect((await Promise.all([grant(worker, auditId, "enterprise"), grant(worker, auditId, "enterprise")]))
+        .map(({ status }) => status)).toEqual([204, 204]);
+      expect((await grant(worker, randomUUID(), "starter")).status).toBe(409);
+      const [active] = await db.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, orgId));
+      expect(active).toMatchObject({ planCode: "enterprise", state: "active" });
+      expect(await db.select().from(saasChanges).where(eq(saasChanges.organizationId, orgId))).toEqual(billed);
+      expect(await db.select().from(auditEvents).where(eq(auditEvents.targetId, targetId))).toHaveLength(1);
+      expect((await db.select().from(organizations).where(eq(organizations.id, orgId)))[0]?.keepsLegacyFeatures)
+        .toBe(true);
+      expect((await grant(worker, transitionId, "enterprise", true)).status).toBe(204);
+      expect((await db.select().from(organizations).where(eq(organizations.id, orgId)))[0]?.keepsLegacyFeatures).toBe(false);
+    } finally {
+      await db.update(organizations).set({ keepsLegacyFeatures: organization?.keepsLegacyFeatures ?? false }).where(eq(organizations.id, orgId));
+      await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
+      if (original) await db.update(saasSubscriptions).set(original).where(eq(saasSubscriptions.organizationId, orgId));
+      else await db.delete(saasSubscriptions).where(eq(saasSubscriptions.organizationId, orgId));
+      await db.delete(auditEvents).where(inArray(auditEvents.targetId, [targetId, orgId + "/" + transitionId]));
+    }
+  });
+
   it("previews mixed accounts without writing identities, memberships or private data", async () => {
     const path = "/api/admin/account-migration-preview";
     const unknownIdentity = "qa-preview-unknown-" + suffix;
@@ -2209,6 +2252,321 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       await db.delete(crmCustomers).where(inArray(crmCustomers.id, [branch!.id, privateRow!.id, secondRow!.id]));
     }
   });
+  it("quotes a published multi-service bundle from tenant-scoped service and variant prices", async () => {
+    const slug = "bundle-test-" + suffix;
+    const [branch] = await db.insert(locations).values({
+      organizationId: orgId, categoryId, slug, name: "Bundle location", description: "", city: "Essen",
+      district: "", address: "", postalCode: "45127", imageKey: "illustration", published: true,
+    }).returning();
+    const [first, second] = await db.insert(services).values([
+      { locationId: branch!.id, name: "First", description: "", priceCents: 5000, durationMinutes: 45, preparationMinutes: 5, published: true },
+      { locationId: branch!.id, name: "Second", description: "", priceCents: 2000, durationMinutes: 20, cleanupMinutes: 5, published: true },
+    ]).returning();
+    const [variant] = await db.insert(serviceVariants).values({
+      serviceId: second!.id, name: "Longer", priceCents: 3000, durationMinutes: 30,
+    }).returning();
+    const requested = new Date(Date.now() + 4 * 86400000);
+    const date = requested.toISOString().slice(0, 10);
+    const weekday = requested.getUTCDay() || 7;
+    const schedule = { weekday, opens: "09:00", closes: "18:00" };
+    await db.insert(openingHours).values({ locationId: branch!.id, ...schedule });
+    const [professional] = await db.insert(employees).values({
+      locationId: branch!.id, organizationId: orgId, displayName: "Bundle test staff", workingHours: [schedule],
+    }).returning();
+    await db.insert(employeeServices).values([first!, second!].map(({ id }) => ({ employeeId: professional!.id, serviceId: id })));
+    const management = orgPath("/booking-bundles");
+    const publicPath = "/api/businesses/" + slug + "/booking-bundles";
+    const ip = { "X-Forwarded-For": "192.0.2.181" };
+    const [emailProfile] = await db.select({ emailLanguage: users.emailLanguage, bookingEmailsEnabled: users.bookingEmailsEnabled })
+      .from(users).where(eq(users.id, ownerId));
+    await db.update(users).set({ emailLanguage: "de", bookingEmailsEnabled: true }).where(eq(users.id, ownerId));
+    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
+    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "https://beautyhub.example.com/");
+    const messages = (id: string) => db.select({ kind: bookingEvents.kind, id: bookingEvents.id, payload: bookingNotifications.payload })
+      .from(bookingNotifications).innerJoin(bookingEvents, eq(bookingNotifications.eventId, bookingEvents.id))
+      .where(eq(bookingEvents.bookingId, id));
+    const paymentHistory = (id: string) => authed("get", "/api/me/bookings/" + id + "/payment-history").set(ip);
+    const catalog = () => request(app).get(publicPath).set(ip);
+    const change = (method: "post" | "put", path: string, body: object, actor = owner) =>
+      authed(method, path, actor).set(ip).send(body);
+    const items = [{ serviceId: first!.id }, { serviceId: second!.id, variantId: variant!.id }];
+    const terms = { name: "Two treatments", description: "Test", priceCents: 6500, items };
+    const vouchers = await db.insert(posVouchers).values([
+      { organizationId: orgId, code: "QA-CART-SAVE", discountCents: 1000 },
+      { organizationId: orgId, code: "QA-CART-GIFT", discountCents: 7500, isGift: true },
+      { organizationId: orgId, code: "QA-CART-EXPIRED", discountCents: 1000, expiresAt: new Date(0) },
+      { organizationId: otherOrg, code: "QA-CART-FOREIGN", discountCents: 1000 },
+      { organizationId: orgId, code: "QA-CART-USED", discountCents: 1000, redeemedAt: new Date() },
+      { organizationId: orgId, code: "QA-CART-LOYALTY", discountCents: 1000, loyaltyOnly: true },
+    ]).returning();
+    await db.insert(loyaltyRedemptions).values({
+      voucherId: vouchers[5]!.id, userId: workerId, organizationId: orgId, requestId: randomUUID(), points: 10,
+    });
+    try {
+      expect((await change("post", management, { ...terms, locationId: branch!.id }, outsider)).status).toBe(403);
+      expect((await change("post", management, { ...terms, locationId, items })).status).toBe(404);
+      expect((await change("post", management, { ...terms, locationId: branch!.id,
+        items: [{ serviceId: first!.id, variantId: variant!.id }, { serviceId: second!.id }] })).status).toBe(404);
+      const created = await change("post", management, { ...terms, locationId: branch!.id });
+      expect(created.status).toBe(201);
+      const path = management + "/" + created.body.id;
+      const quote = () => request(app).get(publicPath + "/" + created.body.id + "/quote").set(ip);
+      expect((await catalog()).body).toEqual([]);
+      expect((await quote()).status).toBe(404);
+      expect((await change("put", path, { active: true })).status).toBe(204);
+      expect((await catalog()).body).toEqual([expect.objectContaining({ id: created.body.id, priceCents: 6500 })]);
+      expect((await quote()).body).toMatchObject({
+        priceCents: 6500, comparisonCents: 8000, savingsCents: 1500, durationMinutes: 75, occupiedMinutes: 85,
+        items: [expect.objectContaining({ name: "First", priceCents: 5000 }),
+          expect.objectContaining({ name: "Second", variantName: "Longer", priceCents: 3000 })],
+      });
+      const voucherPath = publicPath + "/" + created.body.id + "/voucher-preview";
+      const voucher = (code: string, actor = owner, expectedPriceCents = 6500) =>
+        change("post", voucherPath, { code, expectedPriceCents }, actor);
+      expect((await request(app).post(voucherPath).set(ip).send({ code: "QA-CART-SAVE", expectedPriceCents: 6500 })).status).toBe(401);
+      const discount = await voucher("qa-cart-save");
+      expect(discount.status).toBe(200);
+      expect(discount.headers["cache-control"]).toBe("no-store");
+      expect(discount.body).toEqual({ currency: "EUR", priceCents: 6500, discountCents: 1000, dueCents: 5500, remainingGiftCents: null });
+      expect((await voucher("QA-CART-GIFT")).body).toMatchObject({ discountCents: 6500, dueCents: 0, remainingGiftCents: 1000 });
+      for (const code of ["QA-CART-EXPIRED", "QA-CART-FOREIGN", "QA-CART-USED", "QA-CART-LOYALTY"]) {
+        expect((await voucher(code)).body.code).toBe("VOUCHER_UNAVAILABLE");
+      }
+      expect((await voucher("QA-CART-LOYALTY", worker)).body.dueCents).toBe(5500);
+      expect((await voucher("QA-CART-SAVE", owner, 8499)).body.code).toBe("BUNDLE_PRICE_CHANGED");
+      expect((await voucher("QA-CART-GIFT")).body.remainingGiftCents).toBe(1000);
+      const current = await db.select().from(posVouchers).where(inArray(posVouchers.id, vouchers.map(({ id }) => id)));
+      expect(current).toEqual(expect.arrayContaining(vouchers));
+
+      const availabilityPath = "/api/businesses/" + slug + "/availability";
+      const available = (payload: object) => request(app).post(availabilityPath).set(ip).send({ date, ...payload });
+      const cart = await available({ bundleId: created.body.id });
+      expect(cart.status).toBe(200);
+      expect(cart.body.bundle).toMatchObject({ priceCents: 6500 });
+      expect(cart.body.slots[0]).toMatchObject({ quote: { priceCents: 8000, occupiedMinutes: 85 } });
+      expect((await available({ items, bundleId: created.body.id })).status).toBe(400);
+      expect((await available({ bundleId: randomUUID() })).status).toBe(404);
+      const dates = await request(app).post("/api/businesses/" + slug + "/available-dates").set(ip)
+        .send({ from: date, bundleId: created.body.id });
+      expect(dates.body[0]).toEqual({ date, available: true });
+
+      const method = await authed("post", "/api/me/payment-methods/simulated").set(ip);
+      expect(method.status).toBe(200);
+      const slot = cart.body.slots[0];
+      const otherSlot = cart.body.slots.at(-1);
+      const checkoutPath = "/api/businesses/" + slug + "/bookings";
+      const purchase = (data: object) => change("post", checkoutPath, data);
+      const checkout = {
+        bundleId: created.body.id, bundleVersion: cart.body.bundle.version,
+        employeeId: slot.employeeId, startsAt: slot.startsAt, expectedEndsAt: slot.endsAt,
+        idempotencyKey: randomUUID(), paymentMethodId: method.body.id,
+        policyVersion: cart.body.policy.version, acceptPolicy: true, expectedPriceCents: 6500,
+        voucherCode: "QA-CART-GIFT", expectedDueCents: 0,
+      };
+      expect((await purchase({ ...checkout, expectedDueCents: 1 })).status).toBe(409);
+      const [untouched] = await db.select().from(posVouchers).where(eq(posVouchers.id, vouchers[1]!.id));
+      expect(untouched!.remainingCents).toBeNull();
+      const differentTime = { ...checkout, startsAt: otherSlot.startsAt, expectedEndsAt: otherSlot.endsAt, idempotencyKey: randomUUID() };
+      const concurrent = await Promise.all([purchase(checkout), purchase(differentTime)]);
+      expect(concurrent.map(({ status }) => status).sort()).toEqual([201, 409]);
+      const winner = concurrent[0]!.status === 201 ? 0 : 1;
+      const winningData = winner === 0 ? checkout : differentTime;
+      const booking = concurrent[winner]!.body;
+      expect(booking.bundleCheckout).toMatchObject({ priceCents: 6500, dueCents: 0,
+        voucher: { appliedCents: 6500, remainingGiftCents: 1000 } });
+      expect((await purchase(winningData)).body).toEqual(booking);
+      const de = (await messages(booking.id)).filter(({ kind }) => kind === "confirmed");
+      expect(de).toHaveLength(1);
+      expect(de[0]!.payload.text).toContain("Leistungspaket: Two treatments");
+      expect(de[0]!.payload.text).toContain("Bei Buchung vor Ort fällig: 0,00");
+      expect(de[0]!.payload.text).toContain("Gutscheinabzug: 65,00");
+      expect(de[0]!.payload.text).toContain(booking.id);
+      expect((await paymentHistory(booking.id)).body.payment).toMatchObject({
+        paymentStatus: "no_amount_due", paidCents: 0, outstandingCents: 0,
+      });
+      const balance = orgPath("/booking-calendar/" + booking.id + "/payments");
+      expect((await authed("get", balance).set(ip)).body).toMatchObject({ discountCents: 6500, outstandingCents: 0, paidCents: 0 });
+      const occupancy = await db.select().from(reservations).where(eq(reservations.locationId, branch!.id));
+      expect(occupancy).toHaveLength(1);
+      const [gift] = await db.select().from(posVouchers).where(eq(posVouchers.id, vouchers[1]!.id));
+      expect(gift).toMatchObject({ remainingCents: 1000, redeemedAt: null });
+      const remaining = await authed("get", orgPath("/pos-vouchers/QA-CART-GIFT")).set(ip);
+      expect(remaining.body.discountCents).toBe(1000);
+      const unbooked = winner === 0 ? differentTime : checkout;
+      await db.update(users).set({ emailLanguage: "en" }).where(eq(users.id, ownerId));
+      const secondBooking = await purchase({ ...unbooked, idempotencyKey: randomUUID(), expectedDueCents: 5500 });
+      expect(secondBooking.status).toBe(201);
+      expect(secondBooking.body.bundleCheckout).toMatchObject({ dueCents: 5500, voucher: { appliedCents: 1000, remainingGiftCents: 0 } });
+      expect((await paymentHistory(secondBooking.body.id)).body.payment).toMatchObject({
+        paymentStatus: "due_in_person", paidCents: 0, outstandingCents: 5500,
+      });
+      const secondPath = orgPath("/booking-calendar/" + secondBooking.body.id + "/payments");
+      const deposit = { idempotencyKey: randomUUID(), kind: "deposit", method: "cash", amountCents: 1000 };
+      expect((await change("post", secondPath, deposit, outsider)).status).toBe(403);
+      expect((await change("post", secondPath, { ...deposit, amountCents: 5501 })).status).toBe(409);
+      expect((await change("post", secondPath, deposit)).status).toBe(201);
+      expect((await change("post", secondPath, deposit)).status).toBe(200);
+      expect((await paymentHistory(secondBooking.body.id)).body.payment).toMatchObject({
+        paymentStatus: "partially_paid", paidCents: 1000, outstandingCents: 4500,
+      });
+      const [spent] = await db.select().from(posVouchers).where(eq(posVouchers.id, vouchers[1]!.id));
+      expect(spent).toMatchObject({ remainingCents: 0, redeemedAt: expect.any(Date) });
+      const [late] = await db.select().from(reservations).where(eq(reservations.id, secondBooking.body.id));
+      await db.update(reservations).set({
+        policyNoticeHours: 200, policySnapshot: { ...late!.policySnapshot, lateFeeType: "fixed", lateFeeValue: 400 },
+      }).where(eq(reservations.id, late!.id));
+      const cancel = (id: string) => change("post", "/api/me/bookings/" + id + "/cancel", {});
+      const cancelled = await Promise.all([cancel(booking.id), cancel(booking.id), cancel(late!.id)]);
+      expect(cancelled.map(({ status }) => status)).toEqual([204, 204, 204]);
+      const firstMail = await messages(booking.id);
+      const secondMail = await messages(late!.id);
+      expect(firstMail.filter(({ kind }) => kind === "cancelled")).toHaveLength(1);
+      const confirmed = secondMail.find(({ kind }) => kind === "confirmed")!.payload;
+      const cancellation = secondMail.find(({ kind }) => kind === "cancelled")!.payload;
+      expect(confirmed.subject).toContain("Appointment confirmed");
+      expect(confirmed.text).toContain("Balance due in person at booking:");
+      expect(confirmed.text).toContain("55.00");
+      expect(cancellation.subject).toContain("Appointment cancelled");
+      expect(cancellation.text).toMatch(/Cancellation fee:.*4\.00/);
+      expect(cancellation.text).toMatch(/Credit returned to your gift voucher:.*6\.00/);
+      expect(cancellation.calendar).toContain("STATUS:CANCELLED");
+      expect(cancellation.text).not.toContain("Balance due in person at booking");
+      const captureDirectory = await mkdtemp(join(tmpdir(), "beautyhub-package-email-"));
+      try {
+        const capture = captureBookingEmails(captureDirectory);
+        for (const message of [...firstMail, ...secondMail]) await capture(message.id, message.payload);
+        expect(await readdir(captureDirectory)).toHaveLength(firstMail.length + secondMail.length);
+        const id = secondMail.find(({ kind }) => kind === "cancelled")!.id;
+        expect(JSON.parse(readFileSync(join(captureDirectory, id + ".json"), "utf8"))).toEqual(cancellation);
+      } finally {
+        await rm(captureDirectory, { recursive: true, force: true });
+      }
+      const credits = await db.select().from(bookingVoucherCredits)
+        .where(inArray(bookingVoucherCredits.bookingId, [booking.id, late!.id]));
+      expect(credits).toHaveLength(2);
+      expect(credits).toEqual(expect.arrayContaining([
+        expect.objectContaining({ bookingId: booking.id, amountCents: 6500 }),
+        expect.objectContaining({ bookingId: late!.id, amountCents: 600 }),
+      ]));
+      const [credited] = await db.select().from(posVouchers).where(eq(posVouchers.id, vouchers[1]!.id));
+      expect(credited).toMatchObject({ remainingCents: 7100, redeemedAt: null });
+      expect((await authed("get", "/api/me/bookings/" + late!.id + "/payment-history").set(ip)).body)
+        .toMatchObject({ voucherCreditCents: 600 });
+      expect((await authed("get", orgPath("/booking-calendar/" + late!.id + "/payments")).set(ip)).body)
+        .toMatchObject({ discountCents: 400, outstandingCents: 0 });
+      const third = await purchase({ ...winningData, idempotencyKey: randomUUID() });
+      expect(third.status).toBe(201);
+      const businessCancel = orgPath("/booking-calendar/" + third.body.id + "/status");
+      const businessCancelled = await Promise.all([1, 2].map(() => change("post", businessCancel, { status: "cancelled" })));
+      expect(businessCancelled.map(({ status }) => status)).toEqual([204, 204]);
+      expect((await db.select().from(posVouchers).where(eq(posVouchers.id, vouchers[1]!.id)))[0]?.remainingCents).toBe(7100);
+      expect((await db.select().from(bookingVoucherCredits).where(eq(bookingVoucherCredits.bookingId, third.body.id))))
+        .toEqual([expect.objectContaining({ amountCents: 6500 })]);
+
+      const promo = await purchase({ ...winningData, idempotencyKey: randomUUID(), voucherCode: "QA-CART-SAVE", expectedDueCents: 5500 });
+      expect(promo.status).toBe(201);
+      expect((await cancel(promo.body.id)).status).toBe(204);
+      expect((await db.select().from(bookingVoucherCredits).where(eq(bookingVoucherCredits.bookingId, promo.body.id)))).toEqual([]);
+
+      const due = await purchase({ ...winningData, idempotencyKey: randomUUID(), voucherCode: undefined, expectedDueCents: 6500 });
+      expect(due.status).toBe(201);
+      // A test fixture can complete an otherwise future visit to exercise settlement.
+      await db.update(reservations).set({ status: "completed" }).where(eq(reservations.id, due.body.id));
+      const settlementPath = orgPath("/booking-calendar/" + due.body.id + "/payments");
+      const settlement = { kind: "settlement", method: "simulated_card", amountCents: 6500, idempotencyKey: randomUUID() };
+      const recorded = await change("post", settlementPath, settlement);
+      expect(recorded.status).toBe(201);
+      expect((await paymentHistory(due.body.id)).body.payment).toMatchObject({ paymentStatus: "paid", paidCents: 6500, outstandingCents: 0 });
+      const reversal = { idempotencyKey: randomUUID(), amountCents: 6500, reason: "Synthetic reversal" };
+      const refundPath = settlementPath + "/" + recorded.body.id + "/refunds";
+      expect((await change("post", refundPath, reversal)).status).toBe(201);
+      expect((await change("post", refundPath, reversal)).status).toBe(200);
+      expect((await paymentHistory(due.body.id)).body.payment).toMatchObject({ paymentStatus: "refunded", refundedCents: 6500 });
+
+      const calendarList = () => authed("get", orgPath("/booking-calendar") + "?" + new URLSearchParams({
+        from: new Date(Date.now() - 86400000).toISOString(),
+        to: new Date(Date.now() + 8 * 86400000).toISOString(),
+      })).set(ip);
+      expect((await calendarList()).body).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: due.body.id, payment: expect.objectContaining({ paymentStatus: "refunded", refundedCents: 6500 }) }),
+        expect.objectContaining({ id: third.body.id, statusOrigin: "business" }),
+        expect.objectContaining({ id: promo.body.id, statusOrigin: "customer" }),
+      ]));
+      const rulesPath = orgPath("/locations/" + branch!.id + "/calendar-rules");
+      const closed = { fromDate: date, throughDate: date, kind: "closed" };
+      const special = { fromDate: date, throughDate: date, kind: "special", opens: "12:00", closes: "15:00" };
+      expect((await change("post", rulesPath + "/preview", closed, outsider)).status).toBe(403);
+      const statusPath = orgPath("/booking-calendar/" + due.body.id + "/status");
+      await db.update(reservations).set({ status: "confirmed" }).where(eq(reservations.id, due.body.id));
+      expect((await change("post", statusPath, { status: "no_show" })).status).toBe(409);
+      const preview = await change("post", rulesPath + "/preview", closed);
+      expect(preview.body).toMatchObject({ affectedCount: 1, appointments: [{ id: due.body.id }] });
+      expect((await change("post", rulesPath, { rule: closed, expectedAffectedCount: 0 })).status).toBe(409);
+      const closure = await change("post", rulesPath, { rule: closed, expectedAffectedCount: 1 });
+      expect(closure.status).toBe(201);
+      const specialPreview = await change("post", rulesPath + "/preview", special);
+      expect(specialPreview.status).toBe(200);
+      expect((await change("post", rulesPath, { rule: special, expectedAffectedCount: specialPreview.body.affectedCount })).status).toBe(201);
+      expect((await change("post", rulesPath + "/preview", special)).status).toBe(409);
+      const listing = await authed("get", rulesPath + "?fromDate=" + date + "&throughDate=" + date).set(ip);
+      expect(listing.body).toMatchObject({ rules: expect.arrayContaining([expect.objectContaining({ kind: "closed" }), expect.objectContaining({ kind: "special" })]) });
+      expect((await available({ bundleId: created.body.id })).body.slots).toEqual([]);
+      expect((await db.select().from(reservations).where(eq(reservations.id, due.body.id)))[0]?.status).toBe("confirmed");
+      expect((await authed("delete", rulesPath + "/" + closure.body.rule.id).set(ip)).status).toBe(204);
+      const specialSlots = (await available({ bundleId: created.body.id })).body.slots as { startsAt: string; endsAt: string }[];
+      expect(specialSlots.length).toBeGreaterThan(0);
+      const berlinTime = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
+      expect(specialSlots.every((slot) => berlinTime.format(new Date(slot.startsAt)) >= "12:00" &&
+        berlinTime.format(new Date(slot.endsAt)) <= "15:00")).toBe(true);
+      await db.update(reservations).set({ startsAt: new Date(Date.now() - 3 * 3600000), endsAt: new Date(Date.now() - 2 * 3600000) })
+        .where(eq(reservations.id, due.body.id));
+      const noShow = await Promise.all([1, 2].map(() => change("post", statusPath, { status: "no_show" })));
+      expect(noShow.map(({ status }) => status)).toEqual([204, 204]);
+      const events = await db.select().from(bookingEvents).where(and(eq(bookingEvents.bookingId, due.body.id), eq(bookingEvents.kind, "no_show")));
+      expect(events).toEqual([expect.objectContaining({ estimatedFeeCents: 10000 })]);
+      expect((await calendarList()).body).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: due.body.id, noShowFeeCents: 10000, status: "no_show" }),
+      ]));
+      expect((await db.select().from(auditEvents).where(and(eq(auditEvents.targetId, due.body.id),
+        eq(auditEvents.action, "booking.status.confirmed.no_show.business")))).length).toBe(1);
+      expect((await change("post", statusPath, { status: "completed", correctNoShow: true })).status).toBe(409);
+      await db.delete(appointmentRefunds).where(eq(appointmentRefunds.paymentId, recorded.body.id));
+      await db.delete(appointmentPayments).where(eq(appointmentPayments.id, recorded.body.id));
+      expect((await change("post", statusPath, { status: "completed", correctNoShow: true }, outsider)).status).toBe(403);
+      const correct = await Promise.all([1, 2].map(() => change("post", statusPath, { status: "completed", correctNoShow: true })));
+      expect(correct.map(({ status }) => status)).toEqual([204, 204]);
+      expect((await db.select().from(auditEvents).where(and(eq(auditEvents.targetId, due.body.id),
+        eq(auditEvents.action, "booking.status.no_show.completed.business")))).length).toBe(1);
+      expect((await db.select().from(appointmentPayments).where(eq(appointmentPayments.bookingId, due.body.id)))).toEqual([]);
+
+      expect((await change("put", path, { ...terms, priceCents: 8400 })).status).toBe(204);
+      expect((await available({ bundleId: created.body.id })).body.bundle.priceCents).toBe(8400);
+      expect((await quote()).body).toMatchObject({ priceCents: 8400, comparisonCents: 8000, savingsCents: null });
+      await db.update(locations).set({ differentialPricing: true }).where(eq(locations.id, branch!.id));
+      expect((await quote()).body).toMatchObject({ priceCents: 8400, comparisonCents: null, savingsCents: null });
+      await db.update(serviceVariants).set({ archived: true }).where(eq(serviceVariants.id, variant!.id));
+      expect((await catalog()).body).toEqual([]);
+      expect((await quote()).status).toBe(404);
+      expect((await change("put", path, { active: false })).status).toBe(204);
+    } finally {
+      const bookings = await db.select({ id: reservations.id }).from(reservations).where(eq(reservations.locationId, branch!.id));
+      if (bookings.length) {
+        const ids = bookings.map(({ id }) => id);
+        const payments = db.select({ id: appointmentPayments.id }).from(appointmentPayments).where(inArray(appointmentPayments.bookingId, ids));
+        await db.delete(appointmentRefunds).where(inArray(appointmentRefunds.paymentId, payments));
+        await db.delete(appointmentPayments).where(inArray(appointmentPayments.bookingId, ids));
+        await db.delete(reservations).where(inArray(reservations.id, ids));
+      }
+      vi.unstubAllEnvs();
+      if (emailProfile) await db.update(users).set(emailProfile).where(eq(users.id, ownerId));
+      await db.delete(posVouchers).where(inArray(posVouchers.id, vouchers.map(({ id }) => id)));
+      await db.delete(employeeServices).where(eq(employeeServices.employeeId, professional!.id));
+      await db.delete(employees).where(eq(employees.id, professional!.id));
+      await db.delete(serviceVariants).where(eq(serviceVariants.id, variant!.id));
+      await db.delete(locations).where(eq(locations.id, branch!.id));
+    }
+  });
+
   it("limits radius searches to nearby public coordinates and sorts by distance", async () => {
     const place = { organizationId: orgId, categoryId, name: "Geo QA", description: "", city: "Geo QA",
       district: "", address: "QA", postalCode: "00001", imageKey: "illustration", published: true };

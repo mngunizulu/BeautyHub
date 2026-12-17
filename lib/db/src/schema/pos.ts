@@ -11,11 +11,23 @@ export const posVouchers = pgTable("pos_vouchers", {
   isGift: boolean("is_gift").notNull().default(false),
   loyaltyOnly: boolean("loyalty_only").notNull().default(false),
   discountCents: integer("discount_cents").notNull(),
+  remainingCents: integer("remaining_cents"),
   expiresAt: timestamp("expires_at", { withTimezone: true }),
   redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
 }, (table) => [
   unique("pos_voucher_org_code_unique").on(table.organizationId, table.code),
   check("pos_voucher_positive", sql`${table.discountCents} > 0`),
+  check("pos_voucher_remaining", sql`${table.remainingCents} is null or
+    (${table.isGift} and ${table.remainingCents} between 0 and ${table.discountCents})`),
+]);
+
+export const bookingVoucherCredits = pgTable("booking_voucher_credits", {
+  bookingId: uuid("booking_id").primaryKey().references(() => reservations.id, { onDelete: "cascade" }),
+  voucherId: uuid("voucher_id").notNull().references(() => posVouchers.id),
+  amountCents: integer("amount_cents").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  check("booking_voucher_credit_positive", sql`${table.amountCents} > 0`),
 ]);
 
 export const appointmentPayments = pgTable("appointment_payments", {

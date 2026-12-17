@@ -5,6 +5,7 @@
  * BeautyHub Stage 1 API. Public development catalog; bookings and account activation are deferred.
  * OpenAPI spec version: 0.1.0
  */
+import type { BusinessReviewSummary } from './businessReviewSummary';
 
 export interface Business {
   /** @nullable */
@@ -19,6 +20,7 @@ export interface Business {
   district: string;
   address: string;
   postalCode: string;
+  reviewSummary?: BusinessReviewSummary;
   categorySlug: string;
   categoryName: string;
   /** @nullable */
