@@ -1,5 +1,146 @@
 # Test report
 
+## Phase 7 · Nur-Lese-Vorschau für Firmen-Trials am 18. Dezember 2026
+
+- Die Vorschau unter `/admin/betriebe` liest genehmigte Vollanträge, Trial-Historie, hinterlegten Abostatus und Standortanzahl in Seiten von 20 Betrieben. Die API liefert interne IDs, Zählwerte und Prüfgründe. Bürgerliche Namen, Anschriften, Registerangaben und Kontaktdaten werden dabei nicht ausgegeben.
+- Bei Einzelunternehmen und GbR sind Angaben zu Name und Anschrift ein Prüfanlass. Vollständigkeit des bürgerlichen Namens, Zuordnung der Anschrift und Echtheit des Nachweises bleiben manuell zu prüfen. Das Repository hat derzeit keinen eigenständigen Nachweisstatus für Firmenidentitäten. Vorhandene Selbstauskünfte gelten daher als ungeprüft. Fehlende Trial-Historie und mehrere Trial-Einträge eines Betriebs erhalten eigene Hinweise.
+- Im lokalen Desktop-Chromium mit Clerk-Development-Plattformadmin geprüft. Ein Betrieb mit zwei Filialen und einem historischen Trial erschien einmal. Ein Betrieb mit aktuellem Trial-Status ohne Historieneintrag wurde zur manuellen Prüfung markiert. 22 synthetische Betriebe wurden über zwei Seiten ohne Duplikate geladen. Gast erhielt HTTP 401, ein Privatkonto HTTP 403 und ein ungültiger Cursor HTTP 400. Die Vorschau hat die Prüfsummen von Organisationen, Standorten, Anträgen, Abos und Tarifhistorie nicht verändert.
+- 91 automatisierte Tests, Typecheck, gezieltes ESLint und lokaler Docker-Produktionsbuild bestanden. Der isolierte Stack wurde entfernt. Keine neue Migration, keine Trial-Sperre und kein Render-Deployment.
+
+## Phase 7 · Cookie-Auswahl am 18. Dezember 2026
+
+- Die deutsch- und englischsprachige Cookie-Auswahl bietet gleichwertige Schaltflächen zum Ablehnen und Erlauben. Über die Cookie-Einstellungen im Footer lässt sich die Entscheidung später ändern. BeautyHub speichert die Wahl pro Browser in `localStorage`.
+- Google Fonts ist der konkret geprüfte optionale externe Dienst. Das Startdokument enthält dafür keine Stylesheet- oder Preconnect-Links mehr. Bei Ablehnung und ohne Auswahl verwendet die Seite vorhandene Systemschrift-Fallbacks. Mit aktiver Zustimmung fügt sie das Stylesheet hinzu. Widerruf entfernt es und weitere Seitenaufrufe lösen keinen neuen Abruf aus.
+- In Desktop- und Mobile-Chromium geprüft. Erstbesuch ohne optionalen Abruf, Ablehnung über Neuladen hinweg, nachträgliche Zustimmung mit beobachtetem Abruf, erneut gespeicherte Zustimmung, Widerruf mit entferntem Stylesheet und anschließender Navigation ohne neuen Abruf. Die Antworten der Google-Font-Domains wurden kontrolliert simuliert. Der englische Dialog lässt sich per Escape schließen, ohne eine Wahl zu speichern. Nach einer Änderung kehrt der Fokus zum Footer-Button zurück.
+- 18 Playwright-Fälle bestanden, darunter vier Cookie-Fälle und 14 öffentliche Regressionen für Suche, Navigation, Tastaturbedienung und den Clerk-Anmeldeeinstieg. Docker-Produktionsbuild, Frontend-Typecheck, gezieltes ESLint und `git diff --check` bestanden. Die Prüfung umfasst die aktuell eingebundene optionale Schriftquelle und die Auswahloberfläche.
+- Die separate AGB-Abnahme der Privatregistrierung und die Render-Wiederherstellung bleiben offen. Kein Render-Deployment.
+
+## Phase 7 · Mastercard-Webhook und Wiederholung am 18. Dezember 2026
+
+- In Desktop-Chromium wurde ein neuer Mastercard-Testkauf mit dem Starter-Tarif im gehosteten Stripe Checkout durchgeführt. Die Admin-Freigabe löste die erste Testzahlung von 39,99 € aus. Stripe CLI lief mit demselben Sandbox-Schlüssel wie die lokale BeautyHub-API. Ein temporärer Loopback-Relay leitete den unveränderten Webhook-Body und seine Stripe-Signatur an BeautyHub weiter.
+- Stripe lieferte `checkout.session.completed` und `payment_intent.succeeded`. BeautyHub antwortete auf beide mit HTTP 204. Das originäre Zahlungsereignis wurde zusätzlich aus der Stripe-Sandbox-API abgerufen und über die PaymentIntent-ID und die Zahlungs-ID dem geprüften Betriebsantrag zugeordnet. BeautyHub meldete `paid`, die kostenpflichtige Gutschein-API war verfügbar und der Standort blieb unveröffentlicht.
+- Derselbe signierte `payment_intent.succeeded`-Body wurde zweimal gleichzeitig an den lokalen Webhook-Endpunkt gesendet. Beide Wiederholungen erhielten HTTP 204. Vor und nach der Wiederholung gab es für den isolierten Testkunden genau einen Stripe PaymentIntent, eine erfasste Mastercard-Testbelastung über 39,99 € und einen lokalen Audit-Eintrag `stripe_test_paid`. Die Stripe-Referenzen blieben gleich. Keine Doppelbelastung beobachtet.
+- Die Webhook-Verarbeitung und der normale Zahlungsabgleich durch den Worker konnten beim ursprünglichen Ereignis gleichzeitig laufen. Der Test belegt die Zustellung, Annahme und idempotente Wiederholung sowie den konsistenten Zahlungsstatus. Welcher Prozess den ersten Statuswechsel geschrieben hat, wurde nicht isoliert.
+- Der lokale Teststack, der Listener und die temporären Clerk-Testidentitäten wurden entfernt. Kein Anwendungscode geändert. Kein Render-Deployment und keine reale Abbuchung. Die Privatregistrierung wartet auf die AGB-URL, und der Render-Restore bleibt separat offen. [Offene Punkte](TODO.md)
+
+## Phase 7 · Mastercard im Stripe-Sandbox-Browserlauf am 18. Dezember 2026
+
+- Der erste Lauf erhielt HTTP 502 beim Anlegen der Checkout-Sitzung. Eine isolierte Stripe-Sandbox-Anfrage zeigte die Ursache. Die Sandbox aktiviert Managed Payments standardmäßig und Stripe lehnt damit Checkout-Sitzungen im Modus `setup` ab. BeautyHub setzt jetzt `managed_payments[enabled]=false` für diese Setup-Anfrage. Die Stripe-Kontoeinstellungen wurden nicht geändert. Die bestehende Integrationsprüfung prüft den Parameter für Karte und SEPA.
+- **Browserlauf bestanden.** In Desktop-Chromium wurde ein neuer Betriebsantrag über eine echte Clerk-Development-Einladung eingereicht. Gehostetes Stripe Checkout nahm die offizielle Mastercard-Testkarte an. Der Rücksprung zu BeautyHub zeigte die hinterlegte Zahlungsmethode im Status `ready`. Vor der Admin-Freigabe war kein Betrieb angelegt. Nach Freigabe wurde das Dashboard geöffnet, der Zahlungsstatus erreichte `paid`, die kostenpflichtige Gutschein-API antwortete mit HTTP 200 und das Profil blieb unveröffentlicht. [Stripe-Testkarten](https://docs.stripe.com/testing#cards)
+- Eine separate erfolgreiche Webhook-Zustellung wurde im Browserlauf nicht nachgewiesen. Der Stripe-CLI-Listener war bereit und der Test bestätigte den Zahlungsstatus in BeautyHub. Die automatisierten Tests decken Signaturprüfung und wiederholte Webhook-Ereignisse ab.
+- Frischer Docker-Build, 90 automatisierte Tests mit isoliertem PostgreSQL 17 und gezieltes ESLint bestanden. Temporäre lokale Container, Volumes und Clerk-Testidentitäten wurden entfernt. Privatanmeldung DE/EN bleibt bis zu den freigegebenen AGB ausstehend. Die URL wird in [TODO.md](TODO.md) nachgetragen. Kein Render-Deployment. Die Render-Wiederherstellung bleibt separat offen.
+
+## Phase 7 · Registrierung und Mastercard am 18. Dezember 2026
+
+- **Privatregistrierung in Desktop-Chromium, Deutsch und Englisch.** Mit jeweils einer neuen Clerk-Development-Testadresse wurde ein zu kurzes Passwort abgelehnt. Die E-Mail-Adresse blieb im Formular erhalten. Die lokalisierte Eingabe für den E-Mail-Code erschien, Clerk bestätigte die Testadresse und leitete zu `/konto` weiter. In beiden Durchläufen fehlte im Registrierungsformular das Feld für die AGB-Zustimmung. Clerk meldete keinen Annahmezeitpunkt. BeautyHub lehnte `GET /api/me` mit HTTP 403 und `LEGAL_ACCEPTANCE_REQUIRED` ab. Die Erstnutzung des Privatkontos und die Marketingwahl im Profil bleiben für neu registrierte Konten in dieser Konfiguration unbestätigt.
+- **Geschäftsregistrierung in Desktop-Chromium.** Nach Setzen von `BEAUTYHUB_ONBOARDING_APP_URL=http://localhost:18094` im isolierten Stack funktionierten Erstantrag, Admin-Einladung, echte Clerk-Development-Registrierung mit Passwort und Vollantrag. Die Zahlungsstatus-API meldete `submitted` und `enabled: false`. Die Zahlungsseite zeigte die fehlende Stripe-Testkonfiguration, und der Freigabeversuch des Admins lieferte HTTP 409.
+- **Mastercard.** Im lokalen Stack fehlten die Stripe-Testzugangsdaten. Gehosteter Checkout, Mastercard-Testautorisierung und Zahlungsbestätigung bleiben offen. Die vollständige API-Integrationsdatei bestand mit 51 Tests unter PostgreSQL 17. Der enthaltene Kartentest simuliert die Stripe-Schnittstelle und prüft unter anderem die Belastung erst nach Admin-Freigabe, eine erforderliche Kartenbestätigung und die Freischaltung nach bestätigter Zahlung. Er belegt keinen Durchlauf mit einer Mastercard im gehosteten Stripe-Checkout.
+- Für die Wiederholung der Privatregistrierung braucht die Clerk-Development-Instanz die ausdrückliche Zustimmung zu den freigegebenen Rechtstexten im Registrierungsdialog. Für Mastercard braucht der isolierte Stack die Stripe-Testschlüssel und den Test-Webhook wie im Projektstatus beschrieben. Die Clerk-Instanzkonfiguration wurde in dieser Prüfung nicht geändert. [Clerk-Dokumentation zur Zustimmung](https://clerk.com/docs/guides/secure/legal-compliance)
+- Lokale Testdaten, temporäre Clerk-Development-Identitäten und abgefangene E-Mails. Kein Live-Versand, keine reale Abbuchung und kein Render-Deployment. Die Render-Wiederherstellung bleibt separat offen.
+
+## Phase 7 · Lokaler Abschlusslauf am 18. Dezember 2026
+
+**Ergebnis.** Der lokale Abschlusslauf ist durchgeführt. Die geprüfte Regression ist grün. Die vollständige Abnahme nach Originalplan bleibt wegen der unten aufgeführten Anforderungen offen. Die Wiederherstellung auf Render bleibt ein separater Nachweis.
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Automatisierte Regression | 90 Tests in sechs Dateien mit frischem PostgreSQL 17 und Migration 0071, dazu `pnpm lint` und `pnpm typecheck` bestanden. Die Suite prüft unter anderem Rollen und Mandantengrenzen, Tarife und Bestandsschutz, Kalendersperren, Status und No-Show, Paketpreise, Gutscheinguthaben, Zahlungen und Webhooks. |
+| Lokaler Produktionsbuild und Start | Frische Docker-Compose-Images gebaut, Migration erfolgreich, Startseite HTTP 200 und API-Datenbankstatus `connected`. Vite meldete Sourcemap-Warnungen. |
+| Öffentlicher Browserlauf | 14 Fälle in Desktop- und Mobile-Chromium bestanden. Geprüft wurden Suche, Filter und leere Trefferlisten, Profilnavigation, Sprachwechsel beim Clerk-Login, Tastaturnavigation und geschützte APIs. |
+| Angemeldeter Browserlauf | Vier Mobile-Chromium-Fälle mit getrennten Clerk-Development-Konten bestanden. Kundenbuchung mit mehreren Leistungen, Umbuchung und Storno im Betriebskalender, Galerie-Upload, Favoriten, Kategorien und Leistungsgruppen einschließlich Fachkraft und Variante. Im Browser des Inhabers zusätzlich Belegerstellung, eigene Berichtsspalte und Audit-Eintrag geprüft. |
+| Standort und Tablet | Chromium bei 820 × 1180 ohne horizontalen Überlauf. Bei verweigertem Standort erschien die manuelle Stadtauswahl als Alternative. Bei freigegebenem Teststandort blieben im 5-km-Umkreis nur nahe Treffer. Die PLZ-API lieferte zwei Ortsteiloptionen für dieselbe synthetische PLZ, eine leere Liste für eine unbekannte PLZ und HTTP 400 bei ungültigem Format. |
+| Betriebsantrag | Browser lehnte eine ungültige PLZ ab. Die API lehnte eine ungültige Telefonnummer ab. Eingaben blieben erhalten, korrigierter Antrag mit zwei Kategorien und zwei Standorten lieferte HTTP 202. Wiederholung mit derselben Request-ID lieferte dieselbe Vorgangsnummer. |
+| Vorliegende lokale Nachweise | Gleichzeitige Buchung ergab genau einen Erfolg und einen HTTP-409-Konflikt mit aktualisierter Zeitauswahl. Der Zeitraster-Cache ließ frische Verfügbarkeit nach Buchung, Umbuchung und Storno abrufen. Frühere Läufe dokumentieren E-Mails in DE/EN, Erinnerung nach Umbuchung, Unterdrückung nach Storno, Retry bis zum endgültigen Fehler und Marketing-Abmeldung sowie den lokalen PostgreSQL-Restore. |
+
+**Offene Punkte aus dem Originalplan**
+
+- Versionierte Registrierungs-AGB mit serverseitigem Akzeptanznachweis und änderbare Cookie-Einwilligung sind nicht vollständig umgesetzt. Der bestehende Vorschau-Vertrag des Betriebsantrags deckt den Registrierungsnachweis nur teilweise ab. Für die endgültige Abnahme werden freigegebene Rechtstexte benötigt. Die getrennte Marketingwahl bei der Registrierung und der E-Mail-Verifizierungscode in beiden Sprachen wurden im Abschlusslauf nicht Ende zu Ende nachgewiesen.
+- Firmenbezogene Trial-Dubletten sind offen. Die getestete Request-ID schützt die Wiederholung desselben Antrags. Für eine firmenbezogene Prüfung braucht es ein freigegebenes, verifiziertes Firmenmerkmal. Die Aufnahme mehrerer Standorte und bestehende Standortrechte sind separat geprüft.
+- Der optionale grobe IP-Standortfallback ist im aktuellen Suchablauf nicht vorhanden. Der Browser-Nachweis umfasst Gerätestandort und manuelle Stadtauswahl. Mehrdeutige PLZ wurden über die API geprüft.
+- Für Mastercard liegt der automatisierte Nachweis an der simulierten Stripe-Schnittstelle vor. Der gehostete Stripe-Testcheckout ist bisher Ende zu Ende für SEPA dokumentiert. Eine entsprechende Mastercard-Browserprobe steht aus.
+- Die Wiederherstellung auf Render bleibt separat offen. Der lokale Restore ist weiter unten dokumentiert.
+
+Der Abschlusslauf verwendete isolierte lokale Datenbanken, synthetische Testdaten und temporäre Clerk-Development-Testkonten. Testcontainer und Testvolumes wurden entfernt. Es gab keinen Live-Versand, keine Änderung an Bestandskonten und kein Render-Deployment.
+
+## Phase 7 · Gleichzeitige Buchung desselben Termins
+
+- Zwei getrennte Privatkonten wählten in Desktop-Chromium denselben freien Startzeitpunkt bei derselben Fachkraft und dieselben beiden Leistungen. Beide Browseranfragen wurden erst freigegeben, als beide Buchungsformulare abgeschickt waren. Der Test lief in einem isolierten Docker-Compose-Stack mit der aktuellen API und Testkonten in Clerk Development.
+- Eine Anfrage lieferte HTTP 201 und bestätigte den Termin. Die andere lieferte HTTP 409. In PostgreSQL wurde für die Fachkraft und den Zeitraum genau eine bestätigte Buchung gefunden. Genau eine Buchung hielt das betroffene Personalintervall.
+- Das zweite Browserfenster zeigte den Buchungskonflikt und forderte automatisch die Verfügbarkeit erneut an. Die belegte Startzeit fehlte anschließend in der API-Antwort und im Dropdown. Andere freie Zeiten waren weiterhin auswählbar.
+- Die lokale Browserprobe bestand. Temporäre Container und Volumes wurden entfernt. Keine Änderung am Anwendungscode und kein Render-Deployment.
+
+## Phase 7 · Karte in der Ergebnisliste bei Bedarf laden
+
+- In der mobilen Listenansicht der Services-Suche wird Leaflet erst beim Öffnen der Karte angefordert. Auf dem Desktop lädt die Karte weiterhin automatisch. Eine einmal geöffnete Karte bleibt beim Wechsel zurück zur Liste erhalten.
+- Der eigene JavaScript-Chunk der Services-Suche sank im lokalen Produktionsbuild von 161.162 auf 9.991 Byte bzw. gzip von 47.986 auf 4.093 Byte. Karten-JavaScript (44.643 Byte gzip) und Karten-CSS (rund 6,46 kB gzip) liegen separat und werden bei Bedarf geladen. Das sind Asset-Größen, keine gemessenen Ladezeiten.
+- Netzwerkprüfung in Mobile-Chromium: kein Karten-JavaScript in der Listenansicht, genau ein Abruf beim Öffnen, erneutes Umschalten ohne weiteren Abruf. Kartenmarkierung und Ergebnisliste teilten ihre Auswahl. Desktop-Chromium lud die Karte automatisch, und der Klick auf den Pin wählte den passenden Listeneintrag. Kartenkacheln wurden im Test simuliert.
+- 14 öffentliche Browserfälle auf Desktop und Mobilgeräten, beide zusätzlichen Kartenprüfungen, Produktionsbuild, Frontend-Typecheck und gezieltes ESLint bestanden. Kein Render-Deployment.
+
+## Phase 7 · Terminverfügbarkeit im Browser mit Zeitraster-Cache
+
+- Angemeldeter Desktop-Chromium-Lauf mit zwei getrennten Privatkonten und der aktuellen API im selben lokalen Prozess. Die Beobachtersitzung blieb auf der Ergebnisansicht und fragte nach jeder Änderung denselben Tag und dieselben beiden Leistungen neu ab.
+- Die Buchung entfernte die gewählte Startzeit und eine überlappende Startzeit aus der beobachteten Liste. Bei der Umbuchung erschienen beide frei gewordenen Zeiten wieder, während die neue Startzeit verschwand. Nach dem Storno war die komplette ursprüngliche Liste wieder verfügbar.
+- Geprüft wurde die serverseitige Aktualität bei erneuter Verfügbarkeitsabfrage. Keine Änderung an Bestandsdaten und kein Render-Deployment.
+
+## Phase 7 · Endgültige E-Mail-Fehler und Zeitraster der Terminsuche
+
+- Ein simulierter Anbieter hat fünf aufeinanderfolgende Zustellversuche abgelehnt. Die Testuhr wurde auf Minute 0, 1, 3, 7 und 15 gesetzt. Nach dem fünften Fehler blieb der Datensatz bei fünf Versuchen mit Status `failed` und ohne Zustellzeitpunkt. Der Worker wählte ihn weder zum früher rechnerisch möglichen sechsten Termin (Minute 31) noch einen Tag später aus, auch als wieder ein funktionierender Testanbieter bereitstand.
+- Die Aktualisierung berechnet jetzt nur noch für ausstehende Nachrichten einen neuen Zeitpunkt. Bei endgültigen Fehlern bleibt der Zeitpunkt des letzten geplanten Versuchs erhalten. Bestehende Nachrichten wurden nicht umgeschrieben. Es gab keinen Live-Versand und kein Render-Deployment.
+- Die Terminsuche speichert bis zu 64 unveränderliche Zeitraster nach Datum und Zeitzone pro Prozess. Der Cache enthält keine Termine, Verfügbarkeiten oder Mandantendaten. Der erneute Abruf der aktuellen Buchungsdaten bleibt Bestandteil der Verfügbarkeitsprüfung.
+- Im lokalen Mikrobenchmark lieferten 180 wiederholte Aufrufe für drei bereits abgefragte Berliner Kalendertage dieselben 259.200 Minuten. Die Rasterberechnung sank von rund 2,24 Sekunden auf weniger als 1 Millisekunde bei Cache-Treffern. Der Benchmark misst ausschließlich diese Funktion, keine Endpunkt- oder Browserlatenz. Die Tests für den Wechsel zur Sommer- und Winterzeit blieben grün.
+- 90 Tests in sechs Dateien bestanden mit isoliertem PostgreSQL 17 und Migration 0071. API-Typecheck, ESLint und Diff-Prüfung bestanden. Zwei fehlende Variantenfelder in einem vorhandenen synthetischen Testtermin wurden für den Typecheck ergänzt.
+
+## Phase 7 · E-Mail-Wiederholung und Marketing-Abmeldung
+
+- Im PostgreSQL-Integrationstest schlug der erste Zustellversuch beim simulierten Anbieter absichtlich fehl. Die Nachricht blieb mit einem Fehlversuch und einer Wartefrist von 60 Sekunden in der Warteschlange. Kurz vor Ablauf wurde der Testsender nicht aufgerufen. Genau zum Fälligkeitszeitpunkt liefen zwei Worker gleichzeitig. Der Testsender erhielt dieselbe Nachricht mit derselben Ereignis-ID genau einmal. Der Datensatz stand anschließend auf zugestellt mit insgesamt zwei Versuchen. Die Testuhr wurde explizit vorgerückt.
+- Der Integrationstest bestätigte auch, dass eine bereits eingeplante Werbe-Folge-E-Mail nach dem Widerruf für den Betrieb bei Fälligkeit verworfen wurde. Der Testsender wurde für diese Nachricht nicht aufgerufen. Eine neue Kampagnen-Testaufzeichnung enthielt den abgemeldeten Kontakt nicht.
+- Im angemeldeten Desktop-Browser wurde die Einwilligung im Kundenprofil erteilt, eine Kampagne mit einem Testempfänger aufgezeichnet und die Einwilligung wieder entzogen. Die Abmeldung blieb nach dem Neuladen erhalten. Die nächste Kampagnen-Testaufzeichnung enthielt null Empfänger.
+- `pnpm test` mit isoliertem PostgreSQL 17 und Migration 0071 ergab 89 bestandene Tests in sechs Dateien. Die Browserprobe lief auf einem separaten lokalen Compose-Stack. Kampagnen wurden ausschließlich lokal aufgezeichnet. Kein Live-Versand und kein Render-Deployment.
+
+## Phase 7 · Erinnerungen nach Umbuchung und Storno
+
+- Im angemeldeten Desktop-Chromium mit einer temporären Clerk-Development-Kundensitzung, isoliertem PostgreSQL und lokalem Mail-Capture einen Termin gebucht, auf einen anderen Tag umgebucht und anschließend storniert. Buchungs-E-Mails und optionale Erinnerungen waren aktiv.
+- Nach der Buchung lag genau eine ausstehende Erinnerung für 24 Stunden vor Beginn vor. Die Umbuchung entfernte diesen Eintrag und erzeugte genau eine neue Erinnerung mit eigener Ereignis-ID, 24 Stunden vor dem neuen Termin. Der Kalenderanhang behielt dieselbe Buchungs-ID und enthielt die aktualisierte Start- und Endzeit sowie Revision 1.
+- Nach dem Browser-Storno war kein Erinnerungseintrag mehr in der Versandwarteschlange. Der lokale Worker verarbeitete die Storno-E-Mail. Für beide Erinnerungs-IDs waren keine Capture-Dateien vorhanden. Die zukünftigen Versandzeitpunkte wurden über die gespeicherten Zeitpunkte geprüft.
+- Der Lauf bestand. Die temporären Container und Volumes wurden entfernt. Es gab keinen externen Mailversand, keine Änderung am Anwendungscode und kein Render-Deployment.
+
+## Phase 7 · Umbuchungs-E-Mails und Kundenprofil
+
+- Angemeldeter Desktop-Chromium-Lauf mit temporärem Clerk-Development-Kunden, isoliertem PostgreSQL und E-Mail-Capture. Im neuen Kundenprofil waren Deutsch, Buchungs-E-Mails und optionale E-Mail-Benachrichtigungen voreingestellt.
+- Die erste Umbuchung erzeugte genau eine lokale Nachricht mit dem Betreff „Termin umgebucht“. Nach Umstellung der E-Mail-Sprache auf Englisch und separater Abwahl optionaler Erinnerungen blieben die Einstellungen nach einem Reload erhalten. Die zweite Umbuchung erzeugte „Appointment rescheduled“. Für sie wurde keine Erinnerung eingeplant.
+- Beide Capture-Dateien enthielten die zutreffende HTML-Sprache, lokalisierten Nachrichtentext und Verwaltungslink. Beide Kalenderanhänge verwendeten dieselbe Buchungs-ID sowie die jeweils aktualisierte Start- und Endzeit. Die Kalenderrevisionen stiegen von 1 auf 2. Buchungs-ID und Preis blieben bei den Umbuchungen erhalten.
+- Nach Deaktivierung der Buchungs-E-Mails bei wieder aktivierten optionalen Erinnerungen blieben beide Einstellungen nach Reload gespeichert. Die dritte Umbuchung war erfolgreich und legte keinen weiteren Benachrichtigungseintrag an. Ergebnis: drei Umbuchungen und zwei erfasste Umbuchungs-E-Mails.
+- Der vollständige Lauf bestand nach Korrekturen am lokalen Testaufbau für Profil- und Dropdown-Selektoren sowie an der initialen Verfügbarkeitsabfrage. Keine Änderung am Anwendungscode. Kein externer Mailversand und kein Render-Deployment.
+
+## Phase 7 · Paket-Checkout und Buchungs-E-Mails — 2026-12-18
+
+- Der gespeicherte Desktop-Chromium-Regressionsfall bestand mit getrennten Clerk-Development-Konten als Betriebsinhaber und Privatkunde. Geprüft wurden zwei Leistungen mit 80 € Einzelpreissumme, ein Paketpreis von 65 €, ein 10-€-Rabatt mit Vorschau auf 55 € sowie das Entfernen des Codes.
+- Bei der bestätigten Paketbuchung mit einem 75-€-Wertgutschein blieben 10 € Guthaben und 0 € offen. Ein fristgerechtes Storno und dessen HTTP-Wiederholung führten zu genau einer Gutschrift von 65 €. Guthaben und Zahlungsverlauf zeigten anschließend 75 € bzw. die Gutschrift von 65 €.
+- Im lokalen Capture-Provider lagen genau eine deutsche Bestätigung und eine deutsche Storno-E-Mail vor. Betreff, Testempfänger und Kalenderstatus wurden in den erzeugten Dateien geprüft. Es gab keinen echten Versand oder Zahlungseinzug.
+- Ein erster Vorlauf scheiterte nach erfolgreicher Buchung an einem Testhelfer, der eine leere HTTP-204-Antwort als JSON behandelte. Die korrigierte Browserprobe und der gespeicherte Test bestanden.
+
+## Phase 7 · Paketprofil und nachgeladene Clerk-Sprachen — 2026-12-18
+
+- Die Sourcemap des lokalen Vite-Produktionsbuilds ordnete dem Einstiegsskript rund 175 kB React DOM, 173 kB Clerk-Sprachdaten, 100 kB Workspace-Code, 66 kB Clerk React und 33 kB TanStack Query Core zu. Das sind Näherungswerte für minifizierten Code, keine getrennt gemessenen gzip-Anteile.
+- Der Einstieg lädt die Clerk-Sprachpakete für öffentliche Seiten nicht mehr. Deutsch und Englisch sind getrennte Chunks. Authentifizierungsformulare und der Kontobereich warten auf die gewählte Sprache. Sprachpakete haben einen eigenen Cache, unabhängig von personenbezogenen API-Daten.
+- Statisches JavaScript laut Manifest im identischen lokalen Produktionsbuild mit Sourcemaps: 762.433 → 589.733 Byte, gzip 239.613 → 196.041 Byte. Die Reduktion beträgt 43.572 Byte gzip bzw. 18,2 %. Das deutsche Paket umfasst beim Nachladen rund 19,6 kB gzip, das englische 24,1 kB gzip. Die Größenwarnung oberhalb von 500 kB bleibt sichtbar. Die Messung betrifft Asset-Größen und misst keine Seitenladezeit.
+- 14 öffentliche Browserfälle auf Desktop und Mobilgeräten bestanden. Darin enthalten sind Anmeldung und Registrierung sowie der Wechsel Deutsch → Englisch → Deutsch direkt im Clerk-Anmeldeformular.
+
+- Im Browser-Netzwerk geprüft: Die Startseite fordert keines der beiden Clerk-Sprachpakete an. Beim Aufruf der Anmeldung wird Deutsch geladen. Der Wechsel zu Englisch fordert erst dann den englischen Chunk an.
+- Vier weitere angemeldete Mobilbrowserfälle bestanden, ebenso die separate Inhaberprüfung für Gutscheinverkauf, Bericht und Audit. Frontend-Typecheck, ESLint und Diff-Prüfung bestanden.
+
+## Phase 7 · JavaScript für den Startseitenaufruf — 2026-12-18
+
+- Anmeldung, Registrierung, Betriebsantrag und Systemseite werden erst bei Aufruf ihrer Routen geladen. Die vorhandene Ladeanzeige und Fehlerbehandlung gelten auch für diese Routen.
+- Derselbe Vite-Produktionsbuild mit aktiviertem Manifest ergab für das Einstiegsskript und seine statisch importierten JavaScript-Dateien 782.418 gegenüber 762.390 Byte. Gzip ergab 246.589 gegenüber 239.578 Byte. Die Einsparung beträgt 7.011 Byte gzip, rund 2,8 Prozent. Die Messung erfasst Asset-Größen und keine Ladezeit im Netzwerk. Das Hauptbundle liegt weiterhin über Vites Warnschwelle. Frontend-Typecheck bestanden.
+
+- 12 öffentliche Playwright-Fälle auf Desktop und Mobilgeräten sowie vier weitere Fälle im angemeldeten Mobilbrowser bestanden. Abgedeckt waren die nachgeladenen Anmelde-, Registrierungs- und Betriebsantragsseiten, Suche, Buchung, Galerie und Favoriten, Kategorien und Leistungsgruppen. ESLint für die Routing-Datei bestand.
+- Ein kombinierter Vorlauf scheiterte an absichtlich für die Buchungsprobe veränderten Demodaten und traf beim Galerie-Test das API-Anfragelimit. Die Wiederholungen mit getrennten lokalen Compose-Projekten waren grün.
+
+## Phase 7 · Render-Wiederherstellungsprobe
+
+Im angemeldeten Render-Workspace wurde eine separate kostenlose PostgreSQL-Testinstanz für die Wiederherstellung beantragt. Render lehnte die Anlage ab, weil im Workspace bereits eine aktive kostenlose Datenbank vorhanden ist. Die Wiederherstellungsprobe in der Zielumgebung wurde daher nicht ausgeführt. Der lokale Restore- und Upgrade-Nachweis steht im folgenden Abschnitt. Die bestehende Datenbank und die laufende Vorschau wurden nicht verändert. Phase 7 bleibt für die Wiederherstellungsprobe auf Render offen.
+
 ## Phase 7 · Wiederherstellung und Startprüfung — 2026-12-18
 
 - PostgreSQL-17-Sicherung auf Stand 0069 im Custom-Format erstellt, in eine separate Datenbank eingespielt und mit der regulären Migration zweimal bis 0071 aktualisiert. Der Zeilenvergleich für synthetische Konten, Mitgliedschaften, CRM-Freigaben, Gutscheinrestguthaben, Standorte, Leistungen und Abonnements war identisch. Geprüft wurden 72 Migrationseinträge und zwei leere additive Tabellen.

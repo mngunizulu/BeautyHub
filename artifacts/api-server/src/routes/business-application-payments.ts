@@ -68,7 +68,7 @@ applicationPaymentsRouter.post(path + "/setup", rateLimit({ windowMs: 3600000, l
   }
   const callback = new URL("/betriebsantrag/zahlung/" + id, config.origin).href;
   const session = await stripeRequest("checkout/sessions", setupSession, {
-    mode: "setup", customer, currency: "eur", "payment_method_types[0]": payment.method,
+    mode: "setup", customer, currency: "eur", "payment_method_types[0]": payment.method, "managed_payments[enabled]": "false",
     "metadata[beautyhub_payment]": payment.id, success_url: callback + "?session_id={CHECKOUT_SESSION_ID}", cancel_url: callback,
   }, "beautyhub-test-setup-" + payment.id + "-" + data.requestId);
   if (!session.url || new URL(session.url).origin !== "https://checkout.stripe.com") throw new HttpError(502, "Stripe-Testlink fehlt.");

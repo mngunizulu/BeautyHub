@@ -307,6 +307,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           if (endpoint === "/v1/checkout/sessions" || endpoint.endsWith("/" + sessionId)) {
             if (options?.method === "POST") {
               expect(fields.get("mode")).toBe("setup");
+              expect(fields.get("managed_payments[enabled]")).toBe("false");
               expect(fields.get("payment_method_types[0]")).toBe(method);
               expect(fields.has("amount")).toBe(false);
               paymentId = fields.get("metadata[beautyhub_payment]")!;
@@ -850,15 +851,52 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const failed = vi.fn(async () => { throw new Error("test failure"); });
       const now = new Date();
       expect(await deliverNextBookingEmail(failed, now)).toBe(true);
-      expect(await deliverNextBookingEmail(failed, now)).toBe(false);
+      const [scheduledRetry] = await allNotifications();
+      expect(scheduledRetry!.notification).toMatchObject({
+        status: "pending", attempts: 1, deliveredAt: null, availableAt: new Date(+now + 60_000),
+      });
       const provider = vi.fn(async () => undefined);
+      expect(await deliverNextBookingEmail(provider, new Date(+now + 59_999))).toBe(false);
+      expect(provider).not.toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledExactlyOnceWith(confirmation.eventId, confirmation.payload);
       const recovered = await Promise.all([
-        deliverNextBookingEmail(provider, new Date(+now + 120_000)),
-        deliverNextBookingEmail(provider, new Date(+now + 120_000)),
+        deliverNextBookingEmail(provider, new Date(+now + 60_000)),
+        deliverNextBookingEmail(provider, new Date(+now + 60_000)),
       ]);
       expect(recovered.sort()).toEqual([false, true]);
       expect(provider).toHaveBeenCalledExactlyOnceWith(confirmation.eventId, confirmation.payload);
       expect((await allNotifications())[0]!.notification).toMatchObject({ status: "delivered", attempts: 2 });
+      // An isolated clock keeps this fixture ahead of other queued messages.
+      const clock = Date.UTC(2000, 0, 1);
+      const [terminalEvent] = await db.insert(bookingEvents).values({ bookingId: booking.body.id, kind: "confirmed" }).returning();
+      const eventId = terminalEvent!.id;
+      await db.insert(bookingNotifications).values({ eventId, payload: confirmation.payload, availableAt: new Date(clock) });
+      const brokenProvider = vi.fn(async () => { throw new Error("persistent test failure"); });
+      const readTerminal = async () => (await db.select().from(bookingNotifications)
+        .where(eq(bookingNotifications.eventId, eventId)))[0]!;
+      try {
+        const offsets = [0, 1, 3, 7, 15];
+        for (const [index, minute] of offsets.entries()) {
+          const due = new Date(clock + minute * 60_000);
+          expect(await deliverNextBookingEmail(brokenProvider, due)).toBe(true);
+          const isLast = index === offsets.length - 1;
+          expect(await readTerminal()).toMatchObject({
+            attempts: index + 1,
+            status: isLast ? "failed" : "pending",
+            availableAt: isLast ? due : new Date(clock + offsets[index + 1]! * 60_000),
+            deliveredAt: null,
+          });
+        }
+        const terminal = await readTerminal();
+        const recoveredProvider = vi.fn(async () => undefined);
+        expect(await deliverNextBookingEmail(recoveredProvider, new Date(clock + 31 * 60_000))).toBe(false);
+        expect(await deliverNextBookingEmail(recoveredProvider, new Date(clock + 86400000))).toBe(false);
+        expect(recoveredProvider).not.toHaveBeenCalled();
+        expect(brokenProvider.mock.calls).toEqual(Array.from({ length: 5 }, () => [eventId, confirmation.payload]));
+        expect(await readTerminal()).toEqual(terminal);
+      } finally {
+        await db.delete(bookingEvents).where(eq(bookingEvents.id, eventId));
+      }
       expect(booking.body.appointmentNote).toBe("Fragrance-free products, please.");
       expect(booking.body.rescheduleNoticeHours).toBe(2);
       expect((await authed("get", "/api/me/bookings")).body[0].appointmentNote).toBe(booking.body.appointmentNote);
@@ -2175,6 +2213,51 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     }
   });
 
+  it("previews company trials without exposing evidence or writing company data", async () => {
+    const endpoint = "/api/admin/company-trial-preview";
+    const seen = "00000000-0000-4000-8000-000000000001";
+    const missing = "00000000-0000-4000-8000-000000000002";
+    const companyIds = [seen, missing];
+    const unknown = "qa-trial-preview-unknown-" + suffix;
+    const call = (actor: string) => authed("get", endpoint, actor);
+
+    expect((await request(app).get(endpoint)).status).toBe(401);
+    expect((await call(unknown)).status).toBe(401);
+    expect(await db.select().from(users).where(eq(users.externalIdentityId, unknown))).toEqual([]);
+    expect((await call(consumer)).status).toBe(403);
+    expect((await call(owner)).status).toBe(403);
+
+    await db.insert(organizations).values([{ id: seen, name: "Trial preview fixture" }, { id: missing, name: "No-history fixture" }]);
+    await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
+    try {
+      const trial = { organizationId: seen, requestId: randomUUID(), planCode: "professional", action: "trial", amountCents: 0, periodEndsAt: new Date("2025-01-15T00:00:00Z") } as const;
+      await db.insert(saasChanges).values(trial);
+      const [application] = await db.insert(businessApplications).values({
+        organizationId: seen, status: "approved", businessName: "Trial preview fixture", city: "Berlin",
+        ownerName: "Private Fixture", contactEmail: "trial-preview@example.invalid", teamSize: "1",
+        initial: { postalCode: "10115", country: "DE", categoryIds: [categoryId] },
+        details: { legalName: "Private Fixture", legalForm: "GbR", representative: "Private Fixture", street: "Private Street", houseNumber: "1", postalCode: "10115", city: "Berlin" },
+      }).returning();
+      const response = await call(worker);
+      expect(response.status).toBe(200);
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(response.body.companies).toEqual(expect.arrayContaining([
+        expect.objectContaining({ organizationId: seen, applicationId: application!.id, trialCount: 1, identityEvidence: "name_address_declared", reviewReasons: ["identity_unverified"] }),
+        expect.objectContaining({ organizationId: missing, trialCount: 0, identityEvidence: "no_suitable_evidence", reviewReasons: ["identity_unverified", "trial_history_missing"] }),
+      ]));
+      expect(response.text).not.toMatch(/Private Fixture|Private Street|trial-preview@example/);
+      expect((await call(worker).query({ after: "invalid" })).status).toBe(400);
+      expect(await db.select().from(saasChanges).where(inArray(saasChanges.organizationId, companyIds))).toEqual([expect.objectContaining(trial)]);
+      expect((await db.select().from(businessApplications).where(eq(businessApplications.id, application!.id)))[0]).toEqual(application);
+      expect(await db.select().from(saasSubscriptions).where(inArray(saasSubscriptions.organizationId, companyIds))).toEqual([]);
+    } finally {
+      await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
+      await db.delete(businessApplications).where(eq(businessApplications.organizationId, seen));
+      await db.delete(organizations).where(inArray(organizations.id, companyIds));
+    }
+  });
+
+
   it("previews mixed accounts without writing identities, memberships or private data", async () => {
     const path = "/api/admin/account-migration-preview";
     const unknownIdentity = "qa-preview-unknown-" + suffix;
@@ -2589,7 +2672,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const endsAt = new Date(Date.now() - 2 * 3600000);
       const [visit] = await db.insert(reservations).values({
         locationId, employeeId, source: "walk_in", guestName: "QA delegated", startsAt, endsAt, idempotencyKey: randomUUID(), requestHash: "fixture",
-        items: [{ serviceId: service!.id, name: serviceData.name, priceCents: 5000, durationMinutes: 30, preparationMinutes: 0, cleanupMinutes: 0 }],
+        items: [{ serviceId: service!.id, variantId: null, variantName: null, name: serviceData.name, priceCents: 5000, durationMinutes: 30, preparationMinutes: 0, cleanupMinutes: 0 }],
         priceCents: 5000, durationMinutes: 30, policyVersion: policy!.version, policyNoticeHours: policy!.noticeHours, policySnapshot: policy!,
       }).returning();
       const serviceRoute = "/services/" + service!.id;

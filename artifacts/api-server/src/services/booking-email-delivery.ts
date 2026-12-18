@@ -111,7 +111,7 @@ export async function deliverNextBookingEmail(provider: BookingEmailProvider, no
     const status = delivered ? "delivered" : attempts >= 5 ? "failed" : "pending";
     await tx.update(bookingNotifications).set({
       status, attempts, deliveredAt: delivered ? new Date() : null,
-      availableAt: delivered ? entry.availableAt : new Date(+now + 60_000 * 2 ** (attempts - 1)),
+      availableAt: status === "pending" ? new Date(+now + 60_000 * 2 ** (attempts - 1)) : entry.availableAt,
     }).where(eq(bookingNotifications.eventId, entry.eventId));
     return true;
   });

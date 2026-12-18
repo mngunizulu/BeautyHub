@@ -3,7 +3,6 @@ import { useAuth, useClerk } from '@clerk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Redirect } from 'wouter';
 import { shadcn } from '@clerk/themes';
-import { deDE } from '@clerk/localizations';
 import { useToast } from '@/hooks/use-toast';
 
 export const basePath = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -58,18 +57,6 @@ export const clerkAppearance = {
     otpCodeFieldInput: 'border-input text-foreground',
     formFieldRow: 'gap-2',
     main: 'gap-5',
-  },
-};
-
-export const clerkLocalization = {
-  ...deDE,
-  signIn: {
-    ...deDE.signIn,
-    start: { ...deDE.signIn?.start, title: 'Willkommen zurück', subtitle: 'Melde dich bei BeautyHub an' },
-  },
-  signUp: {
-    ...deDE.signUp,
-    start: { ...deDE.signUp?.start, title: 'Konto anlegen', subtitle: 'Dein Privatkonto für Termine und Lieblingsbetriebe' },
   },
 };
 

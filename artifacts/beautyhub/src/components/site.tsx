@@ -1,4 +1,5 @@
 import { useLanguage } from '@/lib/language';
+import { CookieSettings } from '@/components/cookie-settings';
 import storeBadges from '@/assets/theme-4/stores.webp';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -168,6 +169,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <p className="font-semibold">{t('Service', 'Service')}</p>
             <Link href="/konto/support" className="block hover:underline">{t('Hilfe & Support', 'Help & support')}</Link>
             <Link href="/konto" className="block hover:underline">{t('Meine Termine', 'My appointments')}</Link>
+            <CookieSettings />
           </div>
           <div className="space-y-2 text-sm">
             <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">{t('Für Businesses', 'For businesses')}</p>

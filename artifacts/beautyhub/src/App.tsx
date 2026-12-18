@@ -1,9 +1,8 @@
-import { FullBusinessApplication, BusinessRegistration, BusinessApplicationTracking } from "@/components/business-application";
-import { enUS } from '@clerk/localizations';
+import { loadClerkLocalization } from '@/lib/clerk-localization';
 import { LanguageProvider, useLanguage } from '@/lib/language';
 import { PaletteSync } from '@/components/palette-sync';
 import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { ClerkProvider } from '@clerk/react';
 import { publishableKeyFromHost } from '@clerk/react/internal';
 import { Redirect, Route, Switch, useLocation, useSearch, Router as WouterRouter } from 'wouter';
@@ -12,12 +11,18 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import Home from '@/pages/home';
-import { ForBusiness, SystemPage } from '@/pages/info';
-import { AnmeldenRedirect, SignInPage, SignUpPage } from '@/pages/auth';
 import { Layout } from '@/components/site';
 import { PageMetadata } from '@/components/page-metadata';
-import { ClerkQueryClientCacheInvalidator, RequireAuth, SessionExpiryWatcher, basePath, clerkAppearance, clerkLocalization, stripBase } from '@/lib/auth';
+import { ClerkQueryClientCacheInvalidator, RequireAuth, SessionExpiryWatcher, basePath, clerkAppearance, stripBase } from '@/lib/auth';
 
+const ForBusiness = lazy(() => import('@/pages/info').then(({ ForBusiness }) => ({ default: ForBusiness })));
+const SystemPage = lazy(() => import('@/pages/info').then(({ SystemPage }) => ({ default: SystemPage })));
+const FullBusinessApplication = lazy(() => import('@/components/business-application').then(({ FullBusinessApplication }) => ({ default: FullBusinessApplication })));
+const BusinessRegistration = lazy(() => import('@/components/business-application').then(({ BusinessRegistration }) => ({ default: BusinessRegistration })));
+const BusinessApplicationTracking = lazy(() => import('@/components/business-application').then(({ BusinessApplicationTracking }) => ({ default: BusinessApplicationTracking })));
+const AnmeldenRedirect = lazy(() => import('@/pages/auth').then(({ AnmeldenRedirect }) => ({ default: AnmeldenRedirect })));
+const SignInPage = lazy(() => import('@/pages/auth').then(({ SignInPage }) => ({ default: SignInPage })));
+const SignUpPage = lazy(() => import('@/pages/auth').then(({ SignUpPage }) => ({ default: SignUpPage })));
 const PlatformHomepageGallery = lazy(() => import('@/pages/platform-homepage-gallery'));
 const PlatformOverview = lazy(() => import('@/pages/platform-overview'));
 const SupportPage = lazy(() => import('@/pages/support'));
@@ -76,12 +81,12 @@ const Account = () => <RequireAuth><AccountPage /></RequireAuth>;
 const Organizations = () => <RequireAuth><OrganizationsPage /></RequireAuth>;
 const Workspace = () => <RequireAuth><WorkspacePage /></RequireAuth>;
 
-function Router() {
+function Router({ loading }: { loading?: ReactNode }) {
   return (
     <Layout>
       <RoutedErrorBoundary>
         <Suspense fallback={<p role="status" className="mx-auto max-w-7xl px-5 py-10">Seite wird geladen …</p>}>
-          <Switch>
+          {loading ?? <Switch>
             <Route path="/" component={Home} />
             <Route path="/salons" component={Salons} />
             <Route path="/salons/:slug" component={SalonDetail} />
@@ -110,7 +115,7 @@ function Router() {
             <Route path="/admin/system" component={AdminSystem} />
             <Route path="/system"><Redirect to="/admin/system" replace /></Route>
             <Route component={NotFound} />
-          </Switch>
+          </Switch>}
         </Suspense>
       </RoutedErrorBoundary>
     </Layout>
@@ -142,9 +147,30 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
   return <ErrorBoundary resetKey={location}>{children}</ErrorBoundary>;
 }
 
+// Session cache invalidation should not evict public localization assets.
+const localizationClient = new QueryClient();
+
+// These routes render a Clerk form or open the managed user profile.
+const clerkUiRoutes = new Set(['sign-in', 'sign-up', 'geschaeftsregistrierung', 'einladung', 'konto']);
+
 function ClerkProviderWithRoutes() {
-  const [, setLocation] = useLocation();
-  const { language } = useLanguage();
+  const [location, setLocation] = useLocation();
+  const { language, t } = useLanguage();
+  const hasClerkUi = clerkUiRoutes.has(location.split('/')[1] ?? '');
+  const locale = useQuery({
+    queryKey: ['clerk-localization', language],
+    queryFn: () => loadClerkLocalization(language),
+    enabled: hasClerkUi,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }, localizationClient);
+  const loading = hasClerkUi && !locale.data
+    ? <div className="mx-auto max-w-7xl px-5 py-10">
+        {locale.isError
+          ? <button type="button" className="underline" onClick={() => void locale.refetch()}>{t('Sprache erneut laden', 'Reload language')}</button>
+          : <p role="status">{t('Seite wird geladen …', 'Loading page …')}</p>}
+      </div>
+    : undefined;
   return (
     <ClerkProvider
       publishableKey={clerkPubKey}
@@ -152,7 +178,7 @@ function ClerkProviderWithRoutes() {
       appearance={clerkAppearance}
       signInUrl={`${basePath}/sign-in`}
       signUpUrl={`${basePath}/sign-up`}
-      localization={language === "en" ? enUS : clerkLocalization}
+      localization={locale.data}
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}
     >
@@ -163,7 +189,7 @@ function ClerkProviderWithRoutes() {
           <SessionExpiryWatcher />
           <PageMetadata />
           <MarketplaceScroll />
-          <Router />
+          <Router loading={loading} />
           <Toaster />
         </TooltipProvider>
       </QueryClientProvider>

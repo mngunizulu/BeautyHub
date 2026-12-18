@@ -16,14 +16,31 @@ export function dateNumber(date: string) {
   return Date.parse(date + "T00:00:00Z");
 }
 
-export function localDayMinutes(date: string, timezone: string) {
+type LocalMinute = Readonly<{ instant: number; time: string }>;
+
+// Only civil time is shared across requests. Availability and tenant data are read afresh.
+const localDays = new Map<string, readonly LocalMinute[]>();
+const localDayLimit = 64;
+
+export function localDayMinutes(date: string, timezone: string): readonly LocalMinute[] {
+  const key = `${timezone}:${date}`;
+  const cached = localDays.get(key);
+  if (cached) {
+    localDays.delete(key);
+    localDays.set(key, cached);
+    return cached;
+  }
+
   const origin = dateNumber(date);
   const clock = localClock(timezone);
-  const minutes: { instant: number; time: string }[] = [];
+  const minutes: LocalMinute[] = [];
   // Enumerate actual instants so skipped wall times never appear and folded times remain distinct.
   for (let instant = origin - 14 * 60 * minute; instant < origin + day + 14 * 60 * minute; instant += minute) {
     const local = clock(instant);
-    if (local.date === date) minutes.push({ instant, time: local.time });
+    if (local.date === date) minutes.push(Object.freeze({ instant, time: local.time }));
   }
-  return minutes;
+  const result = Object.freeze(minutes);
+  localDays.set(key, result);
+  if (localDays.size > localDayLimit) localDays.delete(localDays.keys().next().value!);
+  return result;
 }

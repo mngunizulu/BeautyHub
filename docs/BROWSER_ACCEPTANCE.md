@@ -20,6 +20,20 @@ pnpm test:e2e --workers=1
 
 Close each recorder after sign-in completes so it writes the state file. Keep the base URL identical between recording and test execution. Browser reports and traces can include sensitive test-session information. The signed-in scenario uses a synthetic image and deletes it afterward. It adds and removes the chosen salon from the test customer's favorites.
 
+## Phase 7 · Paket-Checkout mit Wertgutschein
+
+Für `tests/e2e/package-checkout.spec.ts` gelten die separaten Clerk-Sitzungen für Betriebsinhaber und Privatkunde aus der Browserabnahme. Verwende einen ausschließlich für Tests vorgesehenen Betrieb. Der Test legt ein Paket und Gutscheine an und bucht und storniert einen Termin in dieser Datenbank.
+
+Der veröffentlichte Standort braucht zwei online buchbare, derselben verfügbaren Fachkraft zugewiesene Leistungen mit den Namen `QA Paket A` (50 EUR) und `QA Paket B` (30 EUR). Für das Testdatum müssen ein zusammenhängendes Zeitfenster und eine Stornoregel gelten. Das Datum muss weit genug in der Zukunft liegen, damit die Stornierung fristgerecht ist. Verwende ein Privatkonto ohne simulierte Zahlungsmethode und ohne bestehende Termine.
+
+```powershell
+$env:BEAUTYHUB_E2E_PACKAGE_CHECKOUT = '1'
+$env:BEAUTYHUB_E2E_BOOKING_DATE = '<YYYY-MM-DD>'
+pnpm test:e2e tests/e2e/package-checkout.spec.ts --project=desktop-chromium --workers=1
+```
+
+Der Test prüft die Einzelpreissumme, den Paketpreis, den Abzug und das Entfernen eines Rabattcodes, Restguthaben, die Stornoanzeige und den Schutz vor doppelter Gutschrift. Die ergänzende E-Mail-Probe nutzt den lokalen Capture-Modus. Der Test löst keine echte Zahlung aus.
+
 ## Stage 4 booking acceptance
 
 Use the same two Clerk browser states and organization settings. Configure the published test salon with both QA Treatment (55 EUR, 45 minutes) and QA Add-on (15 EUR, 15 minutes). Enable online booking for both and assign both services to the same active employee. Give the salon and employee working hours on the chosen date and pick a date within the salon's advance booking window with at least two free slots.

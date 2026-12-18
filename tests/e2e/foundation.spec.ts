@@ -35,6 +35,18 @@ test("guests reach real managed sign-in while private APIs stay protected", asyn
   await expect(page.locator('input[name="emailAddress"]')).toBeVisible();
 });
 
+test("Clerk sign-in follows the language switch", async ({ page }, testInfo) => {
+  await page.goto("/sign-in");
+  await expect(page.getByRole("heading", { name: "Willkommen zurück", exact: true })).toBeVisible();
+  if (testInfo.project.name === "mobile-chromium") {
+    await page.getByTestId("button-menu").click();
+  }
+  await page.getByRole("button", { name: "English", exact: true }).click();
+  await expect(page.getByLabel(/email address/i)).toBeVisible();
+  await page.getByRole("button", { name: "Deutsch", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Willkommen zurück", exact: true })).toBeVisible();
+});
+
 test("keyboard navigation skips to content and exposes the current page", async ({ page }, testInfo) => {
   await page.goto("/salons");
   const skip = page.getByRole("link", { name: "Zum Inhalt springen" });

@@ -5,12 +5,6 @@ import 'leaflet/dist/leaflet.css';
 import { useLanguage } from '@/lib/language';
 
 export type MappedBusiness = Business & { latitude: number; longitude: number };
-export function hasCoordinates(business: Business): business is MappedBusiness {
-  const { latitude, longitude } = business;
-  return typeof latitude === 'number' && Number.isFinite(latitude) && Math.abs(latitude) <= 85
-    && typeof longitude === 'number' && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
-}
-
 export function ServicesMap({ points, selected, onSelect }: {
   points: MappedBusiness[]; selected?: string; onSelect: (id: string) => void;
 }) {

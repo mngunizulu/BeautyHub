@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { sendBookingData } from '@/lib/booking';
 import type { Business } from '@workspace/api-client-react';
@@ -6,15 +6,41 @@ import { useLocation, useSearch } from 'wouter';
 import { SearchX } from 'lucide-react';
 import { type ListBusinessesParams, useListCategories, getListCategoriesQueryKey, useListBusinesses, getListBusinessesQueryKey, useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey } from '@workspace/api-client-react';
 import { BusinessCard, CardSkeleton, FilterBar, type Filters } from '@/components/catalog';
-import { ServicesMap, hasCoordinates } from '@/components/services-map';
+import type { MappedBusiness } from '@/components/services-map';
+import { ErrorBoundary } from '@/components/error-boundary';
 import { categoryLabel, useLanguage } from '@/lib/language';
 import { ErrorState } from '@/components/site';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+
+const ServicesMap = lazy(() => import('@/components/services-map').then(({ ServicesMap }) => ({ default: ServicesMap })));
+const wideMapQuery = '(min-width: 64rem)'; // Tailwind's lg breakpoint.
+
+function hasCoordinates(business: Business): business is MappedBusiness {
+  const { latitude, longitude } = business;
+  return typeof latitude === 'number' && Number.isFinite(latitude) && Math.abs(latitude) <= 85
+    && typeof longitude === 'number' && Number.isFinite(longitude) && Math.abs(longitude) <= 180;
+}
+
+function MapUnavailable() {
+  const { t } = useLanguage();
+  return <p role="status" className="rounded-xl border p-4">
+    {t('Die Karte konnte nicht geladen werden. Die Ergebnisliste bleibt verfügbar.', 'The map could not load. The result list is still available.')}
+  </p>;
+}
 
 export default function Salons() {
   const { language, t } = useLanguage();
   const search = useSearch();
   const [activeId, setActiveId] = useState<string>();
+  const [mapOpened, setMapOpened] = useState(() => window.matchMedia(wideMapQuery).matches);
+  useEffect(() => {
+    if (mapOpened) return;
+    const viewport = window.matchMedia(wideMapQuery);
+    const openOnWideViewport = () => { if (viewport.matches) setMapOpened(true); };
+    openOnWideViewport();
+    viewport.addEventListener('change', openOnWideViewport);
+    return () => viewport.removeEventListener('change', openOnWideViewport);
+  }, [mapOpened]);
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
   const [, navigate] = useLocation();
   const filters = useMemo<Filters>(() => {
@@ -153,7 +179,7 @@ export default function Salons() {
               <button type="button" aria-pressed={mobileView === 'list'} className="rounded-full border px-4 py-2 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
                 onClick={() => setMobileView('list')}>{t('Liste', 'List')}</button>
               <button type="button" aria-pressed={mobileView === 'map'} className="rounded-full border px-4 py-2 aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                onClick={() => setMobileView('map')}>{t('Karte', 'Map')}</button>
+                onClick={() => { setMapOpened(true); setMobileView('map'); }}>{t('Karte', 'Map')}</button>
             </div>
             <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
               <ul aria-label={t('Suchergebnisse', 'Search results')} className={`grid content-start gap-3 pb-2 sm:grid-cols-2 lg:grid lg:max-h-[min(68vh,42rem)] lg:overflow-y-auto lg:p-1 ${mobileView === 'list' ? '' : 'hidden'}`}>
@@ -162,6 +188,7 @@ export default function Salons() {
                     className={selected === business.id ? 'rounded-xl ring-2 ring-primary' : undefined}>
                     <BusinessCard b={business} editorial onLocate={hasCoordinates(business) ? () => {
                       setActiveId(business.id);
+                      setMapOpened(true);
                       setMobileView('map');
                     } : undefined} />
                     {'distanceKm' in business && typeof business.distanceKm === 'number' && <p className="px-3 py-1 text-sm">
@@ -171,7 +198,13 @@ export default function Salons() {
                 ))}
               </ul>
               <div className={mobileView === 'map' ? '' : 'hidden lg:block'}>
-                <ServicesMap points={points} selected={selected} onSelect={showResult} />
+                {mapOpened && <ErrorBoundary FallbackComponent={MapUnavailable}>
+                  <Suspense fallback={<div role="status" className="h-[28rem] rounded-xl border border-border bg-secondary p-4 lg:h-[min(68vh,42rem)]">
+                    {t('Karte wird geladen …', 'Loading map …')}
+                  </div>}>
+                    <ServicesMap points={points} selected={selected} onSelect={showResult} />
+                  </Suspense>
+                </ErrorBoundary>}
               </div>
             </div>
           </>

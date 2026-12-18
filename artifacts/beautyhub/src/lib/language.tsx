@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-type Language = 'de' | 'en';
+export type Language = 'de' | 'en';
 type LanguageState = {
   language: Language;
   setLanguage: (language: Language) => void;

@@ -1,5 +1,75 @@
 # Project state
 
+## Phase 7 · Firmen-Trial-Vorschau lokal geprüft
+
+- Unter **Betriebe verwalten → Trial-Vorschau öffnen** sehen Plattformadmins die Trial-Historie und Standortzahl je Betrieb. Ungeprüfte Firmenidentität und fehlende Trial-Historie sind als manuelle Prüffälle sichtbar. Bei Einzelunternehmen und GbR sind vollständiger bürgerlicher Name und Anschrift Prüfkriterien. Ein verifizierter Firmennachweis wird in diesem Schritt noch nicht gespeichert.
+- Lokaler Admin-Browserlauf und 91 automatisierte Tests bestanden. Bestehende Daten und Freischaltungen bleiben erhalten. Die spätere Trial-Vergabe und ein möglicher historischer Abgleich sind eigene Schritte. [Testbericht](TEST_REPORT.md)
+
+## Phase 7 · Cookie-Auswahl lokal abgenommen
+
+- BeautyHub speichert die Zustimmung oder Ablehnung pro Browser. Über die Cookie-Einstellungen im Footer kann die Wahl in DE und EN geändert werden. Google Fonts wird erst nach Zustimmung geladen. Bei Widerruf entfernt BeautyHub das Stylesheet und verwendet wieder Systemschrift-Fallbacks.
+- Desktop- und Mobile-Chromium bestätigten Ablehnung, Persistenz, spätere Zustimmung und Widerruf. 18 Browserfälle, Produktionsbuild, Frontend-Typecheck und gezieltes ESLint bestanden. [Testbericht](TEST_REPORT.md)
+- Die AGB-Abnahme der Privatregistrierung und die Render-Wiederherstellung bleiben offen. [Offene Punkte](TODO.md)
+
+## Phase 7 · Mastercard-Webhook bestätigt
+
+- Stripe lieferte `checkout.session.completed` und `payment_intent.succeeded` im lokalen Mastercard-Sandbox-Lauf. BeautyHub beantwortete beide mit HTTP 204. Zwei gleichzeitige Wiederholungen des signierten Zahlungsereignisses änderten den Zahlungsabschluss nicht. Genau ein PaymentIntent, eine Mastercard-Testbelastung über 39,99 € und ein lokaler `stripe_test_paid`-Audit-Eintrag wurden überprüft. [Testbericht](TEST_REPORT.md)
+- Die Privatregistrierung wartet weiter auf die freigegebene AGB-URL. Die Render-Wiederherstellung bleibt separat offen. [Offene Punkte](TODO.md)
+
+## Phase 7 · Mastercard-Sandbox am 18. Dezember 2026
+
+- Der lokale Browserlauf mit gehostetem Stripe Checkout und Mastercard-Testkarte hat die Hinterlegung der Zahlungsmethode, die Erstzahlung nach Admin-Freigabe und die Freischaltung einer kostenpflichtigen Funktion bestätigt. Der Betrieb blieb unveröffentlicht. Setup-Sitzungen schalten Managed Payments jetzt pro Anfrage aus. Alle 90 automatisierten Tests sind grün. Eine separate erfolgreiche Webhook-Zustellung wurde im Browserlauf nicht nachgewiesen.
+- Die Privatregistrierung in DE/EN wartet auf die freigegebene AGB-URL. Die offene URL und der erneute Browsertest stehen in [TODO.md](TODO.md). Der Render-Restore bleibt ein separater Nachweis. Kein Render-Deployment.
+
+## Phase 7 · Nachprüfung von Registrierung und Mastercard am 18. Dezember 2026
+
+- Neue Privatkonten erreichen in DE und EN nach erfolgreicher Clerk-E-Mail-Verifizierung `/konto`. Der API-Zugriff ist in der aktuellen Clerk-Development-Konfiguration durch `LEGAL_ACCEPTANCE_REQUIRED` blockiert, weil das Registrierungsformular keine AGB-Zustimmung erfasst.
+- Die Geschäftsregistrierung bestand mit echter Clerk-Development-Einladung bis zum eingereichten Vollantrag. Die lokale Stripe-Testkonfiguration fehlt. Die Zahlungsseite meldet dies und der Server blockiert die Admin-Freigabe ohne hinterlegte Testzahlungsmethode.
+- Die API-Integration mit simulierter Stripe-Schnittstelle ist grün (51 Tests). Der gehostete Mastercard-Test und die vollständige Privatkonto-Abnahme bleiben offen. Der Render-Restore bleibt ein separater Nachweis. [Testergebnisse](TEST_REPORT.md)
+
+## Phase 7 · Lokaler Abschlusslauf am 18. Dezember 2026
+
+- Der lokale Abschlusslauf ist durchgeführt. Frischer Docker-Build mit Migration 0071 und Datenbank-Healthcheck, 90 automatisierte Tests, Lint, Typecheck, 14 öffentliche und vier angemeldete Chromium-Fälle sowie die gezielten Tablet-, Standort- und Betriebsantragsprüfungen sind grün.
+- Die vollständige Abnahme nach Originalplan bleibt offen. Es fehlen insbesondere versionierte Registrierungs-AGB, die änderbare Cookie-Einwilligung und firmenbezogene Trial-Dubletten. Der optionale IP-Fallback fehlt. Der Ende-zu-Ende-Nachweis für Mastercard im gehosteten Stripe-Testcheckout sowie einzelne Registrierungsprüfungen stehen aus. Einzelheiten stehen im [Testbericht](TEST_REPORT.md).
+- Der Render-Restore bleibt ein separater offener Nachweis. Die Wiederherstellung auf lokalem PostgreSQL ist bereits dokumentiert. Es gab kein Render-Deployment und keine Änderungen an Bestandskonten.
+
+## Phase 7 · Gleichzeitige Buchungen
+
+- Zwei gleichzeitige Buchungsanfragen aus getrennten angemeldeten Browser-Sitzungen für dieselbe Fachkraft und Startzeit führten zu genau einer Buchung. Die zweite Sitzung erhielt einen Konflikthinweis und zeigte nach automatischer Aktualisierung nur die verbleibenden freien Zeiten. Lokal mit der aktuellen API geprüft.
+
+## Phase 7 · Karten-Nachladen
+
+- Die mobile Services-Liste lädt Leaflet erst beim Öffnen der Karte. Desktop-Karte und Auswahl zwischen Karte und Liste wurden lokal geprüft. Das eigene JavaScript der Services-Liste sank im Produktionsbuild von 48,0 auf 4,1 kB gzip. Kein Render-Deployment.
+
+## Phase 7 · Aktualität der Terminsuche
+
+- Zwei getrennte angemeldete Sitzungen haben bei erneuter Suche bestätigt, dass freie und überlappende Startzeiten nach Buchung, Umbuchung und Storno trotz Zeitraster-Cache korrekt angezeigt werden. Die Prüfung lief mit der aktuellen API im selben lokalen Prozess.
+
+## Phase 7 · Endgültige Versandfehler und Zeitraster
+
+- Der lokale Retry-Test bestätigt den Status `failed` nach fünf Fehlern und prüft das Ausbleiben weiterer Zustellversuche. Für endgültige Fehler wird kein neuer Zeitpunkt berechnet.
+- Die Terminsuche verwendet einen begrenzten, zeitzonenbezogenen Cache für wiederholt benötigte Zeitraster. Die Sommerzeit- und Datenbankregression ist grün. Kein Render-Deployment.
+
+## Phase 7 · E-Mail-Wiederholung und Werbe-Abmeldung
+
+- Lokal bestätigt sind die Wiederholung nach einem vorübergehenden Versandfehler, die einmalige Zustellung bei konkurrierenden Workern und die Unterdrückung späterer Kampagnenaufzeichnungen und bereits vorgemerkter Werbe-Folge-E-Mails nach Widerruf. Die Abmeldung im Kundenprofil blieb nach dem Neuladen gespeichert. Kein Live-Versand und kein Render-Deployment.
+
+## Phase 7 · Erinnerungsversand
+
+- Die lokale Browserabnahme bestätigte die Neuplanung der Erinnerung 24 Stunden vor dem umgebuchten Termin und die Entfernung aus der Versandwarteschlange nach Storno. Die Storno-E-Mail wurde im lokalen Capture weiter verarbeitet. Kein Render-Deployment.
+
+## Phase 7 · Umbuchungs-E-Mails und Profileinstellungen
+
+- Deutsche und englische Umbuchungs-E-Mails inklusive aktualisiertem Kalenderanhang sind lokal abgenommen. Die Profiloptionen für Sprache, Buchungs-E-Mails und optionale Erinnerungen wurden im Browser gespeichert und nach erneutem Laden geprüft. Bei deaktivierten Buchungs-E-Mails blieb die dritte Umbuchung ohne Benachrichtigung. Kein externer Versand und kein Render-Deployment.
+
+## Phase 7 · Paket-Checkout und Kommunikation — 2026-12-18
+
+- Paketkauf mit getrennten Geschäfts- und Privatkonten, Gutscheinrestguthaben, einmalige Rückbuchung nach wiederholtem Storno sowie Bestätigungs- und Storno-E-Mail sind lokal Ende zu Ende abgenommen. Der Checkout-Test ist im Repository wiederverwendbar. Die Testdatenbank und der E-Mail-Capture blieben lokal. Die Wiederherstellungsprobe auf Render steht weiterhin aus.
+
+## Phase 7 · Frontend-Performance — 2026-12-18
+
+- Clerk-Sprachpakete werden einzeln bei Bedarf geladen. Das statische JavaScript für den Einstieg sank im Produktionsvergleich um rund 18,2 Prozent gzip. Die Anmeldeoberfläche und der Sprachwechsel sind auf Desktop und Mobilgeräten geprüft. Die Render-Vorschau wurde nicht geändert.
+
 ## Phase 7 · Upgrade- und Startprobe — 2026-12-18
 
 - Der aktuelle Docker-Compose-Stand startet lokal mit frischem PostgreSQL und Migration 0071. Die Homepage liefert HTTP 200, die API meldet eine verbundene Datenbank.

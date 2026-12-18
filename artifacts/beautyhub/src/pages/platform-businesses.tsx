@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
 import { getBookingData, sendBookingData } from '@/lib/booking';
 import { errorText } from '@/lib/api';
+import { CompanyTrialPreview } from '@/components/company-trial-preview';
 
 type Business = { id: string; name: string; verifiedAt: string | null; suspendedAt: string | null; locationCount: number; planCode?: string | null; periodEndsAt?: string | null; keepsLegacyFeatures?: boolean };
 type Action = 'verify' | 'unverify' | 'suspend' | 'reactivate';
@@ -12,6 +13,7 @@ const path = '/api/admin/businesses';
 
 export default function PlatformBusinesses() {
   const [draft, setDraft] = useState('');
+  const [showTrialPreview, setShowTrialPreview] = useState(false);
   const [criteria, setCriteria] = useState({ search: '', offset: 0 });
   const [selection, setSelection] = useState<{ id: string; action: Action }>();
   const query = useQuery({
@@ -27,6 +29,10 @@ export default function PlatformBusinesses() {
   return <div className="mx-auto max-w-3xl space-y-4 px-5 py-10">
     <Link href="/admin/betriebsantraege" className="inline-block underline">Betriebsanträge</Link>
     <h1 className="market-page-heading font-display text-4xl">Betriebe verwalten</h1>
+    <button type="button" className="underline" aria-expanded={showTrialPreview} onClick={() => setShowTrialPreview(!showTrialPreview)}>
+      {showTrialPreview ? 'Trial-Vorschau schließen' : 'Trial-Vorschau öffnen'}
+    </button>
+    {showTrialPreview && <CompanyTrialPreview />}
     <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
       event.preventDefault();
       setSelection(undefined);
