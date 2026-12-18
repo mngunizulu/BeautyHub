@@ -1,3 +1,4 @@
+import { assertCompanyTrialAvailable } from "../services/company-trials";
 import { clerkBusinessInvitation } from "../services/business-enrollment";
 import { stripeTestConfig } from "../services/stripe-test";
 import { createHash, randomBytes } from "node:crypto";
@@ -229,6 +230,7 @@ businessApplicationsRouter.post(admin + "/:id/actions", async (req, res) => {
           categoryIds: row.initial.categoryIds, address: row.details, pendingPayment: true, locationLimit: payment.locationLimit ?? undefined }, account, actorId);
         await tx.update(payments).set({ status: "queued", approvedBy: actorId }).where(eq(payments.id, payment.id));
       } else {
+        await assertCompanyTrialAvailable(tx, id);
         const [categoryId] = row.initial.categoryIds;
         organizationId = await provisionBusiness(tx, { name: row.businessName, categoryId: categoryId!,
           categoryIds: row.initial.categoryIds, address: row.details }, account, actorId);

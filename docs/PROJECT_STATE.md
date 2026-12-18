@@ -1,5 +1,12 @@
 # Project state
 
+## Phase 7 · Firmenprüfung und Trial-Schutz
+
+- Der Admin erfasst einen verifizierten Registereintrag oder bei Einzelunternehmen und GbR die vollständigen bürgerlichen Namen mit der geprüften Anschrift aus dem Vollantrag. Für GbR werden die Namen aller Gesellschafter:innen erfasst. Der neue Nachweis speichert eine HMAC-basierte Firmenreferenz und die prüfende Admin-ID, keine zusätzliche Klartextkopie der Nachweise.
+- Die Einmal-Trial-Regel greift im kostenlosen Freigabepfad bei aktivem `BEAUTYHUB_ENFORCE_COMPANY_TRIALS=1`. Ein vorhandener oder bestätigter historischer Anspruch zählt weiter. Der bezahlte Stripe-Pfad und die Standortverwaltung verwenden ihre bestehenden Regeln. Es gibt keinen automatischen historischen Datenabgleich.
+- Durchsetzung ist standardmäßig deaktiviert. Für lokale Prüfungen einen stabilen, zufälligen 32-Byte-Schlüssel als 64 Hexzeichen in `BEAUTYHUB_COMPANY_TRIAL_HMAC_KEY` hinterlegen. Der Schlüssel bleibt privat und ist für die Wiedererkennung stabil zu halten. Geänderte Namens- oder Adressdaten und widersprüchliche Nachweise brauchen vor einem neuen Trial eine manuelle Zuordnung.
+- Migration 0072, 92 automatisierte Tests, Browserprüfung als Plattformadmin und Wiederherstellung in eine zweite lokale Datenbank bestanden. AGB-Registrierungstest, Abgleich und Aktivierung für Bestandsdaten sowie Render-Restore stehen in der [Aufgabenliste](TODO.md).
+
 ## Phase 7 · Firmen-Trial-Vorschau lokal geprüft
 
 - Unter **Betriebe verwalten → Trial-Vorschau öffnen** sehen Plattformadmins die Trial-Historie und Standortzahl je Betrieb. Ungeprüfte Firmenidentität und fehlende Trial-Historie sind als manuelle Prüffälle sichtbar. Bei Einzelunternehmen und GbR sind vollständiger bürgerlicher Name und Anschrift Prüfkriterien. Ein verifizierter Firmennachweis wird in diesem Schritt noch nicht gespeichert.

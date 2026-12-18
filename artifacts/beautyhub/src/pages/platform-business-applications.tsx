@@ -1,3 +1,4 @@
+import { CompanyTrialEvidence } from '@/components/company-trial-evidence';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'wouter';
@@ -109,6 +110,7 @@ function ApplicationReview({ id }: { id: string }) {
       <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(row.details).filter(([, value]) => value).map(([name, value]) =>
         <div key={name}><dt className="font-medium">{labels[name] ?? name}</dt><dd className="break-words">{value}</dd></div>)}</dl>
     </section>}
+    {row.details && ["submitted", "awaiting_final", "approved"].includes(row.status) && <CompanyTrialEvidence applicationId={id} />}
     {row.enterpriseOffer && <p>Enterprise-Angebot · {(row.enterpriseOffer.amountCents / 100).toLocaleString("de-DE")} € · {row.enterpriseOffer.locationLimit} Standorte</p>}
     {payment && <p className="mb-3 break-words text-sm">Stripe-Testzahlung · {payment.planCode} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(payment.amountCents / 100)} · {payment.method === 'card' ? 'Karte' : 'SEPA'} · {payment.status}<br />{payment.providerIntentId ?? payment.id}</p>}
     {!!allowed[row.status]?.length && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); change.mutate(); }}>

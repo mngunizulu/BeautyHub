@@ -1,5 +1,13 @@
 # Test report
 
+## Phase 7 · Firmen-Trial-Schutz und lokaler Restore
+
+- Auf isoliertem PostgreSQL 17 wurde Migration 0072 eingespielt. Sie legt zwei Tabellen für bestätigte Firmenreferenzen und die Zuordnung zum Betriebsantrag an. Die bestehenden Datensätze werden durch die Migration nicht umgeschrieben.
+- Die API-Regression prüfte verweigerten Zugriff für Privatkonten, ungeklärte Historie, die normalisierte Wiedererkennung eines Firmennachweises, Rollback und konkurrierende Trial-Ansprüche. Bei zwei parallelen Transaktionen gewann genau eine. Nach einer späteren Bestätigung blieb der verbrauchte Anspruch erhalten. 92 automatisierte Tests, Typecheck und ESLint bestanden.
+- Im lokalen Chromium-Browser wurde ein bestehender synthetischer Betrieb mit zwei Filialen und historischem Trial über eine Clerk-Development-Admin-Sitzung geprüft. Nach Bestätigung des bürgerlichen Namens und der Anschrift zeigte die Vorschau den bereits erfassten Trial an. Firmen ohne belegte Historie blieben als Prüffälle sichtbar. Die Prüfsummen von Anträgen, Abos, Tarifhistorie, Standorten und Organisationen blieben unverändert. Der lokale Docker-Produktionsbuild bestand.
+- Ein Backup nach Migration 0072 wurde in eine zweite lokale PostgreSQL-Datenbank wiederhergestellt. Die Zählwerte stimmten überein. 73 Migrationseinträge, drei Standorte, neun Leistungen und ein verbrauchter Trial-Anspruch waren vollständig wiederhergestellt.
+- Die beiden Testabläufe verwendeten isolierte lokale Datenbanken. Keine Änderung an der Clerk-Instanzkonfiguration, kein Git-Push und kein Render-Deployment. Die freigegebenen Rechtstexte und der Restore in der Render-Zielumgebung bleiben offen.
+
 ## Phase 7 · Nur-Lese-Vorschau für Firmen-Trials am 18. Dezember 2026
 
 - Die Vorschau unter `/admin/betriebe` liest genehmigte Vollanträge, Trial-Historie, hinterlegten Abostatus und Standortanzahl in Seiten von 20 Betrieben. Die API liefert interne IDs, Zählwerte und Prüfgründe. Bürgerliche Namen, Anschriften, Registerangaben und Kontaktdaten werden dabei nicht ausgegeben.

@@ -1,3 +1,4 @@
+import { assertCompanyTrialAvailable } from "../services/company-trials";
 import { deliverBusinessActivation } from "../services/business-activation-email";
 import { runNextTestApplicationPayment } from "../services/business-application-payment";
 import { provisionBusiness } from "./organizations";
@@ -11,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  db, pool, users, ancillaryReceipts, businessApplications, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+  db, pool, users, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
@@ -2212,6 +2213,57 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       await db.delete(auditEvents).where(inArray(auditEvents.targetId, [targetId, orgId + "/" + transitionId]));
     }
   });
+
+  it("verifies company evidence and reserves a trial once across concurrent applications", async () => {
+    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    const path = (id: string) => "/api/admin/business-applications/" + id + "/company-trial-evidence";
+    const payload = {
+      evidence: { type: "name_address", legalForm: "sole", fullNames: ["Registered Test Person"] },
+      history: "unknown", confirmed: true,
+    };
+    vi.stubEnv("BEAUTYHUB_COMPANY_TRIAL_HMAC_KEY", "12".repeat(32));
+    vi.stubEnv("BEAUTYHUB_ENFORCE_COMPANY_TRIALS", "1");
+    await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
+    try {
+      await db.insert(businessApplications).values(ids.map((id) => ({
+        id, status: "submitted" as const, businessName: "Verified company fixture", city: "Berlin",
+        ownerName: "Registered Test Person", contactEmail: "company-review@example.invalid", teamSize: "1",
+        initial: { postalCode: "10115", country: "DE", categoryIds: [categoryId] },
+        details: { legalName: "Verified company fixture", legalForm: "Einzelunternehmen", representative: "Registered Test Person", street: "Fixture Street", houseNumber: "9", postalCode: "10115", city: "Berlin" },
+      })));
+      expect((await authed("put", path(ids[0]!), consumer).send(payload)).status).toBe(403);
+      await expect(db.transaction((tx) => assertCompanyTrialAvailable(tx, ids[2]!))).rejects.toMatchObject({ code: "COMPANY_TRIAL_REVIEW_REQUIRED" });
+      const unknown = await authed("put", path(ids[0]!), worker).send(payload);
+      expect(unknown.status).toBe(200);
+      expect(unknown.body).toMatchObject({ historyReviewed: false, trialUsed: false });
+      await expect(db.transaction((tx) => assertCompanyTrialAvailable(tx, ids[0]!))).rejects.toMatchObject({ code: "COMPANY_TRIAL_REVIEW_REQUIRED" });
+
+      const verified = await authed("put", path(ids[0]!), worker).send({ ...payload, history: "unused" });
+      const same = await authed("put", path(ids[1]!), worker).send({ ...payload,
+        evidence: { ...payload.evidence, fullNames: ["  REGISTERED  Test Person  "] } });
+      expect(verified.body).toMatchObject({ companyId: unknown.body.companyId, historyReviewed: true, trialUsed: false });
+      expect(same.body).toMatchObject(verified.body);
+      expect(verified.text).not.toContain("Registered Test Person");
+
+      await expect(db.transaction(async (tx) => {
+        await assertCompanyTrialAvailable(tx, ids[0]!);
+        throw new Error("test rollback");
+      })).rejects.toThrow("test rollback");
+      const attempts = await Promise.allSettled(ids.slice(0, 2).map((id) => db.transaction((tx) => assertCompanyTrialAvailable(tx, id))));
+      expect(attempts.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+      expect(attempts).toContainEqual({ status: "rejected", reason: expect.objectContaining({ code: "COMPANY_TRIAL_ALREADY_USED" }) });
+      const after = await authed("put", path(ids[1]!), worker).send({ ...payload, history: "unused" });
+      expect(after.body).toMatchObject({ trialUsed: true });
+    } finally {
+      const ownedVerifications = await db.select({ id: companyTrialVerifications.companyId }).from(companyTrialVerifications)
+        .where(inArray(companyTrialVerifications.applicationId, ids));
+      await db.delete(businessApplications).where(inArray(businessApplications.id, ids));
+      if (ownedVerifications.length) await db.delete(companyTrialIdentities).where(inArray(companyTrialIdentities.id, ownedVerifications.map(({ id }) => id)));
+      await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
+      vi.unstubAllEnvs();
+    }
+  });
+
 
   it("previews company trials without exposing evidence or writing company data", async () => {
     const endpoint = "/api/admin/company-trial-preview";

@@ -25,6 +25,8 @@ type Company = {
   trialCount: number;
   firstTrialAt: string | null;
   subscriptionState: keyof typeof subscriptionLabels | null;
+  verifiedCompanyId: string | null;
+  trialUsed: boolean;
   identityEvidence: keyof typeof evidenceLabels;
   reviewReasons: (keyof typeof reasonLabels)[];
 };
@@ -46,13 +48,15 @@ export function CompanyTrialPreview() {
     {result?.companies.length === 0 && <p>Keine Betriebe auf dieser Seite.</p>}
     <ul className="mt-3 space-y-3">
       {result?.companies.map((company) => <li key={company.organizationId} className="space-y-1 rounded-xl border p-3 text-sm">
-        <p className="font-semibold">Manuelle Prüfung</p>
+        <p className="font-semibold">{company.reviewReasons.length ? 'Manuelle Prüfung' : 'Firma geprüft'}</p>
         <p>Betrieb <span className="break-all font-mono">{company.organizationId}</span></p>
         {company.applicationId && <p>Antrag <span className="break-all font-mono">{company.applicationId}</span></p>}
         <p>{company.locationCount} {company.locationCount === 1 ? 'Standort' : 'Standorte'} · {company.trialCount} Trial-Einträge
           {company.firstTrialAt && ' · erster Eintrag am ' + trialDate.format(new Date(company.firstTrialAt))}</p>
         {company.subscriptionState && <p>Hinterlegter Abostatus {subscriptionLabels[company.subscriptionState]}</p>}
-        <p>{evidenceLabels[company.identityEvidence]}</p>
+        {company.verifiedCompanyId
+          ? <p>Firmenreferenz <span className="break-all font-mono">{company.verifiedCompanyId}</span>{company.trialUsed && ' · Trial bereits erfasst'}</p>
+          : <p>{evidenceLabels[company.identityEvidence]}</p>}
         <ul className="list-disc pl-5">{company.reviewReasons.map((reason) => <li key={reason}>{reasonLabels[reason]}</li>)}</ul>
       </li>)}
     </ul>

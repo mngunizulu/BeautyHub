@@ -1,7 +1,8 @@
+import { companyEvidenceFingerprint } from "../services/company-trials";
 import { Router } from "express";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db } from "@workspace/db";
+import { businessApplications, businessApplicationEvents, companyTrialIdentities, companyTrialVerifications, db, saasChanges, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input } from "../lib/input";
 import { loadIdentity } from "../middlewares/authentication";
@@ -42,14 +43,16 @@ companyTrialPreviewRouter.get("/admin/company-trial-preview", async (req, res) =
           AND nullif(btrim(a.details->>'city'), '') IS NOT NULL THEN 'name_address_declared'
         ELSE 'no_suitable_evidence'
       END AS "identityEvidence",
-      -- Current application fields are self-reported. No company-verification record exists yet.
+      v.company_id AS "verifiedCompanyId", coalesce(c.consumed_at IS NOT NULL, false) AS "trialUsed",
       array_remove(ARRAY[
-        'identity_unverified',
-        CASE WHEN history.total IS NULL THEN 'trial_history_missing' END,
+        CASE WHEN v.company_id IS NULL THEN 'identity_unverified' END,
+        CASE WHEN history.total IS NULL AND NOT coalesce(c.history_reviewed, false) THEN 'trial_history_missing' END,
         CASE WHEN history.total > 1 THEN 'multiple_trial_entries' END
       ], NULL) AS "reviewReasons"
     FROM page p
     LEFT JOIN business_applications a ON a.organization_id = p.id AND a.status = 'approved'
+    LEFT JOIN company_trial_verifications v ON v.application_id = a.id
+    LEFT JOIN company_trial_identities c ON c.id = v.company_id
     LEFT JOIN saas_subscriptions s ON s.organization_id = p.id
     LEFT JOIN history ON history.organization_id = p.id
     LEFT JOIN branches ON branches.organization_id = p.id
@@ -57,5 +60,74 @@ companyTrialPreviewRouter.get("/admin/company-trial-preview", async (req, res) =
   `);
   const companies = rows.slice(0, pageSize);
   res.json({ companies, nextCursor: rows.length > pageSize ? companies.at(-1)?.organizationId : null });
+});
+
+
+const evidenceField = z.string().trim().min(1).max(160);
+const verificationInput = z.strictObject({
+  evidence: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("register"), office: evidenceField, registerType: z.enum(["HRA", "HRB", "GsR", "PR", "GnR", "VR"]), number: z.string().trim().regex(/^\d{1,15}(?:\s*\p{L}{1,5})?$/u) }),
+    z.strictObject({ type: z.literal("name_address"), legalForm: z.enum(["sole", "gbr"]), fullNames: z.array(evidenceField).min(1).max(30) }),
+  ]),
+  history: z.enum(["unknown", "unused", "used"]),
+  confirmed: z.literal(true),
+});
+const verificationPath = "/admin/business-applications/:id/company-trial-evidence";
+
+companyTrialPreviewRouter.put(verificationPath, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const user = await loadIdentity(req, { provision: false });
+  if (!user) throw new HttpError(401, "Bitte melde dich an.", "AUTHENTICATION_REQUIRED");
+  if (!user.isPlatformAdmin) throw new HttpError(403, "Administratorzugriff erforderlich.", "FORBIDDEN");
+
+  const id = input(z.uuid(), req.params.id);
+  const { evidence, history } = input(verificationInput, req.body);
+  const result = await db.transaction(async (tx) => {
+    const [application] = await tx.select().from(businessApplications).where(eq(businessApplications.id, id)).for("update");
+    const details = application?.details;
+    if (!application || !details || !["submitted", "awaiting_final", "approved"].includes(application.status))
+      throw new HttpError(409, "Ein prüfbarer Vollantrag ist erforderlich.");
+
+    let fields: string[];
+    if (evidence.type === "register") {
+      fields = [evidence.office, evidence.registerType, evidence.number.replace(/\s+/gu, "")];
+    } else {
+      const names = evidence.fullNames.map((name) => name.normalize("NFKC").trim().replace(/\s+/gu, " ").toLocaleLowerCase("de-DE")).sort();
+      const sole = evidence.legalForm === "sole";
+      if (new Set(names).size !== names.length || (sole ? names.length !== 1 : names.length < 2)
+        || ![details.street, details.houseNumber, details.postalCode, details.city, details.legalName].every((field) => field?.trim())) {
+        throw new HttpError(400, "Vollständige bürgerliche Namen und die Anschrift aus dem Vollantrag sind erforderlich.");
+      }
+      fields = [evidence.legalForm, ...(sole ? [] : [details.legalName]), ...names, details.street, details.houseNumber, details.postalCode, details.city];
+    }
+    const fingerprint = companyEvidenceFingerprint(evidence.type, fields);
+    await tx.insert(companyTrialIdentities).values({ fingerprint }).onConflictDoNothing();
+    const [company] = await tx.select().from(companyTrialIdentities).where(eq(companyTrialIdentities.fingerprint, fingerprint)).for("update");
+    const [prior] = await tx.select().from(companyTrialVerifications).where(eq(companyTrialVerifications.applicationId, id));
+    if (prior && prior.companyId !== company!.id)
+      throw new HttpError(409, "Für diesen Antrag wurde bereits eine andere Firmenidentität bestätigt. Bitte manuell klären.");
+
+    const historicalTrial = application.organizationId && await tx.query.saasChanges.findFirst({
+      where: and(eq(saasChanges.organizationId, application.organizationId), eq(saasChanges.action, "trial")),
+      columns: { createdAt: true },
+    });
+    const [trialSubscription] = application.organizationId ? await tx.select({ state: saasSubscriptions.state })
+      .from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, application.organizationId)) : [];
+    const consumedAt = company!.consumedAt ?? (historicalTrial ? historicalTrial.createdAt : history === "used" ? new Date() : null);
+    if (!consumedAt && history === "unused" && trialSubscription?.state === "trial")
+      throw new HttpError(409, "Der vorhandene Trial ohne Historieneintrag muss manuell geklärt werden.");
+    const historyReviewed = company!.historyReviewed || !!consumedAt || history === "unused";
+    const verifiedAt = new Date();
+    await tx.update(companyTrialIdentities).set({ consumedAt, historyReviewed }).where(eq(companyTrialIdentities.id, company!.id));
+    const verification = { companyId: company!.id, evidenceType: evidence.type, verifiedBy: user.id, verifiedAt };
+    await tx.insert(companyTrialVerifications).values({ applicationId: id, ...verification })
+      .onConflictDoUpdate({ target: companyTrialVerifications.applicationId, set: verification });
+    if (!prior || prior.verifiedAt < application.updatedAt || company!.historyReviewed !== historyReviewed || !company!.consumedAt && consumedAt) {
+      await tx.insert(businessApplicationEvents).values({ applicationId: id, actorId: user.id, action: "company_trial_evidence_verified",
+        fromStatus: application.status, toStatus: application.status });
+    }
+    return { companyId: company!.id, historyReviewed, trialUsed: !!consumedAt };
+  });
+  res.json(result);
 });
 
