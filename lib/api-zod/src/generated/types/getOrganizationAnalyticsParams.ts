@@ -5,9 +5,15 @@
  * BeautyHub Stage 1 API. Public development catalog; bookings and account activation are deferred.
  * OpenAPI spec version: 0.1.0
  */
+import type { GetOrganizationAnalyticsStatus } from './getOrganizationAnalyticsStatus';
 
 export type GetOrganizationAnalyticsParams = {
 from: Date;
 to: Date;
 locationId?: string;
+/**
+ * Comma-separated location IDs
+ */
+locationIds?: string;
+status?: GetOrganizationAnalyticsStatus;
 };

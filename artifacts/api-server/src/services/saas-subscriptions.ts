@@ -34,13 +34,15 @@ export function canAddSaasLocation(state: ReturnType<typeof effectiveSaasState>,
 
 export async function requireLocationCapacity(tx: BookingTransaction, organizationId: string) {
   await lockSaasOrganization(tx, organizationId);
+  const [business] = await tx.select({ pending: organizations.firstPaymentPending, contractLocationLimit: organizations.contractLocationLimit }).from(organizations).where(eq(organizations.id, organizationId));
+  if (business?.pending) throw new HttpError(409, "Weitere Standorte sind nach bestätigter Erstzahlung möglich.", "FIRST_PAYMENT_PENDING");
   const [entry] = await tx.select({ subscription: saasSubscriptions, limit: saasPlans.locationLimit })
     .from(saasSubscriptions).innerJoin(saasPlans, eq(saasPlans.code, saasSubscriptions.planCode))
     .where(eq(saasSubscriptions.organizationId, organizationId));
   if (!entry) return;
   const state = effectiveSaasState(entry.subscription);
   const [usage] = await tx.select({ total: count() }).from(locations).where(eq(locations.organizationId, organizationId));
-  if (!canAddSaasLocation(state, usage?.total ?? 0, entry.limit)) {
+  if (!canAddSaasLocation(state, usage?.total ?? 0, business?.contractLocationLimit ?? entry.limit)) {
     throw new HttpError(409, "Der aktuelle Tarif erlaubt keinen zusätzlichen Standort.", "SAAS_LOCATION_LIMIT");
   }
 }

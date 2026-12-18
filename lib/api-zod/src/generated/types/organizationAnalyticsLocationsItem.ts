@@ -23,4 +23,24 @@ export type OrganizationAnalyticsLocationsItem = {
   capacityMinutes: number;
   /** @minimum 0 */
   occupiedMinutes: number;
+  /** @minimum 0 */
+  bookedValueCents: number;
+  /** @minimum 0 */
+  completedValueCents: number;
+  /** @minimum 0 */
+  reservedMinutes: number;
+  /** @minimum 0 */
+  completedServiceMinutes: number;
+  /** @minimum 0 */
+  outstandingCents: number;
+  /** @minimum 0 */
+  voucherAppliedCents: number;
+  /** @minimum 0 */
+  voucherRestoredCents: number;
+  /** @minimum 0 */
+  estimatedNoShowFeesCents: number;
+  /** @minimum 0 */
+  giftSaleReceivedCents: number;
+  /** @minimum 0 */
+  noShowReceivedCents: number;
 };

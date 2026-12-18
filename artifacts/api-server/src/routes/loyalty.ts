@@ -6,7 +6,7 @@ import { z } from "zod/v4";
 import { db, loyaltyAwards, loyaltyPrograms, loyaltyRedemptions, organizations, posVouchers, users } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
-import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
+import { requireAccountDomain, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 
 const rewardPoints = 50;
 const rewardCents = 500;
@@ -29,7 +29,7 @@ loyaltyRouter.put(settings, async (req, res) => {
   res.json({ pointsPerVisit });
 });
 
-loyaltyRouter.get("/me/loyalty", requireAuthentication, async (req, res) => {
+loyaltyRouter.get("/me/loyalty", requireAuthentication, requireAccountDomain("consumer"), async (req, res) => {
   res.json(await db.select({
     organizationId: organizations.id, name: organizations.name,
     points: sql<number>`greatest(0, sum(${loyaltyAwards.points}) -

@@ -1,35 +1,27 @@
 import { useLanguage } from '@/lib/language';
-import { BusinessCategoryPicker } from '@/components/business-category-picker';
-import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useSearch } from 'wouter';
-import { useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Building2, MapPin, Plus } from 'lucide-react';
+import { Link } from 'wouter';
+import { ArrowUpRight, MapPin } from 'lucide-react';
 import {
-  useListMyOrganizations, getListMyOrganizationsQueryKey, useCreateOrganization,
-  getGetOrganizationWorkspaceQueryKey,
+  useListMyOrganizations, getListMyOrganizationsQueryKey,
 } from '@workspace/api-client-react';
-import { EmptyNote, Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
+import { EmptyNote } from '@/components/forms';
 import { ErrorState } from '@/components/site';
-import { errorText, roleLabel, statusLabel } from '@/lib/api';
+import { roleLabel, statusLabel } from '@/lib/api';
 
 export default function OrganizationsPage() {
   const { t } = useLanguage();
-  const search = useSearch();
-  const [creating, setCreating] = useState(() => new URLSearchParams(search).has('neu'));
   const orgs = useListMyOrganizations({ query: { queryKey: getListMyOrganizationsQueryKey() } });
   return (
     <div className="mx-auto max-w-6xl px-5 pt-10">
       <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground rise">Betriebsverwaltung</p>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="mt-2 font-display text-5xl sm:text-6xl rise">Meine <span className="italic text-primary">Betriebe</span></h1>
-        {!creating && <PrimaryButton type="button" onClick={() => setCreating(true)} testId="button-new-organization"><Plus className="h-4 w-4" />{t("Betrieb anlegen", "Create a business")}</PrimaryButton>}
       </div>
-      {creating && <div className="mt-8 rise"><CreateOrganization onCancel={() => setCreating(false)} /></div>}
       <div className="mt-8">
         {orgs.isLoading ? (
           <div className="grid gap-4 md:grid-cols-2">{Array.from({ length: 2 }).map((_, i) => <div key={i} className="h-36 animate-pulse rounded-[1.4rem] bg-muted" />)}</div>
         ) : orgs.isError ? <ErrorState onRetry={() => orgs.refetch()} /> : !orgs.data?.length ? (
-          !creating && <EmptyNote title="Noch kein Betrieb." action={<PrimaryButton type="button" onClick={() => setCreating(true)} testId="button-empty-create">Ersten Betrieb anlegen</PrimaryButton>}>Lege deinen Salon, dein Studio oder deine Praxis an. Bis zur Veröffentlichung bleibt alles ein privater Entwurf.</EmptyNote>
+          <EmptyNote title={t("Kein aktiver Betriebszugang", "No active business access")} action={<Link className="underline" href="/fuer-unternehmen">{t("Für Unternehmen", "For Businesses")}</Link>}>{t("Hier erscheinen freigegebene Betriebe mit deiner aktiven Mitgliedschaft.", "Approved businesses with your active membership appear here.")}</EmptyNote>
         ) : (
           <ul className="grid gap-4 md:grid-cols-2">
             {orgs.data.map((o, i) => (
@@ -54,45 +46,5 @@ export default function OrganizationsPage() {
         )}
       </div>
     </div>
-  );
-}
-
-function CreateOrganization({ onCancel }: { onCancel: () => void }) {
-  const qc = useQueryClient();
-  const [, navigate] = useLocation();
-  const create = useCreateOrganization();
-  const [name, setName] = useState('');
-  const [categoryIds, setCategoryIds] = useState<string[]>([]);
-  const [touched, setTouched] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const nameErr = name.trim().length < 2 ? 'Mindestens 2 Zeichen.' : name.length > 120 ? 'Höchstens 120 Zeichen.' : null;
-  const catErr = !categoryIds.length ? 'Bitte eine Kategorie wählen.' : null;
-  const submit = (e: FormEvent) => {
-    e.preventDefault(); setTouched(true); setErr(null);
-    const [categoryId] = categoryIds;
-    if (nameErr || !categoryId) return;
-    create.mutate({ data: { name: name.trim(), categoryId, categoryIds } }, {
-      onSuccess: (ws) => {
-        qc.setQueryData(getGetOrganizationWorkspaceQueryKey(ws.id), ws);
-        qc.invalidateQueries({ queryKey: getListMyOrganizationsQueryKey() });
-        navigate(`/unternehmen/${ws.id}`);
-      },
-      onError: (e2) => setErr(errorText(e2)),
-    });
-  };
-  return (
-    <Panel title="Neuen Betrieb anlegen" kicker="Schritt 0 von 6">
-      <form onSubmit={submit} noValidate className="grid gap-4">
-        <Field id="org-name" label="Name des Betriebs" error={touched ? nameErr : null}>
-          <input id="org-name" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="z. B. Studio Lindgrün" className={inputCls} data-testid="input-organization-name" autoFocus />
-        </Field>
-        <BusinessCategoryPicker value={categoryIds} onChange={setCategoryIds} error={touched ? catErr : null} />
-        <div className="flex gap-2">
-          <PrimaryButton pending={create.isPending} testId="button-create-organization"><Building2 className="h-4 w-4" />Anlegen</PrimaryButton>
-          <PrimaryButton type="button" variant="ghost" onClick={onCancel} testId="button-cancel-create">Abbrechen</PrimaryButton>
-        </div>
-        <FormStatus error={err} />
-      </form>
-    </Panel>
   );
 }

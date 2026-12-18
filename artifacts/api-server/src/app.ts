@@ -70,6 +70,7 @@ app.use((req, res, next) => {
   }
   next();
 });
+app.use("/api/webhooks/stripe-test-applications", express.raw({ type: "application/json", limit: "128kb" }));
 app.use(express.json({ limit: "32kb" }));
 app.use(express.urlencoded({ extended: false, limit: "32kb" }));
 app.use("/api", rateLimit({

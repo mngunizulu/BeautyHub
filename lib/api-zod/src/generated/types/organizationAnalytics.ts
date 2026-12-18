@@ -13,6 +13,7 @@ import type { OrganizationAnalyticsMarketing } from './organizationAnalyticsMark
 import type { OrganizationAnalyticsMultiLocationAnalytics } from './organizationAnalyticsMultiLocationAnalytics';
 import type { OrganizationAnalyticsServicesItem } from './organizationAnalyticsServicesItem';
 import type { OrganizationAnalyticsStaffAnalytics } from './organizationAnalyticsStaffAnalytics';
+import type { OrganizationAnalyticsStaffByLocationItem } from './organizationAnalyticsStaffByLocationItem';
 import type { OrganizationAnalyticsStaffItem } from './organizationAnalyticsStaffItem';
 
 export interface OrganizationAnalytics {
@@ -25,6 +26,7 @@ export interface OrganizationAnalytics {
   /** Tarifzugriff auf die Mitarbeitendenauswertung. Bei Upgrade-Bedarf bleibt staff leer. */
   staffAnalytics?: OrganizationAnalyticsStaffAnalytics;
   staff: OrganizationAnalyticsStaffItem[];
+  staffByLocation?: OrganizationAnalyticsStaffByLocationItem[];
   services: OrganizationAnalyticsServicesItem[];
   customers: OrganizationAnalyticsCustomers;
   marketing: OrganizationAnalyticsMarketing;

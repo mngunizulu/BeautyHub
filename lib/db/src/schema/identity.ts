@@ -1,4 +1,4 @@
-import { pgTable, text, uuid, timestamp, primaryKey, uniqueIndex, boolean, check } from "drizzle-orm/pg-core";
+import { pgTable, text, uuid, timestamp, primaryKey, uniqueIndex, boolean, check, integer } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 
@@ -45,6 +45,8 @@ export const organizations = pgTable("organizations", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  contractLocationLimit: integer("contract_location_limit"),
+  firstPaymentPending: boolean("first_payment_pending").notNull().default(false),
   suspendedAt: timestamp("suspended_at", { withTimezone: true }),
   isDemo: boolean("is_demo").notNull().default(false),
   keepsLegacyFeatures: boolean("keeps_legacy_features").notNull().default(false),

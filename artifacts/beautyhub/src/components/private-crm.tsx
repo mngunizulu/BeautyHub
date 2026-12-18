@@ -2,7 +2,7 @@ import { customFetch, type BusinessWorkspace } from '@workspace/api-client-react
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
-import { errorText } from '@/lib/api';
+import { errorText, statusOf } from '@/lib/api';
 import { appointmentLabel, getBookingData, sendBookingData, statusLabel, type Booking } from '@/lib/booking';
 
 type Customer = {
@@ -145,12 +145,13 @@ export function CrmLocationAccess({ workspace }: { workspace: BusinessWorkspace 
   </Panel>;
 }
 
-export function BranchCrm({ organizationId }: { organizationId: string }) {
+export function BranchCrm({ organizationId, hideForbidden = false }: { organizationId: string; hideForbidden?: boolean }) {
   const [q, setQ] = useState('');
   const path = `/api/organizations/${organizationId}/crm-branch-customers?` + new URLSearchParams({ q });
   const list = useQuery({ queryKey: [path], retry: false,
     queryFn: ({ signal }) => getBookingData<Pick<Customer, 'id' | 'name' | 'email' | 'phone' | 'contactPreference'>[]>(path, signal),
   });
+  if (hideForbidden && statusOf(list.error) === 403) return null;
   return <Panel title="Kundenkontakte meiner Filialen">
     <Field id="branch-crm-search" label="Name suchen">
       <input id="branch-crm-search" className={inputCls} type="search" maxLength={100}
@@ -161,6 +162,43 @@ export function BranchCrm({ organizationId }: { organizationId: string }) {
       <strong>{customer.name}</strong>{customer.email && ' · ' + customer.email}{customer.phone && ' · ' + customer.phone}
     </li>)}</ul> : <p className="mt-3">Keine passenden Kundenkontakte.</p>)}
     <FormStatus error={list.error ? errorText(list.error) : null} />
+  </Panel>;
+}
+
+
+type EditableContact = Pick<Customer, 'id' | 'name' | 'email' | 'phone' | 'contactPreference' | 'revision'>;
+
+export function DelegatedContacts({ organizationId }: { organizationId: string }) {
+  const [search, setSearch] = useState('');
+  const [draft, setDraft] = useState<EditableContact>();
+  const path = '/api/organizations/' + organizationId + '/crm-delegated-profiles';
+  const list = useQuery({ queryKey: [path, search], queryFn: ({ signal }) =>
+    getBookingData<EditableContact[]>(path + '?' + new URLSearchParams({ q: search }), signal) });
+  const save = useMutation({ mutationFn: ({ id, ...data }: EditableContact) =>
+    sendBookingData(path + '/' + id, data, 'PUT'),
+    onSuccess: async () => { setDraft(undefined); await list.refetch(); } });
+  return <Panel title="Kundenprofile meiner Filialen">
+    <Field id="delegated-contact-search" label="Nach Name suchen"><input id="delegated-contact-search" type="search" maxLength={100}
+      className={inputCls} value={search} onChange={(event) => setSearch(event.target.value)} /></Field>
+    {list.data?.length === 0 && <p>Keine passenden Kontakte.</p>}
+    <ul className="mt-3 space-y-2">{list.data?.map((row) => <li key={row.id}>
+      <button type="button" className="underline" onClick={() => { save.reset(); setDraft(row); }}>{row.name} bearbeiten</button>
+    </li>)}</ul>
+    {draft && <form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); save.mutate(draft); }}>
+      <Field id="delegate-contact-name" label="Name"><input id="delegate-contact-name" className={inputCls} required maxLength={100} value={draft.name}
+        onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
+      <Field id="delegate-contact-email" label="E-Mail"><input id="delegate-contact-email" className={inputCls} type="email" maxLength={254} value={draft.email}
+        onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></Field>
+      <Field id="delegate-contact-phone" label="Telefon"><input id="delegate-contact-phone" className={inputCls} type="tel" maxLength={50} value={draft.phone}
+        onChange={(event) => setDraft({ ...draft, phone: event.target.value })} /></Field>
+      <Field id="delegate-contact-preference" label="Bevorzugter Kontaktweg"><select id="delegate-contact-preference" className={inputCls} value={draft.contactPreference}
+        onChange={(event) => setDraft({ ...draft, contactPreference: event.target.value as EditableContact['contactPreference'] })}>
+        <option value="none">Keine Angabe</option><option value="phone">Telefon</option><option value="email">E-Mail</option>
+      </select></Field>
+      <button className="underline" disabled={save.isPending}>Speichern</button>
+      <button className="ml-3 underline" type="button" onClick={() => setDraft(undefined)}>Abbrechen</button>
+    </form>}
+    <FormStatus error={list.error || save.error ? errorText(list.error ?? save.error) : null} />
   </Panel>;
 }
 

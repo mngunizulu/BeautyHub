@@ -41,6 +41,16 @@ To upgrade, verify the backup and rehearse the migration against a restored copy
 
 Use the database provider's documented procedure for major PostgreSQL upgrades. Monitor health checks, error rates, database saturation and backups. Rotate database and Clerk secrets through the provider and recreate affected services. Rebuild the web image when the public Clerk key changes.
 
+### Lokale Wiederherstellungsprobe vom 17. Dezember 2026
+
+Ein PostgreSQL-17-Dump mit synthetischen Daten wurde im Custom-Format erstellt und mit `pg_restore --exit-on-error --no-owner` in eine getrennte Datenbank desselben temporären Containers eingespielt. Quelle und Ziel enthielten je 70 Migrationseinträge (bis 0069), drei Standorte, neun Leistungen und zwei Exclusion Constraints. Die Probe belegt die Wiederherstellung dieser lokalen Daten. Ein Wiederanlauf mit einer Sicherung des Zielhostings und die Umschaltung auf das Restore-Ziel sind separat zu prüfen.
+
+### Upgrade-Probe 0069 auf 0071
+
+Für die lokale Probe wurde der Migrationsstand 0069 in PostgreSQL 17 aufgebaut. Die synthetische Ausgangsdatenbank enthielt Privat- und Geschäftskonten, aktive Inhaber- und Mitarbeitendenrollen, eine CRM-Filialfreigabe und einen teilweise eingelösten Geschenkgutschein. Die Sicherung im PostgreSQL-Custom-Format wurde zuerst in eine getrennte Datenbank zurückgespielt. Danach lief die reguläre Migration bis 0071 zweimal. Der zweite Aufruf fügte keine weiteren Migrationseinträge hinzu.
+
+Vergleiche der Konto-, Rollen-, Freigabe-, Gutschein-, Standort-, Leistungs- und Abonnementzeilen waren nach Restore und Upgrade identisch. Das Ergebnis enthielt 72 Migrationseinträge. Die neuen Tabellen für individuelle Rechte und Erlöseinträge blieben leer. Die Probe nutzte eine lokale Docker-Datenbank. Eine Wiederherstellungsprobe mit den Einstellungen des Zielhostings steht separat aus.
+
 ## Booking database requirements
 
 Migration 0005 uses PostgreSQL's `btree_gist` extension to enforce overlapping employee and resource reservations, even when requests race. Confirm the migration role can install it or have the database operator install it before running the release migrations. Apply the later booking migrations before starting the updated API. The development booking flow stores only an opaque simulated payment reference and never captures card data or sends a payment.

@@ -449,6 +449,62 @@
       "when": 1797494329912,
       "tag": "0063_location_opening_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797512461186,
+      "tag": "0064_business_applications",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797513160965,
+      "tag": "0065_business_application_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797513491043,
+      "tag": "0066_business_application_test_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797514565469,
+      "tag": "0067_business_onboarding_separation",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797514665055,
+      "tag": "0068_guest_business_intake",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797514835524,
+      "tag": "0069_onboarding_contract_and_activation",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1797547648409,
+      "tag": "0070_staff_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1797576060337,
+      "tag": "0071_ancillary_receipts",
+      "breakpoints": true
     }
   ]
 }

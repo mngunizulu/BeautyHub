@@ -6,12 +6,13 @@ import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, gt, inArray, isNull, lt, notInArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
-  db, appointmentPayments, auditEvents, bookingReviews, bookingBlocks, bookingEvents, bookingResources, bookingResourceReservations,
+  db, ancillaryReceipts, appointmentPayments, auditEvents, bookingReviews, bookingBlocks, bookingEvents, bookingResources, bookingResourceReservations,
   bookingServiceResources, bookingStaffReservations, hiddenBookingStarts, bookingWaitlist, cancellationPolicies, employees, locations, loyaltyAwards, loyaltyPrograms, paymentReferences, posVouchers, reservations, services, users,
 } from "@workspace/db";
 import { input, tenantId, uuid } from "../lib/input";
 import { HttpError } from "../lib/http-error";
 import { simulatedPaymentProvider } from "../lib/payments";
+import { delegatedLocations, requireStaffPermission } from "./staff-access";
 import { requireAccountDomain, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { eligibleVoucher, voucherBalance, voucherCodeInput } from "../services/voucher-eligibility";
 import { loadPublicBookingBundle } from "../services/booking-bundle";
@@ -189,7 +190,7 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
   }
 });
 
-bookingRouter.use("/me/bookings", requireAuthentication);
+bookingRouter.use("/me/bookings", requireAuthentication, requireAccountDomain("consumer"));
 bookingRouter.get("/me/bookings", async (req, res) => {
   const status = input(z.enum(["active", "confirmed", "cancelled", "all"]).default("all"), req.query.status);
   const statusFilter = status === "all" ? undefined : status === "active"
@@ -399,7 +400,7 @@ bookingRouter.post("/businesses/:slug/waitlist", requireAuthentication, requireA
   res.status(204).end();
 });
 
-bookingRouter.use("/me/booking-waitlist", requireAuthentication);
+bookingRouter.use("/me/booking-waitlist", requireAuthentication, requireAccountDomain("consumer"));
 bookingRouter.get("/me/booking-waitlist", async (req, res) => {
   res.json(await db.select({ locationId: locations.id, salon: locations.name, slug: locations.slug,
     date: bookingWaitlist.date, openedAt: bookingWaitlist.openedAt })
@@ -420,8 +421,9 @@ const noShowFeeCents = sql<number | null>`case when ${reservations.source} = 'on
     else round(${reservations.priceCents}::numeric * (${reservations.policySnapshot}->>'noShowFeeValue')::int / 100)::int end
   else null end`;
 const calendar = "/organizations/:organizationId/booking-calendar" as const;
-bookingRouter.use(calendar, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+bookingRouter.use(calendar, requireAuthentication, requireOrganization);
 bookingRouter.get(calendar, async (req, res) => {
+  const permitted = await delegatedLocations(req, ["appointments.status", "payments.record"]);
   const { from, to } = input(z.strictObject({ from: instant, to: instant }), req.query);
   if (+from >= +to || +to - +from > 93 * 86400000) throw new HttpError(400, "Ungültiger Kalenderzeitraum.");
   const data = await db.transaction(async (tx) => {
@@ -429,14 +431,15 @@ bookingRouter.get(calendar, async (req, res) => {
       .from(reservations).innerJoin(locations, eq(locations.id, reservations.locationId))
       .innerJoin(employees, eq(employees.id, reservations.employeeId))
       .leftJoin(users, eq(users.id, reservations.userId))
-      .where(and(eq(locations.organizationId, tenantId(req)), lt(reservations.startsAt, to), gt(reservations.endsAt, from)))
+      .where(and(eq(locations.organizationId, tenantId(req)), lt(reservations.startsAt, to), gt(reservations.endsAt, from),
+        permitted ? inArray(reservations.locationId, permitted) : undefined))
       .orderBy(asc(reservations.startsAt));
     return appointmentPaymentSummaries(tx, bookings);
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
-  res.json(data);
+  res.json(permitted ? data.map((booking) => ({ ...booking, appointmentNote: null })) : data);
 });
 
-bookingRouter.get(`${calendar}/upcoming`, async (req, res) => {
+bookingRouter.get(`${calendar}/upcoming`, allowRoles("owner", "manager"), async (req, res) => {
   const scope = and(eq(locations.organizationId, tenantId(req)), eq(reservations.status, "confirmed"),
     gt(reservations.endsAt, new Date()));
   const data = await db.transaction(async (tx) => {
@@ -464,7 +467,7 @@ async function tenantBookingLocation(tx: BookingTransaction, locationId: string,
   return location;
 }
 
-bookingRouter.post(`${calendar}/availability`, async (req, res) => {
+bookingRouter.post(`${calendar}/availability`, allowRoles("owner", "manager"), async (req, res) => {
   const { locationId, items, date, source } = input(z.strictObject({ ...internalSelection, date: z.iso.date(), source: internalMode }), req.body);
   const result = await db.transaction(async (tx) => {
     const location = await tenantBookingLocation(tx, locationId, tenantId(req));
@@ -478,7 +481,7 @@ bookingRouter.post(`${calendar}/availability`, async (req, res) => {
   res.json(result);
 });
 
-bookingRouter.post(calendar, async (req, res) => {
+bookingRouter.post(calendar, allowRoles("owner", "manager"), async (req, res) => {
   const data = input(z.strictObject({
     ...internalSelection, employeeId: z.uuid(), startsAt: instant, idempotencyKey: z.uuid(),
     guestName: z.string().trim().min(1).max(100), source: internalMode,
@@ -522,7 +525,7 @@ bookingRouter.post(calendar, async (req, res) => {
   }
 });
 
-bookingRouter.post(`${calendar}/:id/availability`, async (req, res) => {
+bookingRouter.post(`${calendar}/:id/availability`, allowRoles("owner", "manager"), async (req, res) => {
   const id = uuid(req.params.id);
   const organizationId = tenantId(req);
   const { date } = input(z.strictObject({ date: z.iso.date() }), req.body);
@@ -542,7 +545,7 @@ bookingRouter.post(`${calendar}/:id/availability`, async (req, res) => {
   res.json(result);
 });
 
-bookingRouter.post(`${calendar}/:id/reschedule`, async (req, res) => {
+bookingRouter.post(`${calendar}/:id/reschedule`, allowRoles("owner", "manager"), async (req, res) => {
   const id = uuid(req.params.id);
   const organizationId = tenantId(req);
   const { startsAt, employeeId, expectedStartsAt, expectedEmployeeId } = input(moveInput.extend({
@@ -565,6 +568,7 @@ bookingRouter.post(`${calendar}/:id/status`, async (req, res) => {
       .innerJoin(locations, eq(locations.id, reservations.locationId))
       .where(and(eq(reservations.id, id), eq(locations.organizationId, organizationId))).for("update", { of: reservations });
     if (!row) throw notFound();
+    await requireStaffPermission(req, "appointments.status", row.booking.locationId, tx);
     if (correctNoShow && req.organizationRole !== "owner") throw new HttpError(403, "Nur Inhaber dürfen ein erfasstes Nichterscheinen korrigieren.");
     if (row.booking.status === status) return;
     const threshold = status === "completed" ? row.booking.endsAt : row.booking.startsAt;
@@ -576,7 +580,8 @@ bookingRouter.post(`${calendar}/:id/status`, async (req, res) => {
     if (correction) {
       const [payment] = await tx.select({ id: appointmentPayments.id }).from(appointmentPayments)
         .where(eq(appointmentPayments.bookingId, id)).limit(1);
-      if (payment || row.booking.bundleCheckout?.voucher) {
+      const [fee] = await tx.select({ id: ancillaryReceipts.id }).from(ancillaryReceipts).where(eq(ancillaryReceipts.bookingId, id));
+      if (payment || fee || row.booking.bundleCheckout?.voucher) {
         throw new HttpError(409, "Zu diesem Termin ist bereits eine Zahlung oder ein Gutschein verbucht. Die Korrektur erfordert eine Abrechnungsprüfung.");
       }
     }
@@ -600,7 +605,7 @@ bookingRouter.post(`${calendar}/:id/status`, async (req, res) => {
   res.status(204).end();
 });
 
-bookingRouter.get(`${calendar}/waitlist`, async (req, res) => {
+bookingRouter.get(`${calendar}/waitlist`, allowRoles("owner", "manager"), async (req, res) => {
   res.json(await db.select({ locationId: bookingWaitlist.locationId, date: bookingWaitlist.date, salon: locations.name, createdAt: bookingWaitlist.createdAt })
     .from(bookingWaitlist).innerJoin(locations, eq(locations.id, bookingWaitlist.locationId))
     .where(eq(locations.organizationId, tenantId(req))).orderBy(desc(bookingWaitlist.createdAt)).limit(100));

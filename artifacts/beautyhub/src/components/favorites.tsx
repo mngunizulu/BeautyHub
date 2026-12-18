@@ -1,3 +1,4 @@
+import { useAccountDomain } from "@/lib/account-domain";
 import { useAuth } from '@clerk/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Heart } from 'lucide-react';
@@ -11,20 +12,22 @@ import { errorText } from '@/lib/api';
 
 function useFavorites() {
   const { isLoaded, userId } = useAuth();
+  const domain = useAccountDomain();
+  const allowed = !!domain.data && domain.data.domain !== "business";
   const qc = useQueryClient();
   const queryKey = [...getListMyFavoritesQueryKey(), userId];
-  const list = useListMyFavorites({ query: { queryKey, enabled: !!userId } });
+  const list = useListMyFavorites({ query: { queryKey, enabled: !!userId && allowed } });
   const change = useMutation({
     mutationFn: ({ id, saved }: { id: string; saved: boolean }) => saved ? removeFavorite(id) : saveFavorite(id),
     onSuccess: () => qc.invalidateQueries({ queryKey }),
   });
-  return { isLoaded, userId, list, change };
+  return { isLoaded, userId, allowed, list, change };
 }
 
 export function FavoriteButton({ id, slug, compact = false }: { id: string; slug: string; compact?: boolean }) {
-  const { isLoaded, userId, list, change } = useFavorites();
+  const { isLoaded, userId, allowed, list, change } = useFavorites();
   const className = compact ? "market-card-favorite" : "mt-4 inline-flex items-center gap-2 rounded-full border border-border px-4 py-2 text-sm";
-  if (!isLoaded) return null;
+  if (!isLoaded || (userId && !allowed)) return null;
   if (!userId) return (
     <Link href={`/sign-in?redirect_url=${encodeURIComponent(`${basePath}/salons/${slug}`)}`} className={className} aria-label={compact ? "Anmelden zum Merken" : undefined}>
       <Heart className="h-4 w-4" aria-hidden /> {!compact && "Anmelden zum Merken"}

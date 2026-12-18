@@ -5,8 +5,8 @@ import { HttpError } from "../lib/http-error";
 import { tenantId } from "../lib/input";
 import { effectiveSaasState } from "./saas-subscriptions";
 
-const featureNames = ["marketingCampaigns", "loyaltyProgram", "staffAnalytics", "advancedExports", "multiLocationAnalytics", "staffCrmDelegation", "advancedCrmFilters"] as const;
-type Feature = typeof featureNames[number];
+const _featureNames = ["marketingCampaigns", "loyaltyProgram", "staffAnalytics", "advancedExports", "multiLocationAnalytics", "staffCrmDelegation", "advancedCrmFilters"] as const;
+type Feature = typeof _featureNames[number];
 type Subscription = typeof saasSubscriptions.$inferSelect;
 
 export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Subscription | null) {
@@ -19,10 +19,10 @@ export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Sub
 
 export async function loadSaasEntitlements(organizationId: string) {
   const [entry] = await db.select({
-    keepsLegacyFeatures: organizations.keepsLegacyFeatures, subscription: saasSubscriptions,
+    keepsLegacyFeatures: organizations.keepsLegacyFeatures, firstPaymentPending: organizations.firstPaymentPending, subscription: saasSubscriptions,
   }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
     .where(eq(organizations.id, organizationId));
-  return saasEntitlements(entry?.keepsLegacyFeatures ?? false, entry?.subscription ?? null);
+  return entry?.firstPaymentPending ? saasEntitlements(false, null) : saasEntitlements(entry?.keepsLegacyFeatures ?? false, entry?.subscription ?? null);
 }
 
 export function requireSaasFeature(feature: Feature): RequestHandler {

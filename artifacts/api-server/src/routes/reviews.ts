@@ -5,7 +5,7 @@ import { z } from "zod/v4";
 import { bookingReviewReports, bookingReviews, db, locations, reservations } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
-import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
+import { requireAccountDomain, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 
 export const reviewsRouter: IRouter = Router();
 const path = "/organizations/:organizationId/reviews";
@@ -15,7 +15,7 @@ const reviewFields = {
   reply: bookingReviews.reply, date: bookingReviews.createdAt,
 };
 
-reviewsRouter.post("/me/reviews/:id/report", requireAuthentication, async (req, res) => {
+reviewsRouter.post("/me/reviews/:id/report", requireAuthentication, requireAccountDomain("consumer"), async (req, res) => {
   const reviewId = uuid(req.params.id);
   const data = input(z.strictObject({
     reason: z.enum(["spam", "abuse", "personal_information", "other"]),

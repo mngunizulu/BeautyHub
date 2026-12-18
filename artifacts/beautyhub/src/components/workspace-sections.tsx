@@ -484,14 +484,14 @@ function ServiceForm({ ws, perms, service, onDone }: Props & { service?: Managed
               {ws.serviceCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
-          <Field id={`svc-${id}-newcat`} label="Name der neuen Gruppe">
+          {ws.role !== 'employee' && <><Field id={`svc-${id}-newcat`} label="Name der neuen Gruppe">
             <input id={`svc-${id}-newcat`} value={newCat} maxLength={100} onChange={(e) => setNewCat(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCategory(); } }}
               disabled={createCat.isPending} placeholder="z. B. Massagen" className={inputCls} data-testid="input-new-service-category" />
           </Field>
           <PrimaryButton type="button" variant="ghost" onClick={addCategory} pending={createCat.isPending} disabled={!newCat.trim()} testId="button-create-service-category">
             <Plus className="h-4 w-4" />Gruppe anlegen
-          </PrimaryButton>
+          </PrimaryButton></>}
         </fieldset>
         <Field id={`svc-${id}-prep`} label="Vorbereitung (Min.)" error={t('buffers')} className="sm:col-span-3"><input id={`svc-${id}-prep`} type="number" min={0} max={240} value={f.preparationMinutes} onChange={(e) => setF({ ...f, preparationMinutes: Number(e.target.value) })} className={inputCls} data-testid="input-service-preparation" /></Field>
         <Field id={`svc-${id}-clean`} label="Nachbereitung (Min.)" className="sm:col-span-3"><input id={`svc-${id}-clean`} type="number" min={0} max={240} value={f.cleanupMinutes} onChange={(e) => setF({ ...f, cleanupMinutes: Number(e.target.value) })} className={inputCls} data-testid="input-service-cleanup" /></Field>
@@ -500,7 +500,7 @@ function ServiceForm({ ws, perms, service, onDone }: Props & { service?: Managed
         <Check id={`svc-${id}-published`} label="Öffentlich anzeigen" hint="Erscheint im Profil, sobald der Standort veröffentlicht ist" checked={f.published} onChange={(v) => setF({ ...f, published: v })} />
         <Check id={`svc-${id}-online`} label="Online-Buchung anbieten" hint="Erfordert eine veröffentlichte Leistung und verfügbare Mitarbeitende" checked={f.onlineBooking} onChange={(v) => setF({ ...f, onlineBooking: v })} />
       </div>
-      <fieldset>
+      {ws.role !== 'employee' && <fieldset>
         <legend className="mb-2 text-sm font-medium">Mitarbeitende für diese Leistung</legend>
         <p className="mb-2 text-sm text-muted-foreground">Wähle die Personen aus, die diese Leistung anbieten.</p>
         {f.onlineBooking && !f.employeeIds.length && <p className="mb-2 text-sm text-destructive">Für Online-Termine braucht diese Leistung mindestens eine aktive Person mit passenden Arbeitszeiten.</p>}
@@ -513,7 +513,7 @@ function ServiceForm({ ws, perms, service, onDone }: Props & { service?: Managed
             })}
           </div>
         )}
-      </fieldset>
+      </fieldset>}
       <fieldset>
         <legend className="mb-2 text-sm font-medium">Leistungsvarianten (optional)</legend>
         <p className="mb-2 text-sm text-muted-foreground">Varianten sind buchbare Optionen derselben Leistung, z. B. 45 oder 60 Minuten Massage zu unterschiedlichen Preisen.</p>
@@ -542,7 +542,7 @@ function ServiceForm({ ws, perms, service, onDone }: Props & { service?: Managed
   );
 }
 
-export function ServicesSection({ ws, perms }: Props) {
+export function ServicesSection({ ws, perms, editableLocations }: Props & { editableLocations?: Set<string> }) {
   const sync = useWorkspaceSync(ws.id);
   const archive = useArchiveBusinessService();
   const [editing, setEditing] = useState<string | null>(null);
@@ -573,7 +573,7 @@ export function ServicesSection({ ws, perms }: Props) {
             <div key={cid || 'none'}>
               <p className="mb-2 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">{cid ? catName(cid) : 'Ohne Gruppe'}</p>
               <ul className="space-y-2">
-                {list.map((s) => editing === s.id ? <li key={s.id}><ServiceForm ws={ws} perms={perms} service={s} onDone={() => setEditing(null)} /></li> : (
+                {list.map((s) => editing === s.id ? <li key={s.id}><ServiceForm ws={ws} perms={{ ...perms, canEdit: perms.canEdit || !!editableLocations?.has(s.locationId) }} service={s} onDone={() => setEditing(null)} /></li> : (
                   <li key={s.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-border p-4" data-testid={`row-service-${s.id}`}>
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-2 font-semibold">{s.name}
@@ -585,16 +585,16 @@ export function ServicesSection({ ws, perms }: Props) {
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-display text-xl text-primary" data-testid={`text-service-price-${s.id}`}>{formatCents(s.priceCents)}</span>
-                      {perms.canEdit && <>
+                      {(perms.canEdit || editableLocations?.has(s.locationId)) && <>
                         <button type="button" onClick={() => setEditing(s.id)} className="rounded-full border border-border p-2 hover:bg-secondary" aria-label={`${s.name} bearbeiten`} data-testid={`button-edit-service-${s.id}`}><Pencil className="h-3.5 w-3.5" /></button>
-                        <AlertDialog>
+                        {perms.canEdit && <AlertDialog>
                           <AlertDialogTrigger asChild><button type="button" className="rounded-full border border-border p-2 hover:bg-secondary" aria-label={`${s.name} archivieren`} data-testid={`button-archive-service-${s.id}`}><Archive className="h-3.5 w-3.5" /></button></AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader><AlertDialogTitle className="font-display text-2xl">„{s.name}“ archivieren?</AlertDialogTitle>
                               <AlertDialogDescription>Die Leistung verschwindet aus dem öffentlichen Profil. Sie bleibt für spätere Verweise erhalten und wird nicht gelöscht.</AlertDialogDescription></AlertDialogHeader>
                             <AlertDialogFooter><AlertDialogCancel>Abbrechen</AlertDialogCancel><AlertDialogAction onClick={() => doArchive(s)} data-testid={`button-confirm-archive-${s.id}`}>Archivieren</AlertDialogAction></AlertDialogFooter>
                           </AlertDialogContent>
-                        </AlertDialog>
+                        </AlertDialog>}
                       </>}
                     </div>
                   </li>

@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 
-// Uses the current recurring schedules, not a historical schedule snapshot.
+// Uses current recurring schedules and dated location rules.
 export const capacityCtes = sql`
   capacity_shifts AS (
     SELECT s.id AS location_id, e.id AS employee_id, d.day, s.timezone,
@@ -14,7 +14,17 @@ export const capacityCtes = sql`
     FROM scope s
     CROSS JOIN LATERAL generate_series((s.starts AT TIME ZONE s.timezone)::date::timestamp,
         (s.ends AT TIME ZONE s.timezone)::date::timestamp - interval '1 day', interval '1 day') d(day)
-    JOIN opening_hours h ON h.location_id = s.id AND h.weekday = extract(isodow FROM d.day)
+    LEFT JOIN opening_hours regular ON regular.location_id = s.id AND regular.weekday = extract(isodow FROM d.day)
+    LEFT JOIN LATERAL (
+      SELECT rule.kind, rule.opens, rule.closes FROM location_opening_rules rule
+      WHERE rule.location_id = s.id AND rule.from_date <= d.day::date AND rule.through_date >= d.day::date
+      ORDER BY (rule.kind = 'closed') DESC LIMIT 1
+    ) exception_rule ON true
+    CROSS JOIN LATERAL (
+      SELECT extract(isodow FROM d.day) AS weekday,
+        coalesce(exception_rule.opens, regular.opens) AS opens, coalesce(exception_rule.closes, regular.closes) AS closes
+      WHERE exception_rule.kind IS DISTINCT FROM 'closed' AND (exception_rule.kind = 'special' OR regular.id IS NOT NULL)
+    ) h
     JOIN employees e ON e.location_id = s.id AND e.active
     CROSS JOIN LATERAL jsonb_array_elements(e.working_hours) w(value)
     WHERE (w.value->>'weekday')::int = h.weekday
@@ -55,8 +65,8 @@ export const capacityCtes = sql`
       CASE WHEN split THEN starts_at + (elapsed - minutes) * interval '1 minute' ELSE starts_at END,
       CASE WHEN split THEN least(ends_at, starts_at + elapsed * interval '1 minute') ELSE ends_at END
     FROM completed_capacity_segments WHERE split OR position = 1 OR position IS NULL
-  ), capacity_totals AS (
-    SELECT f.location_id,
+  ), staff_capacity_totals AS (
+    SELECT f.location_id, f.employee_id,
       floor(sum(extract(epoch FROM upper(available.period) - lower(available.period))) / 60)::bigint AS "capacityMinutes",
       floor(sum(coalesce(used.seconds, 0)) / 60)::bigint AS "occupiedMinutes"
     FROM capacity_free f CROSS JOIN LATERAL unnest(f.free) available(period)
@@ -68,6 +78,9 @@ export const capacityCtes = sql`
           AND b.starts_at < upper(available.period) AND b.ends_at > lower(available.period)
       )) segments(segment)
     ) used ON true
-    GROUP BY f.location_id
+    GROUP BY f.location_id, f.employee_id
+  ), capacity_totals AS (
+    SELECT location_id, sum("capacityMinutes") AS "capacityMinutes", sum("occupiedMinutes") AS "occupiedMinutes"
+    FROM staff_capacity_totals GROUP BY location_id
   )
 `;

@@ -12,7 +12,7 @@ const centsFromInput = (value: string) => /^\d{1,8}([.,]\d{1,2})?$/.test(value)
   ? Math.round(Number(value.replace(',', '.')) * 100) : 0;
 const methods = { cash: 'Bar', simulated_card: 'Simulierte Kartenzahlung' };
 
-export function AppointmentPayments({ booking, calendarPath, organizationId }: { booking: Booking; calendarPath: string; organizationId: string }) {
+export function AppointmentPayments({ booking, calendarPath, organizationId, delegate = false }: { booking: Booking; calendarPath: string; organizationId: string; delegate?: boolean }) {
   const qc = useQueryClient();
   const voucher = useVoucher(organizationId);
   const refreshDaily = () => Promise.all([qc.invalidateQueries({ queryKey: ["appointment-transactions"] }), qc.invalidateQueries({ queryKey: [calendarPath] })]);
@@ -27,7 +27,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId }: {
   const balance = useQuery({ queryKey: [path], enabled: open, queryFn: ({ signal }) => getBookingData<AppointmentPaymentBalance & { payment?: PaymentSummary }>(path, signal) });
   const deposit = booking.status === 'confirmed';
   const outstanding = balance.data?.outstandingCents ?? 0;
-  const canDiscount = !deposit && !booking.bundleCheckout?.voucher;
+  const canDiscount = !delegate && !deposit && !booking.bundleCheckout?.voucher;
   const discountCents = canDiscount ? centsFromInput(discount) : 0;
   const validDiscount = !canDiscount || !discount.trim() || (discountCents > 0 && !!discountReason.trim());
   const cents = deposit ? centsFromInput(amount) : outstanding - (canDiscount ? voucher.quote?.discountCents ?? discountCents : 0);
@@ -56,7 +56,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId }: {
         {!!balance.data.entries.length && <ul className="space-y-1">
           {balance.data.entries.map((entry) => <PaymentEntry key={entry.id} entry={entry}
             refunds={balance.data.refunds.filter((refund) => refund.paymentId === entry.id)}
-            path={path + '/' + entry.id} canRefund={!deposit} refresh={() => Promise.all([balance.refetch(), refreshDaily()])} />)}
+            path={path + '/' + entry.id} canRefund={!delegate && !deposit} canDownload={!delegate} refresh={() => Promise.all([balance.refetch(), refreshDaily()])} />)}
         </ul>}
         {outstanding > 0 && (deposit || booking.status === 'completed') && <fieldset className="space-y-2" disabled={record.isPending || applyPackage.isPending}>
           {deposit && <Field id={fieldId + '-amount'} label="Anzahlung (EUR)">
@@ -82,7 +82,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId }: {
               <option value="simulated_card">Simulierte Kartenzahlung</option>
             </select>
           </Field>
-          {booking.source === 'online' && !deposit && booking.items.length === 1 && !booking.items[0]?.variantId && !balance.data.entries.length &&
+          {!delegate && booking.source === 'online' && !deposit && booking.items.length === 1 && !booking.items[0]?.variantId && !balance.data.entries.length &&
             <PrimaryButton type="button" testId="apply-appointment-package" variant="ghost" pending={applyPackage.isPending}
               onClick={() => applyPackage.mutate()}>Kundenpaket anwenden</PrimaryButton>}
           <PrimaryButton type="button" testId="record-appointment-payment" pending={record.isPending} disabled={!validDiscount || (canDiscount && !!voucher.code.trim() && !voucher.quote) || cents <= 0 || cents > outstanding}
@@ -94,8 +94,8 @@ export function AppointmentPayments({ booking, calendarPath, organizationId }: {
   </details>;
 }
 
-function PaymentEntry({ entry, refunds, path, canRefund, refresh }: {
-  entry: AppointmentPaymentBalance['entries'][number]; refunds: AppointmentRefund[]; path: string; canRefund: boolean; refresh: () => Promise<unknown>;
+function PaymentEntry({ entry, refunds, path, canRefund, canDownload, refresh }: {
+  entry: AppointmentPaymentBalance['entries'][number]; refunds: AppointmentRefund[]; path: string; canRefund: boolean; canDownload: boolean; refresh: () => Promise<unknown>;
 }) {
   const fieldId = useId();
   const [amount, setAmount] = useState('');
@@ -119,7 +119,7 @@ function PaymentEntry({ entry, refunds, path, canRefund, refresh }: {
   return <li className="space-y-2 rounded-md border border-border p-2">
     <p>{entry.kind === 'deposit' ? 'Anzahlung' : 'Restzahlung'} \u00b7 {methods[entry.method]} \u00b7 {formatCents(entry.amountCents)}</p>
     {entry.discountCents > 0 && <p>Rabatt {formatCents(entry.discountCents)} \u00b7 {entry.discountReason}</p>}
-    <button type="button" className="underline" disabled={receipt.isPending} onClick={() => receipt.mutate()}>Zahlungsnachweis herunterladen</button>
+    {canDownload && <button type="button" className="underline" disabled={receipt.isPending} onClick={() => receipt.mutate()}>Zahlungsnachweis herunterladen</button>}
     {refunds.length > 0 && <ul>{refunds.map((row) => <li key={row.id}>Erstattung {formatCents(row.amountCents)} \u00b7 {row.reason}</li>)}</ul>}
     {canRefund && available > 0 && <details>
       <summary className="cursor-pointer underline">Erstattung erfassen</summary>

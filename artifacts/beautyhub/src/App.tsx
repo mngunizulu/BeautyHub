@@ -1,3 +1,4 @@
+import { FullBusinessApplication, BusinessRegistration, BusinessApplicationTracking } from "@/components/business-application";
 import { enUS } from '@clerk/localizations';
 import { LanguageProvider, useLanguage } from '@/lib/language';
 import { PaletteSync } from '@/components/palette-sync';
@@ -64,6 +65,10 @@ const AdminHomepageGallery = () => <RequireAuth><PlatformHomepageGallery /></Req
 const AdminOverview = () => <RequireAuth><PlatformOverview /></RequireAuth>;
 const AdminSupport = () => <RequireAuth><SupportPage admin /></RequireAuth>;
 const AdminCustomers = () => <RequireAuth><PlatformCustomers /></RequireAuth>;
+const PlatformBusinessApplications = lazy(() => import('@/pages/platform-business-applications'));
+const AdminBusinessApplications = () => <RequireAuth><PlatformBusinessApplications /></RequireAuth>;
+const BusinessApplicationPayment = lazy(() => import('@/pages/business-application-payment'));
+const ApplicationPaymentPage = () => <RequireAuth><BusinessApplicationPayment /></RequireAuth>;
 const AdminBusinesses = () => <RequireAuth><PlatformBusinesses /></RequireAuth>;
 const AdminPlans = () => <RequireAuth><PlatformPlanSettings /></RequireAuth>;
 const ReviewModeration = () => <RequireAuth><ReviewModerationPage /></RequireAuth>;
@@ -81,6 +86,10 @@ function Router() {
             <Route path="/salons" component={Salons} />
             <Route path="/salons/:slug" component={SalonDetail} />
             <Route path="/fuer-unternehmen" component={ForBusiness} />
+            <Route path="/betriebsantrag/vollantrag" component={FullBusinessApplication} />
+            <Route path="/betriebsantrag/status" component={BusinessApplicationTracking} />
+            <Route path="/geschaeftsregistrierung/*?" component={BusinessRegistration} />
+            <Route path="/betriebsantrag/zahlung/:id" component={ApplicationPaymentPage} />
             <Route path="/sign-in/*?" component={SignInPage} />
             <Route path="/sign-up/*?" component={SignUpPage} />
             <Route path="/anmelden" component={AnmeldenRedirect} />
@@ -91,6 +100,7 @@ function Router() {
             <Route path="/admin/support" component={AdminSupport} />
             <Route path="/admin/kunden" component={AdminCustomers} />
             <Route path="/admin/betriebe" component={AdminBusinesses} />
+            <Route path="/admin/betriebsantraege" component={AdminBusinessApplications} />
             <Route path="/admin/tarife" component={AdminPlans} />
             <Route path="/admin/bewertungen" component={ReviewModeration} />
             <Route path="/konto" component={Account} />

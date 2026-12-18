@@ -1,7 +1,7 @@
-import { useAuth } from '@clerk/react';
+import { BusinessApplicationForm } from '@/components/business-application';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { useGetSystemStatus, getGetSystemStatusQueryKey, useGetMyProfile, getGetMyProfileQueryKey, useHealthCheck, getHealthCheckQueryKey } from '@workspace/api-client-react';
-import { ArrowLink, ErrorState } from '@/components/site';
+import { ErrorState } from '@/components/site';
 import { useQuery } from '@tanstack/react-query';
 import { getBookingData } from '@/lib/booking';
 import { useLanguage } from '@/lib/language';
@@ -11,16 +11,11 @@ import { formatDateTime } from '@/lib/format';
 export function ForBusiness() {
   const { t } = useLanguage();
   const sys = useGetSystemStatus({ query: { queryKey: getGetSystemStatusQueryKey() } });
-  const { isSignedIn } = useAuth();
   return (
     <div className="mx-auto max-w-7xl px-5 pt-12">
       <p className="font-mono text-xs uppercase tracking-wider text-muted-foreground rise">{t("Für Salons, Studios & Praxen", "For salons, studios and practices")}</p>
       <h1 className="mt-3 max-w-4xl font-display text-5xl leading-[1] sm:text-7xl rise">{t("Dein Handwerk verdient eine ", "Your craft deserves a ")}<span className="italic text-primary">{t("ruhige Bühne.", "place to shine.")}</span></h1>
-      <p className="mt-6 max-w-2xl text-lg text-muted-foreground">{t("Lege deinen Betrieb an, richte ihn in sechs Schritten ein und veröffentliche ihn, sobald alles stimmt. Du kannst jederzeit unterbrechen und später weitermachen. Ein Konto kann mehrere Betriebe führen.", "Create your business, complete setup in six steps and publish when you are ready. Save your progress at any time. One account can manage multiple businesses.")}</p>
-      <div className="mt-8 flex flex-wrap gap-3">
-        <ArrowLink href={isSignedIn ? '/unternehmen?neu=1' : '/sign-up'} testId="link-create-business">{isSignedIn ? t("Betrieb anlegen", "Create a business") : t("Konto erstellen und Betrieb anlegen", "Create an account and add a business")}</ArrowLink>
-      </div>
-      <div className="mt-16 grid gap-6 md:grid-cols-[1.3fr_1fr]">
+      <p className="mt-6 max-w-2xl text-lg text-muted-foreground">{t("Reiche einen kurzen Betriebsantrag ein. Nach der ersten Prüfung erhältst du eine Einladung zum Vollantrag.", "Submit a short application. After the initial review, you will receive an invitation to complete it.")}</p><div className="mt-8"><BusinessApplicationForm /></div><div className="mt-16 grid gap-6 md:grid-cols-[1.3fr_1fr]">
         <div className="rounded-[1.5rem] border border-border bg-card p-8">
           <h2 className="font-display text-3xl">{t("Was du heute einrichten kannst", "What you can set up")}</h2>
           <ul className="mt-5 space-y-3">{[t("Profil, Kategorie und Kontaktdaten", "Profile, category and contact details"), t("Standorte mit deutscher Adresse in jeder Stadt", "Locations with a German address"), t("Öffnungszeiten, Vorlaufzeiten und Stornoregeln", "Opening hours, lead times and cancellation rules"), t("Team, Einladungen und Rollen", "Team, invitations and roles"), t("Leistungen mit Varianten, Preisen und Puffern", "Services with variants, prices and buffers")].map((t) => <li key={t} className="flex gap-3"><CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-accent" />{t}</li>)}</ul>

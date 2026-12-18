@@ -25,6 +25,15 @@ export const crmLocationGrants = pgTable("crm_location_grants", {
   index("crm_location_grants_location_idx").on(t.locationId),
 ]);
 
+export const staffPermissions = pgTable("staff_permissions", {
+  membershipId: uuid("membership_id").notNull().references(() => memberships.id, { onDelete: "cascade" }),
+  locationId: uuid("location_id").notNull().references(() => locations.id, { onDelete: "cascade" }),
+  permission: text("permission", { enum: ["reports.read", "reports.export", "crm.edit", "services.edit", "appointments.status", "payments.record"] }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.membershipId, t.locationId, t.permission] }),
+  index("staff_permissions_location_idx").on(t.locationId),
+]);
+
 export const crmAppointmentLinks = pgTable("crm_appointment_links", {
   bookingId: uuid("booking_id").primaryKey().references(() => reservations.id, { onDelete: "cascade" }),
   customerId: uuid("customer_id").notNull().references(() => crmCustomers.id, { onDelete: "cascade" }),

@@ -1,3 +1,5 @@
+import { useAccountDomain } from "@/lib/account-domain";
+import { MyBusinessApplications } from "@/components/business-application";
 import { useLanguage } from '@/lib/language';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'wouter';
@@ -22,6 +24,7 @@ import { errorText, roleLabel } from '@/lib/api';
 
 export default function AccountPage() {
   const { t } = useLanguage();
+  const domain = useAccountDomain();
   const profile = useGetMyProfile({ query: { queryKey: getGetMyProfileQueryKey() } });
   if (profile.isLoading) return <AuthSkeleton />;
   if (profile.isError || !profile.data) return <div className="mx-auto max-w-3xl px-5 pt-12"><ErrorState title="Konto konnte nicht geladen werden." onRetry={() => profile.refetch()} /></div>;
@@ -42,15 +45,17 @@ export default function AccountPage() {
       <div className="mt-10 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-6">
           <ProfileForm />
+          {domain.data && domain.data.domain !== "business" && <>
           <AccountBookings />
           <LoyaltyBalances />
           <CustomerPackages />
           <BusinessMarketingPreferences />
           <FavoritesPanel />
-          <OrganizationsTeaser />
+          </>}
+          {domain.data && domain.data.domain !== "consumer" && <><OrganizationsTeaser /><MyBusinessApplications /></>}
         </div>
         <div className="space-y-6">
-          <PaymentPanel />
+          {domain.data && domain.data.domain !== "business" && <PaymentPanel />}
           <DataPanel deletionRequested={p.deletionRequested} requestedAt={p.deletionRequestedAt ?? null} />
         </div>
       </div>
@@ -125,22 +130,19 @@ function ProfileForm() {
 function OrganizationsTeaser() {
   const { t } = useLanguage();
   const orgs = useListMyOrganizations({ query: { queryKey: getListMyOrganizationsQueryKey() } });
-  return (
-    <Panel title={t("Meine Betriebe", "My businesses")} kicker="Mitgliedschaften" actions={<Link href="/unternehmen" className="inline-flex items-center gap-1 text-sm text-primary hover:underline" data-testid="link-organizations">Alle verwalten<ArrowUpRight className="h-3.5 w-3.5" /></Link>}>
-      {orgs.isLoading ? <div className="h-16 animate-pulse rounded-xl bg-muted" /> : orgs.isError ? <ErrorState onRetry={() => orgs.refetch()} /> : orgs.data?.length ? (
-        <ul className="divide-y divide-dashed divide-border">
-          {orgs.data.map((o) => (
-            <li key={o.id}><Link href={`/unternehmen/${o.id}`} className="flex items-center justify-between gap-3 py-3 hover:text-primary" data-testid={`link-org-${o.id}`}>
-              <span className="flex items-center gap-2"><Building2 className="h-4 w-4 text-accent" />{o.name}</span>
-              <span className="font-mono text-[11px] text-muted-foreground">{roleLabel[o.role] ?? o.role} · {o.published ? 'veröffentlicht' : 'Entwurf'}</span>
-            </Link></li>
-          ))}
-        </ul>
-      ) : (
-        <div className="text-sm text-muted-foreground">Du bist noch in keinem Betrieb Mitglied. <Link href="/unternehmen?neu=1" className="text-primary underline" data-testid="link-create-org">Betrieb anlegen</Link></div>
-      )}
-    </Panel>
-  );
+  if (!orgs.data?.length) return null;
+  return <Panel title={t("Meine Betriebe", "My businesses")} actions={<Link href="/unternehmen"
+    className="inline-flex items-center gap-1 text-sm text-primary hover:underline" data-testid="link-organizations">
+    {t("Alle verwalten", "Manage all")}<ArrowUpRight className="h-3.5 w-3.5" />
+  </Link>}>
+    <ul className="divide-y divide-dashed divide-border">
+      {orgs.data.map((org) => <li key={org.id}><Link href={`/unternehmen/${org.id}`}
+        className="flex items-center justify-between gap-3 py-3 hover:text-primary" data-testid={`link-org-${org.id}`}>
+        <span className="flex items-center gap-2"><Building2 className="h-4 w-4 text-accent" />{org.name}</span>
+        <span className="font-mono text-[11px] text-muted-foreground">{roleLabel[org.role] ?? org.role} · {org.published ? t("veröffentlicht", "published") : t("Entwurf", "draft")}</span>
+      </Link></li>)}
+    </ul>
+  </Panel>;
 }
 
 function PaymentPanel() {

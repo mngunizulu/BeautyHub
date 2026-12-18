@@ -1,0 +1,187 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { SignUp, useAuth } from '@clerk/react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, Redirect } from 'wouter';
+import { BusinessCategoryPicker } from '@/components/business-category-picker';
+import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
+import { getBookingData, sendBookingData } from '@/lib/booking';
+import { errorText } from '@/lib/api';
+import { useLanguage } from '@/lib/language';
+import { basePath } from '@/lib/auth';
+
+const path = '/api/business-applications';
+const statuses: Record<string, [string, string]> = {
+  received: ['Eingegangen', 'Received'], initial_review: ['In Erstprüfung', 'In initial review'], invited: ['Vollantrag eingeladen', 'Invited to complete'],
+  submitted: ['Vollantrag eingereicht', 'Full application submitted'], awaiting_final: ['Endprüfung ausstehend', 'Awaiting final approval'], changes_requested: ['Rückfrage', 'Changes requested'],
+  withdrawn: ['Zurückgezogen', 'Withdrawn'], rejected: ['Abgelehnt', 'Rejected'], approved: ['Freigegeben', 'Approved'],
+};
+type Application = { id: string; businessName: string; status: string; organizationId?: string | null; canWithdraw?: boolean; canSetUpPayment?: boolean; feedback?: string | null };
+type FormInfo = { id: string; businessName: string; ownerName: string; postalCode: string; city: string; details?: Record<string, string> | null };
+
+export function MyBusinessApplications() {
+  const { t } = useLanguage();
+  const list = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<Application[]>(path, signal) });
+  const withdraw = useMutation({ mutationFn: (id: string) => sendBookingData(path + '/' + id + '/withdraw'), onSuccess: () => list.refetch() });
+  if (!list.data?.length) return list.isError ? <FormStatus error={errorText(list.error)} /> : null;
+  return <Panel title={t('Meine Betriebsanträge', 'My business applications')}>
+    <ul className="space-y-3">{list.data.map((row) => <li key={row.id} className="border-b border-border pb-2">
+      <strong>{row.businessName}</strong> · {t(...(statuses[row.status] ?? [row.status, row.status]))}
+      <p className="break-all text-xs text-muted-foreground">{row.id}</p>
+      {row.feedback && <p className="whitespace-pre-wrap text-sm">{row.feedback}</p>}
+      {row.canWithdraw && <button type="button" className="underline" disabled={withdraw.isPending} onClick={() => {
+        if (window.confirm(t('Diesen Betriebsantrag zurückziehen?', 'Withdraw this business application?'))) withdraw.mutate(row.id);
+      }}>{t('Antrag zurückziehen', 'Withdraw application')}</button>}
+      {row.canSetUpPayment && <Link className="block underline" href={'/betriebsantrag/zahlung/' + row.id}>{t('Tarif und Test-Zahlungsmethode', 'Plan and test payment method')}</Link>}
+      {row.organizationId && <Link className="underline" href={'/unternehmen/' + row.organizationId}>{t('Betrieb öffnen', 'Open business')}</Link>}
+    </li>)}</ul>
+    <FormStatus error={withdraw.error ? errorText(withdraw.error) : undefined} />
+  </Panel>;
+}
+
+export function BusinessApplicationForm() {
+  const { t } = useLanguage();
+  const qc = useQueryClient();
+  const [categoryIds, setCategories] = useState<string[]>([]);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const [attempted, setAttempted] = useState(false);
+  const submit = useMutation({
+    mutationFn: (data: object) => sendBookingData<{ id: string; emailSent: boolean }>("/api/business-intake", data),
+    onSuccess: () => qc.invalidateQueries({ queryKey: [path] }),
+  });
+  const required = [
+    ['businessName', t('Betriebsname', 'Business name')], ['ownerName', t('Inhaber:in oder vertretungsberechtigte Person', 'Owner or authorised representative')],
+    ['postalCode', t('Postleitzahl', 'Postal code')], ['city', t('Ort', 'City')], ['street', t('Straße', 'Street')], ['houseNumber', t('Hausnummer', 'Building number')],
+  ];
+  function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAttempted(true);
+    if (!categoryIds.length) return;
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    submit.mutate({ ...values, requestId, country: 'DE', categoryIds, plan: values.plan || undefined, locationCount: Number(values.locationCount) });
+  }
+  return <Panel title={t('Betriebsantrag stellen', 'Apply for a business account')}>
+    {submit.data ? <div role="status"><p>{t('Antrag eingereicht. Vorgangsnummer', 'Application submitted. Reference')} <strong className="break-all">{submit.data.id}</strong></p>
+      {!submit.data.emailSent && <p>{t('Die Eingangs-E-Mail wurde nicht bestätigt. Bewahre die Vorgangsnummer auf.', 'Receipt email could not be confirmed. Keep the application reference.')}</p>}</div>
+      : <form onSubmit={send} className="grid gap-4 sm:grid-cols-2">
+        {required.map(([name, label]) => <Field key={name} id={'apply-' + name} label={label}>
+          <input required name={name} id={'apply-' + name} className={inputCls} maxLength={name === 'postalCode' ? 5 : 120}
+            inputMode={name === 'postalCode' ? 'numeric' : 'text'} pattern={name === 'postalCode' ? '[0-9]{5}' : undefined} />
+        </Field>)}
+        <Field id="apply-business-email" label={t('Geschäftliche E-Mail', 'Business email')}>
+          <input required type="email" name="contactEmail" id="apply-business-email" className={inputCls} maxLength={254} />
+        </Field>
+        <Field id="apply-phone" label={t('Telefon', 'Phone')}><input required name="phone" type="tel" id="apply-phone" className={inputCls} placeholder="+49" maxLength={40} /></Field>
+        <Field id="apply-country" label={t('Land', 'Country')}><input id="apply-country" className={inputCls} value={t('Deutschland', 'Germany')} readOnly /></Field>
+        <Field id="apply-team" label={t('Wie viele Personen bieten Leistungen an, einschließlich Inhaber:in?', 'How many people provide services, including the owner?')}>
+          <select required name="teamSize" id="apply-team" className={inputCls} defaultValue=""><option value="">{t('Bitte wählen', 'Please select')}</option>
+            {['1', '2-4', '5-7', '8+'].map((value) => <option key={value}>{value}</option>)}</select>
+        </Field>
+        <Field id="apply-location-count" label={t('Anzahl der Standorte', 'Number of locations')}>
+          <input required name="locationCount" id="apply-location-count" className={inputCls} type="number" min={1} max={1000} defaultValue={1} />
+        </Field>
+        <Field id="apply-message" label={t('Nachricht (optional)', 'Message (optional)')}>
+          <textarea name="message" id="apply-message" className={inputCls} maxLength={1000} />
+        </Field>
+        <Field id="apply-plan" label={t('Gewünschter Tarif (optional)', 'Preferred plan (optional)')}>
+          <select name="plan" id="apply-plan" className={inputCls}><option value="">{t('Noch unentschieden', 'Undecided')}</option>
+            <option value="starter">Starter</option><option value="professional">Professional</option><option value="enterprise">Enterprise</option></select>
+        </Field>
+        <Field id="apply-source" label={t('Wie hast du von uns erfahren? (optional)', 'How did you hear about us? (optional)')}>
+          <input name="source" id="apply-source" className={inputCls} maxLength={120} />
+        </Field>
+        <div className="sm:col-span-2"><BusinessCategoryPicker value={categoryIds} onChange={setCategories}
+          error={attempted && !categoryIds.length ? t('Bitte mindestens eine Kategorie auswählen.', 'Select at least one category.') : undefined} /></div>
+        <p className="text-sm text-muted-foreground sm:col-span-2">{t('Du kannst den Erstantrag ohne Konto absenden. Den Statuslink erhältst du per E-Mail.', 'You can apply without an account. The tracking link comes by email.')}</p>
+        <div><PrimaryButton pending={submit.isPending} testId="submit-business-application">{t('Antrag einreichen', 'Submit application')}</PrimaryButton></div>
+        <FormStatus error={submit.error ? errorText(submit.error) : undefined} />
+      </form>}
+  </Panel>;
+}
+
+export function FullBusinessApplication() {
+  const { t } = useLanguage();
+  const { isSignedIn } = useAuth();
+  const [token] = useState(() => window.location.hash.slice(1) || sessionStorage.getItem('beautyhub-business-invitation') || '');
+  const destination = basePath + '/betriebsantrag/vollantrag';
+  const register = useMutation({ mutationFn: () => sendBookingData<{ url: string }>(path + '/register', { token }),
+    onSuccess: ({ url }) => { sessionStorage.setItem('beautyhub-registration-return', 'application'); location.assign(url); } });
+  useEffect(() => {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return;
+    sessionStorage.setItem('beautyhub-business-invitation', token);
+    if (window.location.hash) history.replaceState(history.state, '', window.location.pathname + window.location.search);
+  }, [token]);
+  const form = useQuery({ queryKey: [path, 'full', token], enabled: !!isSignedIn && !!token,
+    queryFn: () => sendBookingData<FormInfo>(path + '/open', { token }), retry: false });
+  const submit = useMutation({ mutationFn: (details: object) => sendBookingData<Application>(path + '/submit', { token, details, confirmBusinessAccount: true, agreementVersion: "business-preview-2026-12-17" }), onSuccess: () => sessionStorage.removeItem('beautyhub-business-invitation') });
+  const fields = [
+    ['legalName', t('Rechtlicher Unternehmensname', 'Legal business name'), true],
+    ['tradingName', t('Geschäftsname (falls abweichend)', 'Trading name (if different)'), false],
+    ['phone', t('Geschäftstelefon', 'Business phone'), false],
+    ['taxNumber', t('Steuernummer (sofern erforderlich)', 'Tax number (where required)'), false],
+    ['legalForm', t('Rechtsform', 'Legal form'), true], ['representative', t('Vertretungsberechtigte Person', 'Authorised representative'), true],
+    ['street', t('Straße', 'Street'), true], ['houseNumber', t('Hausnummer', 'Building number'), true],
+    ['postalCode', t('Postleitzahl', 'Postal code'), true], ['city', t('Ort', 'City'), true],
+    ['billingAddress', t('Abweichende Rechnungsanschrift', 'Different billing address'), false],
+    ['register', t('Register, Registergericht und Registernummer (falls eingetragen)', 'Register, authority and number (if registered)'), false],
+    ['vatId', t('USt-IdNr. (falls vorhanden)', 'VAT ID (if available)'), false],
+    ['businessTaxId', t('Wirtschafts-Identifikationsnummer (falls vorhanden)', 'Business identification number (if available)'), false],
+  ] as const;
+  const defaults: Record<string, string> = form.data?.details ?? { legalName: form.data?.businessName ?? '',
+    representative: form.data?.ownerName ?? '', postalCode: form.data?.postalCode ?? '', city: form.data?.city ?? '' };
+  return <main className="mx-auto max-w-3xl px-5 py-10"><Panel title={t('Betriebsantrag vervollständigen', 'Complete business application')}>
+    {!token ? <p>{t('Bitte öffne den Einladungslink.', 'Open the invitation link to continue.')}</p>
+      : !isSignedIn ? <p><Link className="underline" href={'/sign-in?redirect_url=' + encodeURIComponent(destination)}>{t('Mit der eingeladenen E-Mail anmelden', 'Sign in with the invited email')}</Link>
+        {' · '}<button className="underline" disabled={register.isPending} onClick={() => register.mutate()}>{t('Geschäftskonto registrieren', 'Register business account')}</button>
+        {register.error && <span className="block" role="alert">{errorText(register.error)}</span>}</p>
+      : submit.data ? <p role="status">{t('Vollantrag eingereicht. Vorgangsnummer', 'Full application submitted. Reference')} <strong className="break-all">{submit.data.id}</strong><br /><Link className="underline" href={'/betriebsantrag/zahlung/' + submit.data.id}>{t('Tarif und Test-Zahlungsmethode', 'Plan and test payment method')}</Link></p>
+      : form.data ? <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => {
+        event.preventDefault(); submit.mutate(Object.fromEntries([...new FormData(event.currentTarget).entries()].filter(([name]) => name !== 'confirmBusinessAccount' && name !== 'previewTerms')));
+      }}>
+        {fields.map(([name, label, required]) => <Field key={name} id={'full-' + name} label={label}>
+          <input className={inputCls} id={'full-' + name} name={name} defaultValue={defaults[name]} required={required}
+            maxLength={({ billingAddress: 300, register: 200, vatId: 30, businessTaxId: 30, houseNumber: 20, postalCode: 5 } as Record<string, number>)[name] ?? 120}
+            pattern={name === 'postalCode' ? '[0-9]{5}' : undefined} />
+        </Field>)}
+        <label className="flex items-start gap-2 text-sm sm:col-span-2">
+          <input className="mt-1" required type="checkbox" name="confirmBusinessAccount" />
+          {t('Ich möchte dieses Konto nach der Freigabe als Geschäftskonto nutzen. Wenn ich bereits privat buche, verwende ich dafür ein separates Konto.', 'I want to use this account as a business account after approval. If I already book as a customer, I use a separate account for that.')}
+        </label>
+        <label className="flex items-start gap-2 text-sm sm:col-span-2"><input className="mt-1" required type="checkbox" name="previewTerms" />
+          Ich akzeptiere die Bedingungen der Geschäftsvorschau. Der Betrieb bleibt bis zur Freigabe gesperrt. Die einmalige Testzahlung wird im nächsten Schritt separat autorisiert; es gibt keine automatische Verlängerung. Die Antragsdaten dienen der Prüfung und Einrichtung.
+        </label>
+        <div><PrimaryButton pending={submit.isPending} testId="submit-full-business-application">{t('Zur Prüfung einreichen', 'Submit for review')}</PrimaryButton></div>
+        <FormStatus error={submit.error ? errorText(submit.error) : undefined} />
+      </form> : form.isError ? <FormStatus error={errorText(form.error)} /> : <p role="status">{t('Einladung wird geprüft …', 'Checking invitation…')}</p>}
+  </Panel></main>;
+}
+
+export function BusinessRegistration() {
+  const { isLoaded, isSignedIn } = useAuth();
+  const [invited] = useState(() => new URLSearchParams(location.search).has("__clerk_ticket"));
+  const destination = sessionStorage.getItem('beautyhub-registration-return') === 'staff'
+    ? '/einladung' : '/betriebsantrag/vollantrag';
+  if (!isLoaded) return <p role="status">Registrierung wird geladen …</p>;
+  if (isSignedIn) return <Redirect to={destination} />;
+  if (!invited) return <main className="mx-auto max-w-xl px-5 py-10"><Panel title="Geschäftskonto registrieren">
+    <p>Öffne die Einladung aus dem Betriebsantrag oder von deinem Betrieb.</p>
+  </Panel></main>;
+  return <main className="mx-auto max-w-xl px-5 py-10"><Panel title="Geschäftskonto registrieren">
+    <SignUp routing="path" path={basePath + '/geschaeftsregistrierung'} forceRedirectUrl={basePath + destination} />
+  </Panel></main>;
+}
+
+export function BusinessApplicationTracking() {
+  const { t } = useLanguage();
+  const [token] = useState(() => window.location.hash.slice(1));
+  useEffect(() => {
+    if (location.hash) history.replaceState(history.state, '', location.pathname);
+  }, []);
+  const result = useQuery({ queryKey: ['business-intake-status', token], enabled: !!token, retry: false,
+    queryFn: () => sendBookingData<Application>('/api/business-intake/status', { token }) });
+  return <main className="mx-auto max-w-xl px-5 py-10"><Panel title={t('Betriebsantrag verfolgen', 'Track business application')}>
+    {!token ? <p>{t('Öffne den Statuslink aus deiner E-Mail.', 'Open the tracking link from your email.')}</p>
+      : result.data ? <><p>{t(...(statuses[result.data.status] ?? [result.data.status, result.data.status]))}</p>
+        <p className="break-all text-sm">{result.data.id}</p>{result.data.feedback && <p className="whitespace-pre-wrap">{result.data.feedback}</p>}</>
+      : result.error ? <FormStatus error={errorText(result.error)} /> : <p role="status">{t('Status wird geladen …', 'Loading status…')}</p>}
+  </Panel></main>;
+}

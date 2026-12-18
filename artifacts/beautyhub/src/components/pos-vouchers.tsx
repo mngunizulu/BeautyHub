@@ -30,7 +30,9 @@ export function VoucherInput({ voucher, onChange }: { voucher: ReturnType<typeof
   </div>;
 }
 
-export function PosVouchers({ organizationId }: { organizationId: string }) {
+import { RevenueReceipt } from '@/components/revenue-receipt';
+
+export function PosVouchers({ organizationId, locations }: { organizationId: string; locations?: { id: string; name: string }[] }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState('');
@@ -71,6 +73,8 @@ export function PosVouchers({ organizationId }: { organizationId: string }) {
       {!!vouchers.data?.length && <ul className="mt-3 space-y-1 text-sm">
         {vouchers.data.map((voucher) => <li key={voucher.id}>{voucher.isGift ? 'Geschenk · ' : ''}{voucher.code} · {formatCents(voucher.remainingCents ?? voucher.discountCents)} ·
           {voucher.redeemedAt ? ' Eingelöst' : voucher.expiresAt && Date.parse(voucher.expiresAt) <= Date.now() ? ' Abgelaufen' : ' Verfügbar'}
+          {voucher.isGift && !!locations?.length && <RevenueReceipt organizationId={organizationId}
+            source={{ kind: 'gift', voucherId: voucher.id, locations }} maxCents={voucher.discountCents} />}
         </li>)}
       </ul>}
     </details>

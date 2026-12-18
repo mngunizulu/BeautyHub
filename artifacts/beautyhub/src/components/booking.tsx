@@ -1,3 +1,4 @@
+import { useAccountDomain } from "@/lib/account-domain";
 import { BookingPaymentStatus, type PaymentSummary } from '@/components/booking-payment-status';
 import { useLanguage } from '@/lib/language';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -19,6 +20,7 @@ export function SalonBooking({ business, bundle, removeBundle }: {
 }) {
   const { t } = useLanguage();
   const auth = useAuth();
+  const domain = useAccountDomain();
   const [items, setItems] = useState<SelectionItem[]>([]);
   const [date, setDate] = useState(dateInZone(business.timezone));
   const services = business.services.filter((item) => item.onlineBooking);
@@ -36,6 +38,8 @@ export function SalonBooking({ business, bundle, removeBundle }: {
     return [{ name: service.name, variantName: variant?.name ?? null,
       priceCents: variant?.priceCents ?? service.priceCents, durationMinutes: variant?.durationMinutes ?? service.durationMinutes }];
   });
+  if (domain.data?.domain === "business") return <p>{t("Für private Buchungen verwende bitte dein Privatkonto.", "Use your personal account to book appointments.")}</p>;
+  if (auth.userId && !domain.data) return null;
   if (!services.length && !bundle) return null;
   return (
     <Panel title={t("Termin buchen", "Book an appointment")}>

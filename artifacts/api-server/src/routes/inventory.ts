@@ -4,12 +4,12 @@ import { z } from "zod/v4";
 import { db, inventoryMovements, inventoryOrderReceipts, inventoryOrders, inventoryProducts, inventorySuppliers, locations } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
-import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
+import { allowRoles, requireSettledBusiness, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import type { BookingTransaction } from "../services/booking-quote";
 
 export const inventoryRouter: IRouter = Router();
 const path = "/organizations/:organizationId/locations/:locationId/inventory";
-inventoryRouter.use(path, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+inventoryRouter.use(path, requireAuthentication, requireOrganization, requireSettledBusiness, allowRoles("owner", "manager"));
 
 const productInput = z.strictObject({
   sku: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._-]{0,39}$/),

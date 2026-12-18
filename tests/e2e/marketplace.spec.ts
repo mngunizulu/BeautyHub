@@ -38,7 +38,7 @@ test("owner uploads a public photo and customer saves and removes the salon", as
     ownerPage.setDefaultTimeout(8000);
     await ownerPage.goto(`/unternehmen/${organizationId}`);
     await ownerPage.getByTestId("nav-section-galerie").click();
-    await expect(ownerPage.getByRole("heading", { name: "Galerie" })).toBeVisible();
+    await expect(ownerPage.getByRole("heading", { name: "Galerie", exact: true })).toBeVisible();
     expect(await ownerPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(ownerPage.viewportSize()!.width);
     await ownerPage.locator("#gallery-location").selectOption(locationId);
     await ownerPage.getByLabel("Foto", { exact: true }).setInputFiles({ name: "browser-test.png", mimeType: "image/png", buffer: await readFile("tests/fixtures/gallery-photo.png") });
@@ -105,31 +105,34 @@ test("owner uploads a public photo and customer saves and removes the salon", as
   }
 });
 
-test("a business can choose multiple marketplace categories during registration", async ({ browser, baseURL }, testInfo) => {
-  test.skip(!ownerState, "Set the Clerk development owner session.");
+test("a business can choose multiple marketplace categories in the application", async ({ browser, baseURL }, testInfo) => {
   const { defaultBrowserType: _browserType, ...device } = devices[
     testInfo.project.name === "mobile-chromium" ? "Pixel 7" : "Desktop Chrome"
   ];
-  const owner = await browser.newContext({ ...device, baseURL, storageState: ownerState });
+  const owner = await browser.newContext({ ...device, baseURL });
   try {
     const page = await owner.newPage();
-    await page.goto("/unternehmen?neu");
+    await page.goto("/fuer-unternehmen");
     const picker = page.getByRole("group", { name: "Kategorien" });
     await expect(picker.getByRole("checkbox")).toHaveCount(10);
-    await page.getByTestId("input-organization-name").fill("Kategorie QA " + randomUUID().slice(0, 8));
+    await page.locator("#apply-businessName").fill("Kategorie QA " + randomUUID().slice(0, 8));
+    await page.locator("#apply-ownerName").fill("BeautyHub QA");
+    await page.locator("#apply-postalCode").fill("45127");
+    await page.locator("#apply-city").fill("Essen");
+    await page.locator("#apply-team").selectOption("1");
+    await page.locator("#apply-street").fill("Teststraße");
+    await page.locator("#apply-houseNumber").fill("12");
+    await page.locator("#apply-business-email").fill("business-intake-qa@example.com");
+    await page.locator("#apply-phone").fill("+49201123456");
     await picker.getByRole("checkbox", { name: "Friseure", exact: true }).check();
     await picker.getByRole("checkbox", { name: "Haarentfernung", exact: true }).check();
     const [created] = await Promise.all([
-      page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/organizations"),
-      page.getByTestId("button-create-organization").click(),
+      page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/api/business-intake"),
+      page.getByTestId("submit-business-application").click(),
     ]);
-    expect(created.status()).toBe(201);
-    const business = await created.json();
-    expect(business.profile.categoryIds).toHaveLength(2);
-    await expect(page).toHaveURL(new RegExp("/unternehmen/" + business.id));
-    const saved = page.getByRole("group", { name: "Kategorien" });
-    await expect(saved.getByRole("checkbox", { name: /Friseure.*Hauptkategorie/ })).toBeChecked();
-    await expect(saved.getByRole("checkbox", { name: "Haarentfernung", exact: true })).toBeChecked();
+    expect(created.status()).toBe(202);
+    expect(created.request().postDataJSON().categoryIds).toHaveLength(2);
+    await expect(page.getByText(/Antrag eingereicht/)).toBeVisible();
   } finally {
     await owner.close();
   }

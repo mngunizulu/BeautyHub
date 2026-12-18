@@ -1,5 +1,95 @@
 # Test report
 
+## Phase 7 · Wiederherstellung und Startprüfung — 2026-12-18
+
+- PostgreSQL-17-Sicherung auf Stand 0069 im Custom-Format erstellt, in eine separate Datenbank eingespielt und mit der regulären Migration zweimal bis 0071 aktualisiert. Der Zeilenvergleich für synthetische Konten, Mitgliedschaften, CRM-Freigaben, Gutscheinrestguthaben, Standorte, Leistungen und Abonnements war identisch. Geprüft wurden 72 Migrationseinträge und zwei leere additive Tabellen.
+- Lokaler Docker-Compose-Build und Start mit den Images `phase7-0071-qa` auf Port 18090 bestanden. Web, API und Datenbank meldeten Bereitschaft. Die temporären Container und Volumes des Testprojekts wurden entfernt.
+
+- Angemeldet in Mobile-Chromium (Pixel-7-Emulation) auf dem Compose-Stack mit synthetischen Konten in Clerk Development. Vier Fälle bestanden, keiner fehlgeschlagen oder übersprungen. Geprüft wurden Buchung mit Umbuchung und Storno, Galerie und Favoriten, Kategorien im Betriebsantrag sowie das Anlegen einer Leistungsgruppe mit Fachkraft und Variante. Separat im Inhaber-Browser: Gutscheinverkauf erfassen, getrennte Berichtsspalte und Audit-Eintrag prüfen.
+- Zwei Vorversuche mit einem separat gestarteten Windows-Node-Prozess erreichten den Healthcheck nicht. Der vollständige Wiederholungslauf auf dem versionierten Compose-Stack bestand.
+
+## Phase 6 · Abschlussprüfung — 2026-12-18
+
+- PostgreSQL 17 wurde in getrennten temporären Containern bis Migration 0071 frisch migriert. `pnpm test` ergab 89 bestandene Tests in sechs Dateien. Die erweiterten Integrationsfälle prüfen Filialgrenzen, idempotente Freigaben, Bestandsschutz und Entzug auch ohne passenden Tarif, CRM ohne Zugriff auf private Notizen, Leistungsschreibzugriff, Terminstatus, Zahlungsbuchung ohne Rabatt- oder Erstattungsrecht sowie konkurrierende und widersprüchliche Erlöserfassung.
+- Als angemeldeter Clerk-Development-Inhaber in Desktop-Chromium einen Geschenkgutschein über 23 Euro erzeugt und einen tatsächlichen Zahlungseingang von 20 Euro erfasst. Der getrennte Wert im Standortbericht und der Audit-Eintrag waren sichtbar. No-Show-Eingänge sowie deren Abgrenzung von Gebührenprognose, Gutscheineinlösung und Terminzahlungen wurden per API geprüft.
+- Vier weitere angemeldete Desktop-Chromium-Fälle bestanden. Buchung mit Umbuchung und Storno, Galerie und Favoriten, Kategorien im Betriebsantrag sowie das Anlegen einer Leistungsgruppe mit Variante und Fachkraft.
+- Frontend- und API-Build, TypeScript und ESLint bestanden. Vite meldete die bereits bekannten Sourcemap- und Bundlegrößenwarnungen. Es wurden weder Bestandsdaten noch Render verändert.
+
+## Phase 6 · Individuelle Berichtsrechte und Audit — 2026-12-17
+
+- Migration 0070 auf frischem PostgreSQL 17 angewendet. `pnpm test` mit unverändertem Demo-Seed und separater Testdatenbank ergab 89 bestandene Tests. Der erweiterte Berechtigungsfall prüft fehlenden Zugriff ohne Freigabe, Fremdfilialsperre, getrennte Lese- und Exportrechte, unveränderte Inhaberrechte, Entzug, Audit-Zugriff und idempotente Protokollierung.
+- Frontend- und API-Build, TypeScript und ESLint bestanden. Keine Migration von Bestandsdaten und kein Render-Deployment.
+
+### Angemeldete Desktop-Browserabnahme
+
+Vier Playwright-Fälle mit getrennten temporären Clerk-Development-Konten und einer isolierten Datenbank bestanden.
+
+| Ablauf | Geprüft |
+| --- | --- |
+| Kundenbuchung | Zwei Leistungen gewählt, Zeitfenster ausgewählt, simulierte Zahlungsmethode hinterlegt, Buchung bestätigt, umgebucht und storniert. Der Betriebskalender zeigte den aktualisierten Status. |
+| Galerie und Favoriten | Foto hochgeladen, in die öffentliche Galerie übernommen und als Titel-, Leistungs- und Produktbild gewählt. Darstellung geprüft. Kunde hat den Betrieb gespeichert und im Konto wieder aus den Favoriten entfernt. |
+| Leistungsgruppen | Gruppe direkt im Leistungsformular angelegt. Eine Fachkraft und eine Variante wurden der Leistung zugeordnet. |
+| Betriebsantrag | Mehrere Kategorien im Formular ausgewählt. |
+
+Für den Wiederholungslauf wurde die Pflicht-Stornoregel der synthetischen Testfiliale ergänzt. Die Galerieprüfung zielt jetzt exakt auf die Überschrift „Galerie“. Der vollständige API-Teststand stammt aus seiner eigenen frisch geseedeten Datenbank. Die Browserläufe legen zusätzliche Leistungen an und verändern dadurch den Seed-Bestand ihrer Testdatenbank.
+
+## Phase 7 · Lokale Regression und Browserabnahme — 2026-12-17
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| `pnpm test` mit isoliertem PostgreSQL 17, Migrationen bis 0069, Demo-Seed und lokal konfiguriertem Clerk | 89 bestanden, 0 fehlgeschlagen. Enthält Rollen, Mandantentrennung, Tarife und Bestandsschutz, Paket-Checkout, Gutscheinrestguthaben, Stornos, Zahlung und Erstattung, Webhook-Validierung sowie die neue No-Show-Kennzahl. |
+| Playwright `foundation.spec.ts` und `marketplace.spec.ts`, Desktop- und Mobile-Chromium | 14 bestanden, 0 fehlgeschlagen, 4 übersprungen. Geprüft wurden öffentliche Suche, Kategorien, Filterzustand nach Reload, Leerzustand, Anmeldeweiterleitung, Zugriffsschutz, Tastaturnavigation und Mehrfachkategorien im Betriebsantrag. Die übersprungenen Varianten benötigen vorbereitete Sitzungen für Galerie/Favoriten und Leistungsgruppen. |
+| Separates lokales Desktop-Szenario als echter Clerk-Development-Betriebsinhaber | Bestanden. Kalenderregeln mit Vorschau, Terminabschluss, Storno, No-Show und Korrektur geprüft. Berichte mit Zahlungsstatus, Filialvergleich, Drilldown und Personalauswertung geprüft. Marketingentwurf, Vorlage, lokale Testaufzeichnung und Abmeldung geprüft. |
+| `pnpm lint`, `pnpm typecheck`, Frontend- und API-Build | Bestanden. Vite meldet Sourcemap-Warnungen sowie ein Hauptbundle über 500 kB. |
+| Isolierter Docker-Compose-Start auf Port 18090, Images mit Tag `phase7-qa` | Bestanden. Frischer Migrationslauf, gesunde Web-/API-Container, Homepage HTTP 200 und API mit verbundener Datenbank. Temporäre Container und Volumes entfernt. |
+| PostgreSQL-Backup und Restore, `docker compose config --quiet` | Bestanden. Wiederhergestellte Datenbank mit 70 Migrationseinträgen, drei Standorten, neun Leistungen und zwei Exclusion Constraints verglichen. |
+
+Der neue Integrationsfall stellt für einen No-Show eine Schätzung von 100 Euro sowie getrennte bestehende Zahlung und Erstattung von jeweils 65 Euro fest. Nach der Korrektur verschwindet die Schätzung aus dem Bericht. Ein früher Versuch mit fehlendem Demo-Seed und fehlender Clerk-Konfiguration war rot. Der korrekt vorbereitete Wiederholungslauf enthält sämtliche 89 Tests.
+
+Der separate Betriebsinhaber-Test wurde mit dem lokalen Clerk-QA-Skript `.local/clerk-qa/run-phase6-comparison.mjs` ausgeführt. Er nutzt eine temporäre Testidentität und eine isolierte Datenbank. Die echte Stripe-SEPA-Abnahme beruht auf dem separat protokollierten früheren Durchlauf. Paket-Checkout und Gutscheinstorno wurden diesmal über die API-Suite geprüft. Eine erneute vollständige Kundenbuchung im Browser, die übersprungenen Browserfälle und eine Wiederherstellungsprobe im Zielhosting bleiben offen. Keine Render-Änderung und kein Live-Versand.
+
+## Phase 6 · Filialvergleich, Mitarbeitende und Marketing — 2026-12-17
+
+- 89 Tests auf isoliertem PostgreSQL 17 bestanden. Abgedeckt sind fremde Standort-IDs, erlaubte Filialauswahl, Einzelstandort bei Starter, Bestandsschutz und der Abgleich der zugeteilten Mitarbeitendenwerte mit dem Buchungswert. Marketing-Tests prüfen Mandantentrennung, Einwilligung und Widerruf, wiederholte Testaufzeichnung und eine Historie ohne Empfängeradressen.
+- Chromium mit echter Clerk-Development-Sitzung eines temporären Betriebsinhabers. Zwei Filialen ausgewählt, Mitarbeitendenauswertung angezeigt und Einzelstandort aus der Vergleichstabelle geöffnet. Vorlage und Entwurf gespeichert, eine Kampagne lokal mit einem Kontakt aufgezeichnet und nach Widerruf mit null Kontakten wiederholt. Kein echter Versand.
+- API-Generierung, Typprüfung, Lint der geänderten Dateien und Frontend-/API-Build bestanden.
+
+## Phase 6 · Erste Standortberichte — 2026-12-17
+
+- 89 automatisierte Tests mit isoliertem PostgreSQL 17 bestanden. Geprüft wurde der Statusfilter mit Abgleich von Anzahl, Buchungswert und Minuten gegen gespeicherte Termine. Typprüfung, Lint der geänderten Dateien und Frontend-/API-Build bestanden.
+- Angemeldeter Chromium-Test mit zwei abgeschlossenen Terminen. Der Standortbericht zeigte 130,00 EUR Buchungswert, 120 Leistungsminuten und 130,00 EUR offenen Betrag ohne erfasste Zahlung. Bei einem stornierten Termin am Schließtag wurde eine Buchung und null Kapazität berichtet.
+
+## Phase 5 · Angemeldete Browserabnahme — 2026-12-17
+
+- Desktop-Chromium mit einer echten Clerk-Development-Sitzung und temporärem Betriebsinhaber. Synthetische Termine in isoliertem PostgreSQL 17. Geprüft wurden Regelvorschau, Vorrang des Schließtages, Erhalt bestätigter Termine, Zeitpunkt und Gebühr beim Nichterscheinen, No-Show-Korrektur, Abschluss, Betriebsstorno sowie separat ausgewiesener Zahlungsstatus ohne Abbuchung.
+
+## Echte Clerk- und Stripe-SEPA-Abnahme — 2026-12-17
+
+- Lokale Chromium-Abnahme mit temporären Identitäten in der vorhandenen Clerk-Development-Anwendung, isoliertem PostgreSQL 17 und separater temporärer Stripe-Sandbox. Ohne Privatkonto eingereichter Antrag, echte Clerk-Einladung, Passwort-Registrierung des Geschäftskontos und Vollantrag abgeschlossen.
+- Gehostetes Stripe Checkout nahm das offizielle verzögert erfolgreiche deutsche SEPA-Testmandat an. Erst nach Admin-Freigabe wurde die Belastung veranlasst. Während Stripe `processing` meldete, war das Dashboard als Betriebsinhaber sichtbar und der Workspace-Endpunkt antwortete mit HTTP 200. Veröffentlichung und Kassen-/Gutschein-API lieferten `FIRST_PAYMENT_PENDING`.
+- Der echte Stripe-Bestätigungswebhook setzte die Zahlung auf bezahlt. Derselbe Betrieb konnte danach die zuvor gesperrte API verwenden. Der Standort blieb unveröffentlicht. Temporäre Clerk-Testidentitäten und die lokale Testdatenbank wurden entfernt.
+- Die Sandbox-Standardversion von Stripe lehnt das verwendete Checkout-Feld `payment_method_types` ab. Der Adapter setzt die kompatible Version `2025-02-24.acacia` ausdrücklich und akzeptiert zusätzlich temporäre `rkcs_test_`-Schlüssel. 89 automatisierte Tests einschließlich dieser beiden Eigenschaften bestanden erneut.
+- Kein Render-Deployment und keine Änderungen an Bestandsbetrieben oder deren Zahlungen.
+
+## Korrigierter Geschäftskundenablauf — 2026-12-17
+
+- 89 automatisierte Tests mit frischem PostgreSQL 17 und Migrationen bis 0069. Clerk und Stripe an ihren externen Grenzen simuliert. Abgedeckt sind kontoloser Erstantrag, serverseitig ausgestellte Geschäftsregistrierung, kein Privatkonto im Geschäftspfad, Rollen- und Privat-API-Sperren, sofortiger Dashboardzugriff bei offener Erstzahlung, PostgreSQL-Veröffentlichungsschutz, Kartenbestätigung und SEPA-Verarbeitung, doppelte Freigaben und Webhooks sowie unveränderte Bestandsverträge.
+- Eingangs- und Aktivierungsmails im lokalen Capture-Modus geprüft, einschließlich Statuslink und Aktivierung vor Zahlungsbestätigung.
+- Zwei echte lokale Chromium-Läufe für das öffentliche Formular mit mehreren Kategorien, auf Desktop und Mobil, ohne Anmeldung. Der vollständige Browserdurchlauf mit echtem Clerk-Registrierungsticket und Stripe-Sandbox bleibt offen. Keine echte E-Mail, keine echte Zahlung und kein Render-Rollout in diesem Test.
+
+## Stripe-Testzahlungen für neue Betriebsanträge — 2026-12-17
+
+- 89 Tests in sechs Dateien bestanden. Frischer PostgreSQL-17-Testcontainer mit Migrationen bis 0066. Stripe wurde an der HTTP-Grenze simuliert. Die Antrags- und Admin-Routen, Signaturprüfung, Datenbanktransaktionen und der Zahlungsjob liefen im echten BeautyHub-Code.
+- Geprüft wurden Preismanipulation, fremde Konten, fehlende Zahlungseinrichtung bei Freigabe, Checkout im Setup-Modus, fehlende Belastung vor Freigabe, parallele Freigaben und Worker, Karten-Zusatzbestätigung, asynchrones SEPA, Webhook-Signatur, Live-Event-Ablehnung, wiederholte Webhooks, Testschlüsselprüfung und die unveränderten Vertragsdatensätze bestehender Betriebe.
+- Typprüfung, Lint der geänderten Dateien, Frontend-Build, API-Build, Compose-Konfiguration und Git-Diff-Prüfung bestanden. Keine Zahlung gegen Stripe ausgeführt.
+
+## Kontentrennung und Betriebsanträge — 2026-12-17
+
+- 88 Tests in sechs Dateien bestanden. Frischer PostgreSQL-17-Testcontainer mit Migrationen bis 0065. Geprüft wurden Verbraucherstandard, Sperre der direkten Anlage, unveränderte Legacy-Zugriffe, Admin-Autorisierung, Antrag-Retry, Linkersatz und Einmalverwendung, falsche Identität, Zuständigkeit, Rückfrage, Rückzug, Ablehnung, Ablehnung der Umwidmung bei bestehender Privatnutzung sowie parallele Freigabe mit genau einer Organisation und einem Freigabeereignis.
+- Chromium mit echten Clerk-Development-Sitzungen und drei temporären Testkonten. Geprüft wurden Kontomenü und Privatkonto ohne Betriebsbereich, Erstantrag mit zwei Kategorien, Übernahme durch einen Plattformadmin, erfasste Einladungsnachricht, Sperre für den falschen Empfänger, Vollantrag inklusive Kontobestätigung im mobilen Viewport und Betriebszugang erst nach Freigabe für das getrennte Geschäftskonto.
+- Der Einladungsversand lief im lokalen Capture-Modus. Kein Live-Dienst und kein Render-Deployment. Die isolierten Datenbanken und temporären Clerk-Testkonten wurden nach den Läufen entfernt.
+- Typprüfung, Lint der geänderten Dateien und Frontend-/API-Build bestanden.
+
 ## Umsetzungsauftrag Phase 5 — 2026-12-17
 
 - 87 Tests in 6 Dateien bestanden. Die API-Integration lief mit frischem PostgreSQL 17 und Migrationen bis 0063, mit gemockter externer Clerk-Grenze. Der Testlauf schloss die bestehenden Sommerzeit-Tests für Berlin ein.

@@ -2,17 +2,18 @@ import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import { RecordAppointmentPaymentBody, RecordAppointmentRefundBody } from "@workspace/api-zod";
-import { appointmentPayments, appointmentRefunds, bookingEvents, bookingVoucherCredits, customerPackages, db, inventoryMovements, inventoryProducts, locations, packageUses, posVouchers, reservations, retailRefunds, retailSales, servicePackages } from "@workspace/db";
+import { auditEvents, appointmentPayments, appointmentRefunds, bookingEvents, bookingVoucherCredits, customerPackages, db, inventoryMovements, inventoryProducts, locations, packageUses, posVouchers, reservations, retailRefunds, retailSales, servicePackages } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
 import { simulatedAppointmentPayments } from "../lib/payments";
-import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
+import { requireStaffPermission } from "./staff-access";
+import { requireAccountDomain, requireSettledBusiness, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { eligibleVoucher, voucherCodeInput } from "../services/voucher-eligibility";
 import type { BookingTransaction } from "../services/booking-quote";
 
 export const appointmentPaymentsRouter: IRouter = Router();
 const path = "/organizations/:organizationId/booking-calendar/:id/payments";
-appointmentPaymentsRouter.use(path, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+appointmentPaymentsRouter.use(path, requireAuthentication, requireOrganization, requireSettledBusiness);
 
 const dailyPath = "/organizations/:organizationId/locations/:locationId/appointment-transactions";
 appointmentPaymentsRouter.get(dailyPath, requireAuthentication, requireOrganization, allowRoles("owner", "manager"), async (req, res) => {
@@ -70,7 +71,7 @@ appointmentPaymentsRouter.get(dailyPath, requireAuthentication, requireOrganizat
 
 
 const vouchersPath = "/organizations/:organizationId/pos-vouchers";
-appointmentPaymentsRouter.use(vouchersPath, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+appointmentPaymentsRouter.use(vouchersPath, requireAuthentication, requireOrganization, requireSettledBusiness, allowRoles("owner", "manager"));
 
 appointmentPaymentsRouter.get(vouchersPath, async (req, res) => {
   const vouchers = await db.select().from(posVouchers).where(and(eq(posVouchers.organizationId, tenantId(req)), eq(posVouchers.loyaltyOnly, false)))
@@ -210,7 +211,7 @@ function paymentSummary(ledger: ReturnType<typeof ledgerAmounts>) {
   return { paymentStatus, outstandingCents: Math.max(0, outstandingCents), paidCents, refundedCents };
 }
 
-appointmentPaymentsRouter.get("/me/bookings/:id/payment-history", requireAuthentication, async (req, res) => {
+appointmentPaymentsRouter.get("/me/bookings/:id/payment-history", requireAuthentication, requireAccountDomain("consumer"), async (req, res) => {
   const bookingId = uuid(req.params.id);
   const result = await db.transaction(async (tx) => {
     const [booking] = await tx.select().from(reservations)
@@ -234,7 +235,11 @@ appointmentPaymentsRouter.get("/me/bookings/:id/payment-history", requireAuthent
 
 appointmentPaymentsRouter.get(path, async (req, res) => {
   const ledger = await db.transaction(
-    (tx) => appointmentBalance(tx, tenantId(req), uuid(req.params.id)),
+    async (tx) => {
+      const ledger = await appointmentBalance(tx, tenantId(req), uuid(req.params.id));
+      await requireStaffPermission(req, "payments.record", ledger.booking.locationId, tx);
+      return ledger;
+    },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
   const { entries, refunds, refundedCents, paidCents, discountCents, outstandingCents, packageCoveredCents } = ledger;
@@ -244,7 +249,7 @@ appointmentPaymentsRouter.get(path, async (req, res) => {
   });
 });
 
-appointmentPaymentsRouter.post(path + "/package", async (req, res) => {
+appointmentPaymentsRouter.post(path + "/package", allowRoles("owner", "manager"), async (req, res) => {
   const bookingId = uuid(req.params.id);
   const organizationId = tenantId(req);
   await db.transaction(async (tx) => {
@@ -279,12 +284,14 @@ appointmentPaymentsRouter.post(path, async (req, res) => {
   const manualDiscount = data.discountCents ?? 0;
   const discountReason = data.voucherCode ? "Gutschein " + data.voucherCode : data.discountReason ?? null;
   const requestedDiscount = manualDiscount > 0 || !!data.voucherCode;
+  if (req.organizationRole === "employee" && requestedDiscount) throw new HttpError(403, "Rabatte benötigen Leitungsrechte.");
   if (data.voucherCode && (manualDiscount > 0 || data.discountReason)) throw new HttpError(400, "Bitte Gutschein oder manuellen Rabatt waehlen.");
   if (requestedDiscount !== (discountReason !== null) || (data.kind !== "settlement" && requestedDiscount)) {
     throw new HttpError(400, "Ein Rabatt erfordert eine Restzahlung und einen Grund.");
   }
   const result = await db.transaction(async (tx) => {
     const balance = await appointmentBalance(tx, tenantId(req), bookingId, true);
+    await requireStaffPermission(req, "payments.record", balance.booking.locationId, tx);
     const existing = balance.entries.find((entry) => entry.idempotencyKey === data.idempotencyKey);
     if (existing) {
       if (existing.amountCents !== data.amountCents || existing.kind !== data.kind || existing.method !== data.method ||
@@ -307,12 +314,14 @@ appointmentPaymentsRouter.post(path, async (req, res) => {
       providerReference: data.method === "simulated_card"
         ? simulatedAppointmentPayments.reference({ ...data, bookingId, currency: "EUR" }) : null,
     }).returning();
+    await tx.insert(auditEvents).values({ organizationId: tenantId(req), actorId: req.identity!.id,
+      targetId: entry!.id, action: "appointment.payment_recorded" });
     return { created: true, entry };
   });
   res.status(result.created ? 201 : 200).json(result.entry);
 });
 
-appointmentPaymentsRouter.post(path + "/:paymentId/refunds", async (req, res) => {
+appointmentPaymentsRouter.post(path + "/:paymentId/refunds", allowRoles("owner", "manager"), async (req, res) => {
   const bookingId = uuid(req.params.id);
   const paymentId = uuid(req.params.paymentId);
   const data = input(RecordAppointmentRefundBody.extend({ reason: z.string().trim().min(1).max(240) }).strict(), req.body);
@@ -338,7 +347,7 @@ appointmentPaymentsRouter.post(path + "/:paymentId/refunds", async (req, res) =>
   res.status(result.created ? 201 : 200).json(result.entry);
 });
 
-appointmentPaymentsRouter.get(path + "/:paymentId/receipt", async (req, res) => {
+appointmentPaymentsRouter.get(path + "/:paymentId/receipt", allowRoles("owner", "manager"), async (req, res) => {
   const bookingId = uuid(req.params.id);
   const paymentId = uuid(req.params.paymentId);
   const data = await db.transaction(async (tx) => {
@@ -366,7 +375,7 @@ appointmentPaymentsRouter.get(path + "/:paymentId/receipt", async (req, res) => 
 });
 
 const retailPath = "/organizations/:organizationId/locations/:locationId/retail-sales";
-appointmentPaymentsRouter.use(retailPath, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+appointmentPaymentsRouter.use(retailPath, requireAuthentication, requireOrganization, requireSettledBusiness, allowRoles("owner", "manager"));
 
 const saleScope = (locationId: string, organizationId: string) =>
   and(eq(locations.id, locationId), eq(locations.organizationId, organizationId));

@@ -12,7 +12,7 @@ function AuthFrame({ children, kicker, title }: { children: ReactNode; kicker: s
         <h1 className="mt-3 font-display text-6xl leading-[0.95]">{title}</h1>
         <ul className="mt-8 space-y-3 text-muted-foreground">
           <li>Profil und Benachrichtigungen an einem Ort.</li>
-          <li>Eigene Betriebe anlegen, Schritt für Schritt einrichten, später weitermachen.</li>
+          <li>Termine verwalten und Lieblingsbetriebe speichern.</li>
           <li>Passwort vergessen? Die Wiederherstellung läuft direkt über das Anmeldefenster.</li>
         </ul>
       </div>
@@ -33,7 +33,7 @@ export function SignInPage() {
 export function SignUpPage() {
   const { t } = useLanguage();
   return (
-    <AuthFrame kicker={t("Registrieren", "Create account")} title={<>{t("Ein Konto, ", "One account, ")}<span className="italic text-primary">{t("viele Rollen.", "many roles.")}</span></>}>
+    <AuthFrame kicker={t("Registrieren", "Create account")} title={<>{t("Dein ", "Your ")}<span className="italic text-primary">{t("Privatkonto.", "personal account.")}</span></>}>
       <SignUp routing="path" path={`${basePath}/sign-up`} signInUrl={`${basePath}/sign-in`} fallbackRedirectUrl={`${basePath}/konto`} />
     </AuthFrame>
   );

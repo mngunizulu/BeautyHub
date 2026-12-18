@@ -5,6 +5,7 @@ import { auditEvents, crmAppointmentLinks, crmAttachments, crmCustomers, crmLoca
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
+import { delegatedLocations } from "./staff-access";
 import { literalPattern } from "../repositories/catalog";
 
 import { loadSaasEntitlements, requireSaasFeature } from "../services/saas-entitlements";
@@ -91,6 +92,36 @@ const dataInput = z.strictObject({
 });
 const owned = (id: string, orgId: string) => and(eq(crmCustomers.id, id), eq(crmCustomers.organizationId, orgId));
 const missing = () => new HttpError(404, "Kundenprofil nicht gefunden.");
+
+const editPath = "/organizations/:organizationId/crm-delegated-profiles";
+const contactInput = dataInput.pick({ name: true, email: true, phone: true, contactPreference: true });
+const contactFields = { id: fields.id, name: fields.name, email: fields.email, phone: fields.phone,
+  contactPreference: fields.contactPreference, revision: fields.revision };
+crmRouter.use(editPath, requireAuthentication, requireOrganization, allowRoles("employee"));
+crmRouter.get(editPath, async (req, res) => {
+  const { q } = input(z.strictObject({ q: z.string().trim().max(100).optional() }), req.query);
+  const scope = (await delegatedLocations(req, ["crm.edit"]))!;
+  res.json(await db.select(contactFields).from(crmCustomers).where(and(eq(crmCustomers.organizationId, tenantId(req)),
+    inArray(crmCustomers.locationId, scope), q ? ilike(crmCustomers.name, literalPattern(q)) : undefined))
+    .orderBy(asc(crmCustomers.name), asc(crmCustomers.id)).limit(100));
+});
+crmRouter.put(editPath + "/:id", async (req, res) => {
+  const id = uuid(req.params.id);
+  const organizationId = tenantId(req);
+  const { revision, ...data } = input(contactInput.extend({ revision: z.number().int().nonnegative() }), req.body);
+  const saved = await db.transaction(async (tx) => {
+    const scope = (await delegatedLocations(req, ["crm.edit"], tx))!;
+    const where = and(owned(id, organizationId), inArray(crmCustomers.locationId, scope));
+    const [existing] = await tx.select({ revision: fields.revision }).from(crmCustomers).where(where).for("update");
+    if (!existing) throw missing();
+    if (existing.revision !== revision) throw new HttpError(409, "Das Profil wurde geändert. Bitte lade es erneut.");
+    const [profile] = await tx.update(crmCustomers).set({ ...data, revision: revision + 1, updatedAt: new Date() })
+      .where(where).returning(contactFields);
+    await tx.insert(auditEvents).values({ organizationId, actorId: req.identity!.id, targetId: id, action: "crm.contact_updated" });
+    return profile;
+  });
+  res.json(saved);
+});
 
 const completedVisitCount = sql<number>`(
   select count(*)::int from ${crmAppointmentLinks} as visit_link

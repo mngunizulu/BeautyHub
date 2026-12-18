@@ -1,3 +1,5 @@
+import { deliverBusinessActivation } from "./services/business-activation-email";
+import { runNextTestApplicationPayment } from "./services/business-application-payment";
 import app from "./app";
 import { configuredBookingEmailProvider, startBookingEmailDelivery } from "./services/booking-email-delivery";
 import { logger } from "./lib/logger";
@@ -19,6 +21,17 @@ if (Number.isNaN(port) || port <= 0) {
 
 const emailProvider = configuredBookingEmailProvider();
 const stopDelivery = emailProvider ? startBookingEmailDelivery(emailProvider) : undefined;
+let processingPayment = false;
+const paymentTimer = setInterval(async () => {
+  if (processingPayment) return;
+  processingPayment = true;
+  try { await runNextTestApplicationPayment(); }
+  catch { logger.warn("Stripe test application payment could not be reconciled"); }
+  try { await deliverBusinessActivation(); }
+  catch { logger.warn("Business activation email could not be delivered"); }
+  finally { processingPayment = false; }
+}, 5000);
+paymentTimer.unref();
 const server = app.listen(port, "0.0.0.0", () => {
   logger.info({ port }, "Server listening");
 });
@@ -28,6 +41,7 @@ server.on("error", () => {
 });
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
+    clearInterval(paymentTimer);
     server.close(() => { void Promise.resolve(stopDelivery?.()).then(() => pool.end()).finally(() => process.exit(0)); });
     setTimeout(() => process.exit(1), 10000).unref();
   });

@@ -42,7 +42,7 @@ packagesRouter.put(business + "/:id", async (req, res) => {
   res.json(offer);
 });
 
-packagesRouter.use(account, requireAuthentication);
+packagesRouter.use(account, requireAuthentication, requireAccountDomain("consumer"));
 packagesRouter.get(account, async (req, res) => {
   res.json(await db.select({ id: customerPackages.id, remaining: customerPackages.remaining, expiresAt: customerPackages.expiresAt,
     kind: servicePackages.kind, name: servicePackages.name, service: services.name, business: organizations.name, priceCents: servicePackages.priceCents })

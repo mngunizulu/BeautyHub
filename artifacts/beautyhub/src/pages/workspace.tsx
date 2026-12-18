@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/react-query";
+import { getBookingData } from "@/lib/booking";
 import { useLanguage } from '@/lib/language';
 import { UpcomingAppointments } from '@/components/upcoming-appointments';
 import { useEffect, useRef, useState } from 'react';
@@ -12,9 +14,10 @@ import {
 } from '@/components/workspace-sections';
 import { ProfessionalPricingSettings } from '@/components/professional-pricing';
 import { CustomerBookingBlocks } from '@/components/customer-booking-blocks';
-import { BranchCrm, CrmLocationAccess, PrivateCrm } from '@/components/private-crm';
+import { DelegatedContacts, BranchCrm, CrmLocationAccess, PrivateCrm } from '@/components/private-crm';
 import { StaffOperations } from '@/components/staff-operations';
 import { BusinessSaasPlan } from '@/components/saas-plans';
+import { BusinessAudit, StaffPermissions, type ReportGrant } from '@/components/staff-permissions';
 import { BusinessAnalytics } from '@/components/business-analytics';
 import { BusinessBookingBundles } from '@/components/booking-bundles';
 import { BusinessPackages } from '@/components/service-packages';
@@ -58,6 +61,18 @@ export default function WorkspacePage() {
   const [, navigate] = useLocation();
   const q = useGetOrganizationWorkspace(organizationId, { query: { enabled: !!organizationId, queryKey: getGetOrganizationWorkspaceQueryKey(organizationId) } });
   const ws = q.data;
+  const onboardingPath = '/api/organizations/' + organizationId + '/onboarding-status';
+  const onboarding = useQuery({ queryKey: [onboardingPath], enabled: !!ws,
+    queryFn: ({ signal }) => getBookingData<{ pending: boolean; applicationId?: string; paymentStatus?: string; plan?: string }>(onboardingPath, signal),
+    refetchInterval: (entry) => entry.state.data?.pending ? 5000 : false });
+
+  const grantsPath = '/api/organizations/' + organizationId + '/staff-permissions/me';
+  const grants = useQuery({ queryKey: [grantsPath], enabled: ws?.role === 'employee',
+    queryFn: ({ signal }) => getBookingData<ReportGrant[]>(grantsPath, signal) });
+  const allowed = (permission: ReportGrant['permission']) => new Set(grants.data?.filter((grant) => grant.permission === permission).map((grant) => grant.locationId));
+  const readable = allowed('reports.read');
+  const statusLocations = allowed('appointments.status');
+  const paymentLocations = allowed('payments.record');
 
   if (q.isLoading) return <AuthSkeleton />;
   if (q.isError || !ws) {
@@ -78,7 +93,7 @@ export default function WorkspacePage() {
   const perms: Perms = { canEdit: ws.role === 'owner' || ws.role === 'manager', isOwner: ws.role === 'owner' };
   const anyPublished = ws.locations.some((l) => l.published);
   const requested = new URLSearchParams(search).get('bereich') as SectionKey | null;
-  const valid = SECTIONS.filter((s) => !('edit' in s) || perms.canEdit || s.key === 'kunden').map((s) => s.key) as SectionKey[];
+  const valid = SECTIONS.filter((s) => !onboarding.data?.pending || !["marketing", "lager"].includes(s.key)).filter((s) => !('edit' in s) || perms.canEdit || s.key === 'kunden' || s.key === 'berichte' && readable.size > 0 || s.key === 'kalender' && (statusLocations.size > 0 || paymentLocations.size > 0)).map((s) => s.key) as SectionKey[];
   const section: SectionKey = requested && valid.includes(requested) ? requested : perms.canEdit && !anyPublished ? 'einrichtung' : 'uebersicht';
   const go = (k: SectionKey) => navigate(`/unternehmen/${ws.id}?bereich=${k}`, { replace: true });
 
@@ -92,6 +107,12 @@ export default function WorkspacePage() {
         </div>
         {ws.isDemo && <DemoBadge />}
       </header>
+      {onboarding.data?.pending && <p role="status" className="mt-4 rounded-xl border border-border p-3">
+        {onboarding.data.paymentStatus === 'failed' ? 'Erstzahlung fehlgeschlagen.' : 'Erstzahlung noch nicht bestätigt.'}
+        {' '}Veröffentlichung, Online-Neubuchungen und kostenpflichtige Funktionen werden nach Zahlungsbestätigung verfügbar.
+        {onboarding.data.applicationId && perms.isOwner && <Link className="ml-2 underline"
+          href={'/betriebsantrag/zahlung/' + onboarding.data.applicationId}>Zum Zahlungsstatus</Link>}
+      </p>}
       <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[230px_minmax(0,1fr)]">
         <nav aria-label={t("Betriebsbereiche", "Business sections")} className="market-workspace-nav min-w-0 lg:sticky lg:top-24 lg:h-fit">
           <ul className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
@@ -115,21 +136,23 @@ export default function WorkspacePage() {
           {section === 'profil' && <ProfileSection ws={ws} perms={perms} />}
           {section === 'standorte' && <div className="space-y-6"><LocationsSection ws={ws} perms={perms} /><PublicationPanel ws={ws} perms={perms} />{perms.canEdit && <Link className="underline" href={`/unternehmen/${ws.id}?bereich=galerie`}>Galerie öffnen</Link>}</div>}
           {section === 'galerie' && perms.canEdit && <GalleryPanel ws={ws} />}
-          {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={ws} />}
+          {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={perms.canEdit ? ws : { ...ws, locations: ws.locations.filter(({ id }) => readable.has(id)) }} />}
           {section === 'marketing' && <div className="space-y-6"><MarketingCampaigns organizationId={ws.id} /><LoyaltySettings key={'loyalty-' + ws.id} organizationId={ws.id} /><BusinessBookingBundles key={'bundles-' + ws.id} workspace={ws} /><BusinessPackages key={'packages-' + ws.id} organizationId={ws.id} services={ws.services} /><BusinessReviews key={ws.id} organizationId={ws.id} /></div>}
           {section === 'kunden' && (perms.canEdit
             ? <div className="space-y-6"><CustomerBookingBlocks organizationId={ws.id} />
               <PrivateCrm organizationId={ws.id} locations={perms.isOwner ? ws.locations : undefined} /></div>
-            : <BranchCrm organizationId={ws.id} />)}
-          {section === 'team' && <div className="space-y-6"><StaffSection ws={ws} perms={perms} />{perms.isOwner && <CrmLocationAccess workspace={ws} />}{perms.canEdit && <StaffOperations workspace={ws} />}</div>}
+            : <div className="space-y-6"><BranchCrm organizationId={ws.id} hideForbidden={allowed('crm.edit').size > 0} />
+              {allowed('crm.edit').size > 0 && <DelegatedContacts organizationId={ws.id} />}</div>)}
+          {section === 'team' && <div className="space-y-6"><StaffSection ws={ws} perms={perms} />{perms.isOwner && <><CrmLocationAccess workspace={ws} /><StaffPermissions workspace={ws} /><BusinessAudit workspace={ws} /></>}{perms.canEdit && <StaffOperations workspace={ws} />}</div>}
           {section === 'leistungen' && <div className="space-y-4">
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Preise und Dauer pro Fachkraft festlegen</Link>}
-            <ServicesSection ws={ws} perms={perms} />
+            <ServicesSection ws={ws} perms={perms} editableLocations={allowed('services.edit')} />
           </div>}
           {section === 'fachkraftpreise' && perms.canEdit && <ProfessionalPricingSettings workspace={ws} />}
           {section === 'zeiten' && <LocationPartSection ws={ws} perms={perms} part="hours" title="Öffnungszeiten" kicker="Pro Standort" />}
           {section === 'lager' && <LocationInventory workspace={ws} />}
-          {section === 'kalender' && <BusinessCalendar workspace={ws} />}
+          {section === 'kalender' && <BusinessCalendar workspace={perms.canEdit ? ws : { ...ws, locations: ws.locations.filter(({ id }) => statusLocations.has(id) || paymentLocations.has(id)) }}
+            statusLocations={statusLocations} paymentLocations={paymentLocations} />}
           {section === 'buchung' && <div className="space-y-6">
             <LocationPartSection ws={ws} perms={perms} part="booking" title="Buchungseinstellungen" kicker="Pro Standort" />
             {perms.canEdit && <BookingSettings workspace={ws} />}

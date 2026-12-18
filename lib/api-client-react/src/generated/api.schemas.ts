@@ -1231,6 +1231,26 @@ export type OrganizationAnalyticsLocationsItem = {
   capacityMinutes: number;
   /** @minimum 0 */
   occupiedMinutes: number;
+  /** @minimum 0 */
+  bookedValueCents: number;
+  /** @minimum 0 */
+  completedValueCents: number;
+  /** @minimum 0 */
+  reservedMinutes: number;
+  /** @minimum 0 */
+  completedServiceMinutes: number;
+  /** @minimum 0 */
+  outstandingCents: number;
+  /** @minimum 0 */
+  voucherAppliedCents: number;
+  /** @minimum 0 */
+  voucherRestoredCents: number;
+  /** @minimum 0 */
+  estimatedNoShowFeesCents: number;
+  /** @minimum 0 */
+  giftSaleReceivedCents: number;
+  /** @minimum 0 */
+  noShowReceivedCents: number;
 };
 
 export type OrganizationAnalyticsAdvancedExports = typeof OrganizationAnalyticsAdvancedExports[keyof typeof OrganizationAnalyticsAdvancedExports];
@@ -1271,6 +1291,20 @@ export type OrganizationAnalyticsStaffItem = {
   refundedCents: number;
 };
 
+export type OrganizationAnalyticsStaffByLocationItem = {
+  id: string;
+  name: string;
+  locationId: string;
+  location: string;
+  completed: number;
+  minutes: number;
+  bookedValueCents: number;
+  receivedCents: number;
+  refundedCents: number;
+  capacityMinutes: number;
+  occupiedMinutes: number;
+};
+
 export type OrganizationAnalyticsServicesItem = {
   id: string;
   name: string;
@@ -1301,6 +1335,7 @@ export interface OrganizationAnalytics {
   /** Tarifzugriff auf die Mitarbeitendenauswertung. Bei Upgrade-Bedarf bleibt staff leer. */
   staffAnalytics?: OrganizationAnalyticsStaffAnalytics;
   staff: OrganizationAnalyticsStaffItem[];
+  staffByLocation?: OrganizationAnalyticsStaffByLocationItem[];
   services: OrganizationAnalyticsServicesItem[];
   customers: OrganizationAnalyticsCustomers;
   marketing: OrganizationAnalyticsMarketing;
@@ -2444,13 +2479,43 @@ export type GetOrganizationAnalyticsParams = {
 from: string;
 to: string;
 locationId?: string;
+/**
+ * Comma-separated location IDs
+ */
+locationIds?: string;
+status?: GetOrganizationAnalyticsStatus;
 };
+
+export type GetOrganizationAnalyticsStatus = typeof GetOrganizationAnalyticsStatus[keyof typeof GetOrganizationAnalyticsStatus];
+
+
+export const GetOrganizationAnalyticsStatus = {
+  confirmed: 'confirmed',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  no_show: 'no_show',
+} as const;
 
 export type ExportOrganizationAnalyticsParams = {
 from: string;
 to: string;
 locationId?: string;
+/**
+ * Comma-separated location IDs
+ */
+locationIds?: string;
+status?: ExportOrganizationAnalyticsStatus;
 };
+
+export type ExportOrganizationAnalyticsStatus = typeof ExportOrganizationAnalyticsStatus[keyof typeof ExportOrganizationAnalyticsStatus];
+
+
+export const ExportOrganizationAnalyticsStatus = {
+  confirmed: 'confirmed',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  no_show: 'no_show',
+} as const;
 
 export type PublishMyAppointmentReview201 = {
   /**

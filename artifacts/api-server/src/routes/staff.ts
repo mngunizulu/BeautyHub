@@ -1,7 +1,7 @@
 import { Router, type IRouter, type Request } from "express";
 import { and, eq } from "drizzle-orm";
 import { randomBytes, createHash } from "node:crypto";
-import { db, crmLocationGrants, employees, locations, memberships, staffInvitations, auditEvents, organizations, employeeServices } from "@workspace/db";
+import { db, staffPermissions, crmLocationGrants, employees, locations, memberships, staffInvitations, auditEvents, organizations, employeeServices } from "@workspace/db";
 import { CreateEmployeeBody, CreateStaffInvitationBody, SaveOrganizationMembershipBody } from "@workspace/api-zod";
 import { allowRoles } from "../middlewares/authentication";
 import { input, uuid, tenantId, validHours, emailOrEmpty } from "../lib/input";
@@ -35,6 +35,7 @@ async function saveEmployee(req: Request, create: boolean) {
         if (member) {
           await tx.update(memberships).set({ status: "inactive" }).where(eq(memberships.id, member.id));
           await tx.delete(crmLocationGrants).where(eq(crmLocationGrants.membershipId, member.id));
+          await tx.delete(staffPermissions).where(eq(staffPermissions.membershipId, member.id));
         }
       }
       await tx.update(employees).set(data).where(eq(employees.id, existing.id));
@@ -81,6 +82,7 @@ staffRouter.put("/members/:membershipId", allowRoles("owner"), async (req, res):
     await tx.update(memberships).set(data).where(eq(memberships.id, member.id));
     if (data.role !== member.role || data.status !== member.status) {
       await tx.delete(crmLocationGrants).where(eq(crmLocationGrants.membershipId, member.id));
+      await tx.delete(staffPermissions).where(eq(staffPermissions.membershipId, member.id));
     }
     await tx.update(employees).set({ active: data.status === "active" }).where(and(eq(employees.userId, member.userId), eq(employees.organizationId, orgId)));
     await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id, action: "membership.changed", targetId: member.id });

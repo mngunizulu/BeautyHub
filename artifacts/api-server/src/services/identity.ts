@@ -1,6 +1,7 @@
+import { businessInvitationMetadata } from "./business-enrollment";
 import { createHash } from "node:crypto";
-import { db, erasedTestIdentities, users, type User } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { db, businessApplications, erasedTestIdentities, staffInvitations, users, type User } from "@workspace/db";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { BookingTransaction } from "./booking-quote";
 
 export const providerIdentityDigest = (providerId: string) =>
@@ -11,7 +12,7 @@ export async function lockProviderIdentity(tx: BookingTransaction, digest: strin
 }
 
 export async function synchronizeIdentity(trusted: {
-  externalIdentityId: string; email: string; emailVerified: boolean; displayName: string;
+  externalIdentityId: string; email: string; emailVerified: boolean; displayName: string; managedBusinessMarker?: unknown;
 }): Promise<User | undefined> {
   return db.transaction(async (tx) => {
     const digest = providerIdentityDigest(trusted.externalIdentityId);
@@ -19,8 +20,26 @@ export async function synchronizeIdentity(trusted: {
     const [erased] = await tx.select({ digest: erasedTestIdentities.providerDigest }).from(erasedTestIdentities)
       .where(eq(erasedTestIdentities.providerDigest, digest));
     if (erased) return undefined;
+    const { managedBusinessMarker, ...profile } = trusted;
+    const email = trusted.email.toLowerCase().trim();
+    let accountDomain: "consumer" | "business" = "consumer";
+    if (managedBusinessMarker !== undefined) {
+      const parsed = businessInvitationMetadata.safeParse(managedBusinessMarker);
+      if (!parsed.success || !trusted.emailVerified) return undefined;
+      const { kind, hash } = parsed.data;
+      if (kind === "application") {
+        const [record] = await tx.select().from(businessApplications).where(and(eq(businessApplications.invitationHash, hash),
+          eq(businessApplications.status, "invited"), gt(businessApplications.invitationExpiresAt, new Date())));
+        if (!record || (record.initial.businessEmail ?? record.contactEmail) !== email) return undefined;
+      } else {
+        const [record] = await tx.select().from(staffInvitations).where(and(eq(staffInvitations.tokenHash, hash),
+          eq(staffInvitations.email, email), isNull(staffInvitations.acceptedAt), gt(staffInvitations.expiresAt, new Date())));
+        if (!record) return undefined;
+      }
+      accountDomain = "business";
+    }
     const [user] = await tx.insert(users).values({
-      ...trusted, email: trusted.email.toLowerCase().trim(),
+      ...profile, accountDomain, email,
     }).onConflictDoNothing({ target: users.externalIdentityId }).returning();
     if (user) return user;
     const [existing] = await tx.select().from(users).where(eq(users.externalIdentityId, trusted.externalIdentityId));

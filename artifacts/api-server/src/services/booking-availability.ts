@@ -9,15 +9,15 @@ import { priceForProfessional, summarizeQuote } from "./professional-pricing";
 import { dateNumber, localClock, localDayMinutes, minute } from "./booking-time";
 
 export async function bookingLocation(tx: BookingTransaction, slug: string, lock = false) {
-  const query = tx.select({ location: locations, suspended: organizations.suspendedAt }).from(locations)
+  const query = tx.select({ location: locations, suspended: organizations.suspendedAt, paymentPending: organizations.firstPaymentPending }).from(locations)
     .innerJoin(organizations, eq(organizations.id, locations.organizationId)).where(eq(locations.slug, slug));
   const [row] = await query;
-  if (!row?.location.published || row.suspended) throw new HttpError(404, "Studio nicht gefunden.");
+  if (!row?.location.published || row.suspended || row.paymentPending) throw new HttpError(404, "Studio nicht gefunden.");
   if (!lock) return row.location;
-  const [business] = await tx.select({ suspendedAt: organizations.suspendedAt }).from(organizations)
+  const [business] = await tx.select({ suspendedAt: organizations.suspendedAt, paymentPending: organizations.firstPaymentPending }).from(organizations)
     .where(eq(organizations.id, row.location.organizationId)).for("share");
   const [current] = await tx.select().from(locations).where(eq(locations.id, row.location.id)).for("update");
-  if (!business || business.suspendedAt || !current?.published) throw new HttpError(404, "Studio nicht gefunden.");
+  if (!business || business.suspendedAt || business.paymentPending || !current?.published) throw new HttpError(404, "Studio nicht gefunden.");
   return current;
 }
 

@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ChevronDown, Globe2, AlertTriangle, ArrowUpRight, Building2, FlaskConical, Flower2, LogOut, Menu, RotateCw, UserRound, X } from 'lucide-react';
 import { useAuth, useClerk, useUser } from '@clerk/react';
-import { useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey } from '@workspace/api-client-react';
+import { useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey, useListMyOrganizations, getListMyOrganizationsQueryKey } from '@workspace/api-client-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { basePath } from '@/lib/auth';
 
@@ -42,6 +42,7 @@ function SessionChip() {
   const { user } = useUser();
   const { signOut } = useClerk();
   const [, navigate] = useLocation();
+  const organizations = useListMyOrganizations({ query: { queryKey: [...getListMyOrganizationsQueryKey()], enabled: !!isSignedIn } });
   if (!isLoaded) return <span className="h-9 w-24 animate-pulse rounded-full bg-muted" aria-hidden />;
   if (!isSignedIn) {
     return (
@@ -62,7 +63,7 @@ function SessionChip() {
         <DropdownMenuLabel className="truncate font-normal text-muted-foreground">{user?.primaryEmailAddress?.emailAddress}</DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => navigate('/konto')} data-testid="menu-konto"><UserRound className="mr-2 h-4 w-4" />{t('Mein Konto', 'My account')}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => navigate('/unternehmen')} data-testid="menu-unternehmen"><Building2 className="mr-2 h-4 w-4" />{t('Meine Betriebe', 'My businesses')}</DropdownMenuItem>
+        {!!organizations.data?.length && <DropdownMenuItem onSelect={() => navigate('/unternehmen')} data-testid="menu-unternehmen"><Building2 className="mr-2 h-4 w-4" />{t('Meine Betriebe', 'My businesses')}</DropdownMenuItem>}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut({ redirectUrl: basePath || '/' })} data-testid="button-logout"><LogOut className="mr-2 h-4 w-4" />{t('Abmelden', 'Sign out')}</DropdownMenuItem>
       </DropdownMenuContent>
@@ -74,8 +75,9 @@ function MobileAuthLinks({ close }: { close: () => void }) {
   const { t } = useLanguage();
   const { isLoaded, isSignedIn } = useAuth();
   const { signOut } = useClerk();
+  const organizations = useListMyOrganizations({ query: { queryKey: [...getListMyOrganizationsQueryKey()], enabled: !!isSignedIn } });
   if (!isLoaded) return null;
-  const items = isSignedIn ? [{ href: '/konto', label: t('Mein Konto', 'My account') }, { href: '/unternehmen', label: t('Meine Betriebe', 'My businesses') }] : [{ href: '/sign-in', label: t('Anmelden', 'Sign in') }, { href: '/sign-up', label: t('Registrieren', 'Create account') }];
+  const items = isSignedIn ? [{ href: '/konto', label: t('Mein Konto', 'My account') }, ...(organizations.data?.length ? [{ href: '/unternehmen', label: t('Meine Betriebe', 'My businesses') }] : [])] : [{ href: '/sign-in', label: t('Anmelden', 'Sign in') }, { href: '/sign-up', label: t('Registrieren', 'Create account') }];
   return (
     <>
       {items.map((n) => <Link key={n.href} href={n.href} onClick={close} className="block py-3 font-display text-2xl" data-testid={`link-mobile-${n.href.slice(1)}`}>{n.label}</Link>)}
@@ -171,7 +173,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">{t('Für Businesses', 'For businesses')}</p>
             <Link href="/fuer-unternehmen" className="block hover:text-accent">{t('Für Unternehmen', 'For businesses')}</Link>
             <Link href="/konto" className="block hover:text-accent">{t('Konto', 'Account')}</Link>
-            <Link href="/unternehmen" className="block hover:text-accent">{t('Meine Betriebe', 'My businesses')}</Link>
+
           </div>
           {loc === '/' && <div className="space-y-1 text-sm">
             <p className="font-semibold">BeautyHub App</p>

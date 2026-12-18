@@ -38,6 +38,8 @@ platformBusinessesRouter.put(path + "/:id/plan-grants/:requestId", async (req, r
   const action = `platform.business.plan_granted.${planCode}.${days}${applyPlanRules ? ".apply_rules" : ""}`;
   await db.transaction(async (tx) => {
     await lockSaasOrganization(tx, orgId);
+    const [organization] = await tx.select({ pending: organizations.firstPaymentPending }).from(organizations).where(eq(organizations.id, orgId));
+    if (organization?.pending) throw new HttpError(409, "Die Erstzahlung des Betriebs ist noch offen.", "FIRST_PAYMENT_PENDING");
     const [org] = await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, orgId));
     if (!org) throw new HttpError(404, "Unternehmen nicht gefunden.");
     const [prior] = await tx.select({ action: auditEvents.action }).from(auditEvents).where(

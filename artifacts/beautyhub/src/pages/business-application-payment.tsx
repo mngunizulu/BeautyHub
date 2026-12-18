@@ -1,0 +1,116 @@
+import { useEffect, useState } from 'react';
+import { Link, useRoute } from 'wouter';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
+import { getBookingData, sendBookingData } from '@/lib/booking';
+import { formatCents } from '@/lib/format';
+import { errorText } from '@/lib/api';
+
+const labels: Record<string, string> = {
+  setup: 'Zahlungsmethode noch nicht bestätigt', ready: 'Test-Zahlungsmethode hinterlegt. Belastung erst nach Admin-Freigabe.',
+  queued: 'Freigegeben. Testzahlung wird ausgelöst.', processing: 'Testzahlung wird verarbeitet.',
+  action_required: 'Stripe benötigt eine zusätzliche Bestätigung.', failed: 'Die Testzahlung ist fehlgeschlagen.',
+  paid: 'Testzahlung bestätigt. Der Betriebszugang ist freigeschaltet.', review: 'Testzahlung muss geprüft werden.',
+};
+type Plan = { code: string; name: string; amountCents: number; locationLimit: number };
+type Payment = { planCode: string; amountCents: number; method: 'card' | 'sepa_debit'; status: string };
+type Reply = { enabled: boolean; plans: Plan[]; payment?: Payment; applicationStatus: string };
+type StripeActionResult = Promise<{ error?: { message?: string } }>;
+type StripeFactory = (key: string) => {
+  handleNextAction: (args: { clientSecret: string }) => StripeActionResult;
+  confirmCardPayment: (secret: string, args: { payment_method: string }) => StripeActionResult;
+};
+let stripeLoader: Promise<StripeFactory> | undefined;
+function loadStripe(): Promise<StripeFactory> {
+  const available = () => (window as Window & { Stripe?: StripeFactory }).Stripe;
+  if (available()) return Promise.resolve(available()!);
+  stripeLoader ??= new Promise<StripeFactory>((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://js.stripe.com/v3/';
+    script.onload = () => available() ? resolve(available()!) : reject(new Error('Stripe konnte nicht geladen werden.'));
+    script.onerror = () => { script.remove(); reject(new Error('Stripe konnte nicht geladen werden.')); };
+    document.head.appendChild(script);
+  }).catch((error: unknown) => { stripeLoader = undefined; throw error; });
+  return stripeLoader;
+}
+
+export default function BusinessApplicationPayment() {
+  const [, params] = useRoute('/betriebsantrag/zahlung/:id');
+  const path = '/api/business-applications/' + params?.id + '/payment';
+  const [sessionId] = useState(() => new URLSearchParams(location.search).get('session_id'));
+  const [planCode, setPlanCode] = useState('');
+  const [method, setMethod] = useState<'card' | 'sepa_debit'>('card');
+  const [accepted, setAccepted] = useState(false);
+  const generate = useState(() => crypto.randomUUID())[0];
+  const info = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<Reply>(path, signal),
+    refetchInterval: (query) => ['queued', 'processing', 'action_required'].includes(query.state.data?.payment?.status ?? '') ? 5000 : false });
+  const confirmation = useQuery({ queryKey: [path, 'confirm', sessionId], enabled: !!sessionId, retry: false,
+    queryFn: async () => {
+      await sendBookingData(path + '/complete', { sessionId });
+      return true;
+    } });
+  useEffect(() => {
+    if (confirmation.data) {
+      history.replaceState(history.state, '', location.pathname);
+      void info.refetch();
+    }
+  }, [confirmation.data, info.refetch]);
+  const start = useMutation({ mutationFn: (plan: Pick<Plan, 'code' | 'amountCents'>) => sendBookingData<{ url: string }>(
+    path + '/setup', { planCode: plan.code, expectedAmountCents: plan.amountCents,
+      method: info.data?.payment?.method ?? method, requestId: generate, acceptFirstPaymentAfterApproval: true }),
+    onSuccess: ({ url }) => location.assign(url),
+  });
+  const confirm = useMutation({ mutationFn: async () => {
+    const next = await sendBookingData<{ publishableKey: string; clientSecret?: string; confirmMethod?: string }>(path + '/recover');
+    if (!next.clientSecret) return;
+    if (!next.publishableKey.startsWith('pk_test_')) throw new Error('Stripe-Testschlüssel erforderlich.');
+    const stripe = (await loadStripe())(next.publishableKey);
+    const result = await (next.confirmMethod
+      ? stripe.confirmCardPayment(next.clientSecret, { payment_method: next.confirmMethod })
+      : stripe.handleNextAction({ clientSecret: next.clientSecret }));
+    if (result.error) throw new Error('Die Testzahlung konnte nicht bestätigt werden.');
+    await sendBookingData(path + '/recover');
+  }, onSettled: () => info.refetch() });
+  const payment = info.data?.payment;
+  const plan = payment ? { code: payment.planCode, amountCents: payment.amountCents } : info.data?.plans.find((item) => item.code === planCode);
+  const canSetUp = info.data?.enabled && info.data.applicationStatus === 'submitted' && (!payment || payment.status === 'setup');
+  const error = confirmation.error ?? info.error ?? start.error ?? confirm.error;
+  return <main className="mx-auto max-w-3xl space-y-4 px-5 py-10">
+    <Link href="/konto" className="underline">Zu meinen Anträgen</Link>
+    <Panel title="Tarif und Test-Zahlungsmethode">
+      {(info.isPending || (sessionId && confirmation.isPending)) && <p role="status">Zahlungsstatus wird geprüft …</p>}
+      {info.data && !info.data.enabled && !payment && <p>Der Stripe-Testmodus ist in dieser Umgebung nicht eingerichtet.</p>}
+      {payment && <p role="status" className="mb-3">{labels[payment.status] ?? payment.status} · {formatCents(payment.amountCents)}</p>}
+      {canSetUp && !(sessionId && confirmation.isPending) && <form className="space-y-3" onSubmit={(event) => {
+        event.preventDefault();
+        if (plan && accepted) start.mutate(plan);
+      }}>
+        {!payment && <>
+          <Field id="test-billing-plan" label="Tarif für den ersten Monat">
+            <select id="test-billing-plan" className={inputCls} required value={planCode}
+              onChange={(event) => { setPlanCode(event.target.value); setAccepted(false); }}>
+              <option value="">Tarif wählen</option>
+              {info.data?.plans.map((item) => <option key={item.code} value={item.code}>{item.name} · {formatCents(item.amountCents)} · {item.locationLimit} {item.locationLimit === 1 ? 'Standort' : 'Standorte'}</option>)}
+            </select>
+          </Field>
+          <p className="text-sm">Starter umfasst Betriebsprofil und Terminverwaltung. Professional ergänzt erweiterte Berichte und Marketing. Enterprise wird individuell angeboten.</p>
+          <Field id="test-billing-method" label="Zahlungsmethode">
+            <select id="test-billing-method" className={inputCls} value={method} onChange={(event) => {
+              setMethod(event.target.value === 'sepa_debit' ? 'sepa_debit' : 'card'); setAccepted(false);
+            }}>
+              <option value="card">Karte (z. B. Mastercard)</option><option value="sepa_debit">SEPA-Lastschrift</option>
+            </select>
+          </Field>
+        </>}
+        {plan && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required
+          checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
+          Ich autorisiere nach der Admin-Freigabe eine einmalige Stripe-Testzahlung über {formatCents(plan.amountCents)} für den ersten Tarifmonat.
+        </label>}
+        <PrimaryButton pending={start.isPending} disabled={!plan || !accepted} testId="stripe-test-setup">Test-Zahlungsmethode bei Stripe hinterlegen</PrimaryButton>
+      </form>}
+      {payment?.status === 'action_required' && <PrimaryButton type="button" onClick={() => confirm.mutate()}
+        pending={confirm.isPending} testId="stripe-test-payment-confirm">Testzahlung bestätigen</PrimaryButton>}
+      <FormStatus error={error ? errorText(error) : undefined} />
+    </Panel>
+  </main>;
+}

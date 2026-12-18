@@ -20,7 +20,7 @@ saasRouter.get(business, async (req, res) => {
   const organizationId = tenantId(req);
   const view = await db.transaction(async (tx) => {
     const [entry] = await tx.select({
-      current: saasSubscriptions, keepsLegacyFeatures: organizations.keepsLegacyFeatures,
+      current: saasSubscriptions, firstPaymentPending: organizations.firstPaymentPending, contractLocationLimit: organizations.contractLocationLimit, keepsLegacyFeatures: organizations.keepsLegacyFeatures,
     }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
       .where(eq(organizations.id, organizationId));
     const current = entry?.current ?? null;
@@ -31,11 +31,11 @@ saasRouter.get(business, async (req, res) => {
     const plans = await tx.select().from(saasPlans).orderBy(asc(saasPlans.monthlyCents), asc(saasPlans.code));
     const subscription = current ? { ...current, state: effectiveSaasState(current) } : null;
     const locationCount = usage?.total ?? 0;
-    const locationLimit = plans.find((plan) => plan.code === subscription?.planCode)?.locationLimit ?? null;
-    const canAddLocation = subscription && locationLimit !== null
+    const locationLimit = entry?.contractLocationLimit ?? plans.find((plan) => plan.code === subscription?.planCode)?.locationLimit ?? null;
+    const canAddLocation = entry?.firstPaymentPending ? false : subscription && locationLimit !== null
       ? canAddSaasLocation(subscription.state, locationCount, locationLimit)
       : true;
-    return { current: subscription, locationCount, locationLimit, canAddLocation, entitlements, history, plans };
+    return { current: subscription, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json({ ...view, currency: "EUR" });
 });
@@ -48,6 +48,8 @@ saasRouter.post(business + "/changes", async (req, res) => {
   ]), req.body);
   await db.transaction(async (tx) => {
     await lockSaasOrganization(tx, organizationId);
+    const [organization] = await tx.select({ pending: organizations.firstPaymentPending }).from(organizations).where(eq(organizations.id, organizationId));
+    if (organization?.pending) throw new HttpError(409, "Tarifänderung nach bestätigter Erstzahlung möglich.", "FIRST_PAYMENT_PENDING");
     const [prior] = await tx.select().from(saasChanges).where(and(eq(saasChanges.organizationId, organizationId),
       eq(saasChanges.requestId, change.requestId)));
     if (prior) {

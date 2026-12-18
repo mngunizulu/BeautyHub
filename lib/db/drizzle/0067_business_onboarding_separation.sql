@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "first_payment_pending" boolean DEFAULT false NOT NULL;

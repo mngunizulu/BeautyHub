@@ -1,5 +1,77 @@
 # Project state
 
+## Phase 7 · Upgrade- und Startprobe — 2026-12-18
+
+- Der aktuelle Docker-Compose-Stand startet lokal mit frischem PostgreSQL und Migration 0071. Die Homepage liefert HTTP 200, die API meldet eine verbundene Datenbank.
+- Eine Sicherung auf Stand 0069 wurde getrennt wiederhergestellt und zweimal bis 0071 migriert. Die geprüften Bestandszeilen waren identisch. Individuelle Rechte und Einnahmeeinträge wurden nicht automatisch angelegt.
+- Die angemeldeten Browserabläufe für Buchung, Galerie und Favoriten, Betriebsantrag und Leistungsgruppen sind jetzt auch in Mobile-Chromium abgenommen.
+- Eine Wiederherstellungsprobe unter den Bedingungen des Zielhostings steht separat aus. Kein Render-Deployment.
+
+## Phase 6 · Operative Filialrechte und getrennte Erlöse — 2026-12-18
+
+- Inhaber können Kontakte, bestehende Leistungen, Terminstatus und normale Terminzahlungen für einzelne aktive Mitarbeitende und Filialen freigeben. Die API prüft bei jedem Zugriff Mitgliedschaft, Betrieb und Filiale. Bestehende Inhaber-/Leitungsrechte und CRM-Lesefreigaben werden weiterhin angewendet. Aktivierte Professional- und Enterprise-Betriebe sowie Betriebe mit einschlägigem Bestandsschutz können neue operative Freigaben vergeben. Die bisherigen Tarifregeln für personenbezogene Berichts- und Exportfreigaben gelten weiter.
+- Die Rechte sind getrennt. Delegierte Kontaktpflege umfasst Name und Kontaktdaten. Notizen, Anhänge und Standortwechsel bleiben im bisherigen CRM. Delegierte Leistungsbearbeitung lässt Personalzuordnungen bestehen. Terminkorrekturen mit bereits erfasster No-Show-Einnahme, Gutscheine, Rabatte und Erstattungen werden nicht über eine delegierte Terminzahlungsfreigabe geöffnet.
+- Im Kalender und Gutscheinbereich können Inhaber und Leitungen bereits erhaltene Gutschein- und No-Show-Zahlungen mit Betrag und tatsächlichem Zahlungsweg erfassen. Der Standortbericht und CSV führen diese Eingänge nach Erfassungsdatum getrennt von Termin-/Warenzahlungen, Gutscheineinlösung, Rückbuchungen und Gebührenprognosen. Je Gutschein oder Termin ist ein eindeutiger Zahlungseingang möglich. Wiederholungen mit identischen Daten sind idempotent.
+- Migration `0071_ancillary_receipts.sql` legt eine leere Tabelle an. Historische Buchungen, Gutscheine, Rollen und Zahlungsstände werden nicht verändert. Historische Erlöse werden nur durch eine nachgewiesene manuelle Erfassung berücksichtigt. Die Eingabe löst keine Abbuchung aus. Ein App-Rollback lässt das additive Register bestehen.
+- Separat spezifikationspflichtige Erweiterungen wie Arbeitszeiterfassung und neue Marketingmodule bleiben außerhalb dieses Abschlusses. Kein Render-Deployment.
+
+## Phase 6 · Delegierte Berichte und Auditverlauf — 2026-12-17
+
+- Inhaber verwalten je aktivem Mitarbeiterkonto und Filiale die Freigaben für Berichtseinsicht und CSV-Export. Ein Export erfordert Einsicht und Exportfreigabe sowie den bestehenden Exporttarif. Neue Freigaben brauchen Professional oder Enterprise. Der Entzug bleibt auch nach einem Tarifwechsel verfügbar. Rollenwechsel und Deaktivierung entfernen die individuellen Freigaben.
+- Inhaber sehen die Audit-Ereignisse des eigenen Betriebs seitenweise im Team-Bereich. Änderungen an Freigaben erzeugen zusammen mit der Änderung ein Ereignis mit Akteur, Zeitpunkt und Ziel. Wiederholte Anfragen mit demselben Zustand erzeugen keinen doppelten Eintrag.
+- Migration `0070_staff_permissions.sql` legt eine leere Tabelle an. Es gibt keinen Backfill und keine Änderung bestehender Inhaber-, Leitungs- oder CRM-Zugriffe. Der App-Rollback kann die frühere Version wieder starten und die additive Tabelle bestehen lassen.
+- Phase 6 bleibt für delegierte Bearbeitung von Kundenprofilen und Leistungen, delegierte Termin- und Zahlungsaktionen sowie eine separate Erfassung der tatsächlich vereinnahmten Gutschein- und No-Show-Erlöse offen.
+
+## Phase 6 · Finanzkennzahlen und Phase 7 · Abnahme — 2026-12-17
+
+- Standortbericht und CSV weisen geschätzte No-Show-Gebühren für Termine im Berichtszeitraum aus, die aktuell als No-Show geführt werden. Je Termin zählt die jüngste No-Show-Schätzung. Nach einer Korrektur entfällt sie. Die Schätzung fließt nicht in Zahlungseingänge ein.
+- Gutscheineinlösung und Guthabenrückbuchung bleiben getrennte Kennzahlen. Für echte Erlöse aus Gutscheinverkauf und No-Show-Gebühren fehlen eindeutige Zahlungsvorgänge mit diesem Zweck. Bis zur Ergänzung dieser Vorgänge lässt sich dafür kein belastbarer Erlös ausweisen.
+- Phase 6 bleibt für einzeln delegierbare Schreib- und Berichtsrechte sowie den erweiterten Self-Service-Auditverlauf offen. Vorhandene CRM-Standortfreigaben, Tarifrechte und Bestandszugänge gelten weiter. Neue Marketingmodule und Arbeitszeiterfassung richten sich nach den gesonderten Freigaben im Plan.
+- Phase 7 läuft lokal mit synthetischen Daten. Für diese Berichtsänderung ist keine neue Datenbankmigration erforderlich. Es wurden keine Änderungen an der Render-Vorschau vorgenommen.
+
+## Phase 6 · Filialvergleich, Mitarbeitende und Marketing — 2026-12-17
+
+- Professional, Enterprise und berechtigte Bestandsbetriebe können ausgewählte eigene Standorte im selben Berichtszeitraum vergleichen und aus der Tabelle zum Einzelstandort wechseln. Starter behält Einzelberichte je eigener Filiale. Der bestehende CSV-Tarif bleibt unverändert.
+- Mitarbeitendenzahlen sind pro Standort verfügbar. Buchungswert, Zahlungen und Erstattungen werden nach gespeicherten Leistungspositionen centgenau verteilt. Ein Teamtermin kann bei mehreren beteiligten Personen als Abschluss erscheinen, seine Geldbeträge werden insgesamt nur einmal verteilt. Kapazität und Auslastung verwenden den Standortkalender mit Ausnahmen, Pausen und Sperren.
+- Bestehendes Marketing mit Einwilligung, Entwürfen, Vorlagen und lokalen Testaufzeichnungen abgenommen. Keine Änderung der Tarifrechte, Verträge oder vorhandener Einwilligungen. Kein Live-Versand und kein Deploy.
+
+## Phase 5 abgeschlossen, Phase 6 begonnen — 2026-12-17
+
+- Phase 5 ist lokal abgenommen. Ein synthetischer Betriebsinhaber prüfte im angemeldeten Desktop-Browser Regelvorschau, Vorrang bei überlappenden Regeln, bestehende Buchungen, Storno, Terminabschluss, No-Show-Gebühr, Korrektur und getrennten Zahlungsstatus.
+- Standortberichte bieten einen Standort- und Statusfilter, Tages-, Wochen- und Monatsauswahl sowie freie Datumsgrenzen. Buchungswert ist der gespeicherte Terminpreis nach Startdatum. Reservierte Minuten sind die Intervalllänge; abgeschlossene Leistungsminuten stammen aus den Leistungspositionen. Der offene Betrag zeigt den aktuellen Rest bestätigter und abgeschlossener Termine unter Berücksichtigung verbuchter Zahlungen, Rabatte und Guthaben.
+- Zahlungseingänge und Erstattungen zählen separat nach Erfassungsdatum. Bei aktivem Filter bleiben Verkäufe ohne Terminbezug außen vor. Gutscheinabzug und Rückbuchung sind von Zahlungsmitteln getrennt. Geschätzte No-Show-Gebühren gelten nicht als Einnahmen. Kapazität nutzt die aktuellen Standardzeiten und Standortausnahmen; sie reagiert nicht auf den Berichtsstatusfilter.
+- CSV folgt den bisherigen Tarifrechten und enthält dieselben neuen Standortkennzahlen. Die weitergehende Phase-6-Abnahme für Filialvergleich, Personal und Marketing folgt. Kein Deployment.
+
+## Echte SEPA-Browserabnahme — 2026-12-17
+
+- Der vollständige Ablauf mit echter Clerk-Development-Einladung und temporärer Stripe-Sandbox ist lokal abgenommen. Der Betreiber konnte das Dashboard bei offener SEPA-Zahlung öffnen. Nach dem Stripe-Bestätigungswebhook wurde die zuvor gesperrte kostenpflichtige API freigeschaltet. Der Betrieb blieb unveröffentlicht. Kein Render-Deployment.
+
+## Korrigierter Geschäftskundenablauf — 2026-12-17
+
+- Erstantrag und Statusabfrage funktionieren ohne Konto. Das System verschickt die Eingangsbestätigung mit einem befristeten Statuslink über die konfigurierte Mail-Anbindung. Die Vorgangsnummer allein zeigt den Status nicht an.
+- Vollantrag und Personaleinladung führen über eine widerrufbare BeautyHub-Einladung zur gesonderten Clerk-Registrierung. BeautyHub setzt die Kontodomäne nur bei der Erstanlage anhand einer gültigen serverseitig ausgestellten Einladung. Ein bestehendes Privatkonto kann dabei nicht umgewidmet werden. Für neue Privatkonten prüft der Server verifizierte E-Mail und Clerk-AGB-Annahme, für die Geschäftsregistrierung zusätzlich das in Clerk gesetzte Passwort.
+- Im Adminbereich sind Erstprüfung, Vollantrag, Endprüfung, Rückfragen, Ablehnung, Freigabe und Enterprise-Angebot nachvollziehbar. Neue Angebote enthalten Starter (39,99 EUR, ein Standort), Professional (89,99 EUR, drei Standorte) oder ein individuelles Enterprise-Angebot. Betrag und Standortgrenze werden am Zahlungsvorgang festgeschrieben. Bestehende Tarife wurden nicht umgeschrieben.
+- Finalfreigabe legt einen unveröffentlichten Betrieb mit Inhaberzugang an, schreibt Aktivierungsmail und Stripe-Testauftrag vor und löst den Zahlungsversuch erst nach Commit aus. Während die Erstzahlung offen ist, bleiben Veröffentlichung, öffentliche Neubuchungen und kostenpflichtige Funktionen gesperrt. Profil, Team, Leistungen und betriebliche Einrichtung bleiben zugänglich. Eine bestätigte Zahlung hebt die Sperre auf und aktiviert den vereinbarten Tarif; sie veröffentlicht den Betrieb nicht.
+- Migrationen 0067–0069 sind additiv. Die vorhandene Altbestandsvorschau bleibt schreibgeschützt. Für eine spätere Umstellung zunächst private Datensätze und aktive Betriebsrollen zählen, zwei getrennte Clerk-Identitäten verifizieren und ausschließlich einzeln freigegebene Mitgliedschaften und Mitarbeiterzuordnungen in einer Transaktion verschieben. Privatbuchungen, Favoriten, bestehende Verträge und unabhängige Mandanten bleiben dabei erhalten. Es wurde kein Altbestand umgestellt.
+- Vor der Anbieterabnahme Clerk auf verifizierte E-Mail, Passwort für Geschäftskonten und ausdrückliche Annahme der bereitgestellten Rechtstexte konfigurieren. Die versionierte Geschäftszustimmung im aktuellen Build gilt für die Vorschau. Die verbindlichen Geschäfts-AGB, Datenschutzhinweise und die finale Liste konditionaler Nachweise müssen für den Livebetrieb bereitgestellt und geprüft werden. Keine Änderung an Render oder der Clerk-Dashboard-Konfiguration.
+
+## Stripe-Testzahlungen für neue Betriebsanträge — 2026-12-17
+
+- Migration 0066 ergänzt eine separate, an den Betriebsantrag gebundene Testzahlung. Bestehende Betriebe, Vertragsdatensätze und freigegebene Altanträge werden weder importiert noch belastet.
+- Nach Einreichung des Vollantrags wählt das Geschäftskonto den Tarif und stimmt der einmaligen Testzahlung für den ersten Tarifmonat zu. Stripe Checkout im Setup-Modus sammelt Kartendaten oder das SEPA-Mandat. Der Preis wird aus den BeautyHub-Tarifen gelesen und bei Zustimmung festgeschrieben. Ein eingerichtetes Zahlungsmittel löst keine Zahlung aus.
+- Die Admin-Freigabe erzeugt einen dauerhaften Zahlungsauftrag; der API-Prozess ruft Stripe erst anschließend und mit einem stabilen Idempotenzschlüssel auf. Bei zusätzlichen Kartenprüfungen setzt der Antragsteller denselben Zahlungsvorgang fort. Während SEPA verarbeitet wird, bleibt der Betriebszugang geschlossen. Eine bestätigte Zahlung erzeugt einmalig den unveröffentlichten Betrieb und aktiviert den gewählten Tarif für einen Monat. Wiederkehrende Abbuchungen und eine automatische erneute Belastung nach endgültiger Ablehnung sind nicht enthalten.
+- Ohne Sandbox-Schlüssel ist der Zahlungsweg deaktiviert. Der bestehende Vorschau-Freigabeablauf bleibt verfügbar. Ein Antrag mit begonnener Stripe-Zahlungseinrichtung kann bei deaktivierter Konfiguration nicht als direkter Vorschauzugang freigegeben werden.
+- Sandbox-Konfiguration erfolgt serverseitig über `BEAUTYHUB_STRIPE_TEST_SECRET_KEY`, `BEAUTYHUB_STRIPE_TEST_PUBLISHABLE_KEY`, `BEAUTYHUB_STRIPE_TEST_WEBHOOK_SECRET` und `BEAUTYHUB_STRIPE_TEST_APP_URL`. Der Webhook-Pfad lautet `/api/webhooks/stripe-test-applications`. Benötigte Ereignisse sind `checkout.session.completed` sowie `payment_intent.succeeded`, `payment_intent.processing`, `payment_intent.requires_action`, `payment_intent.payment_failed` und `payment_intent.canceled`. Der Schlüssel muss ein Stripe-Testschlüssel sein. Die App akzeptiert HTTPS oder lokales Loopback-HTTP.
+- Für die Abnahme mit Stripe selbst fehlen in dieser Umgebung die Sandbox-Zugangsdaten. Die gehostete Sandbox-Abnahme und ein Render-Deployment wurden nicht ausgeführt.
+
+## Kontentrennung und Betriebsanträge — 2026-12-17
+
+- Neue Clerk-Identitäten beginnen als Privatkonten. „Meine Betriebe“ erscheint bei aktiver Mitgliedschaft. Die API weist die direkte Betriebsanlage zurück. Bestehende Kontodomänen und Mitgliedschaften werden bei der Migration nicht geändert.
+- **Für Unternehmen** führt zum Erstantrag mit mehreren Kategorien, Inhaberangaben, Teamgröße und optionaler separater Geschäftsadresse für die Einladung. Anträge lassen sich unter **Mein Konto** verfolgen und bis zur Entscheidung zurückziehen.
+- **Betriebe verwalten → Betriebsanträge** (`/admin/betriebsantraege`) bietet eine gefilterte Prüfliste, Zuständigkeit, Vollantrag, Rückfrage, Ablehnung, Freigabe und Verlauf mit Vorgangs- und Ereignis-IDs. Einladungen verfallen nach 72 Stunden, lassen sich widerrufen oder ersetzen und sind an die verifizierte Geschäfts-E-Mail gebunden. Ohne E-Mail-Anbieter kann der Admin den Link manuell weitergeben.
+- Die Freigabe erzeugt atomar einen unveröffentlichten Betrieb und die Inhaber-Mitgliedschaft. Ein Konto mit gespeicherter Privatnutzung wird nicht umgewidmet. Das bisherige Onboarding und die bestehende Testtarif-Logik werden weiterverwendet. Zahlungsanbieter und Abbuchung sind dem nächsten Schritt vorbehalten.
+- Migrationen 0064 und 0065 ergänzen Anträge und Prüfhistorie. Es gibt keinen Daten-Backfill. Vor Livebetrieb stehen die Prüfung echter E-Mail-Zustellung, die verbindliche Daten- und Nachweisliste sowie Aufbewahrungsregeln aus. Kein Rollout auf Render.
+
 ## Umsetzungsauftrag Phase 5 — 2026-12-17
 
 - Die regulären Öffnungs- und Arbeitszeiten, Pausen, Ressourcensperren und Regeln für zusammengesetzte Buchungen bleiben Grundlage der Verfügbarkeit. Standortbezogene Schließtage haben Vorrang vor Sonderöffnungszeiten, danach gelten die regulären Öffnungszeiten. Personal, Pausen und Sperren schränken alle Öffnungsfenster zusätzlich ein.

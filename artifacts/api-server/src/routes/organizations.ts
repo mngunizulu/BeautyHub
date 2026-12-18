@@ -4,27 +4,28 @@ import { Router, type IRouter } from "express";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
-  db, organizations, memberships, categories, organizationCategories, locations, openingHours, employees, services, cancellationPolicies, auditEvents,
+  db, businessApplications, businessApplicationPayments, saasSubscriptions, saasChanges, organizations, memberships, categories, organizationCategories, locations, openingHours, employees, services, cancellationPolicies, auditEvents,
 } from "@workspace/db";
 import {
-  CreateOrganizationBody, SaveOrganizationProfileBody, SaveBusinessLocationBody,
+  SaveOrganizationProfileBody, SaveBusinessLocationBody,
   SetBusinessPublicationBody,
 } from "@workspace/api-zod";
-import { requireAccountDomain, requireAuthentication, requireOrganization, allowRoles } from "../middlewares/authentication";
+import { requireAuthentication, requireOrganization, allowRoles } from "../middlewares/authentication";
 import { input, uuid, emailOrEmpty, validHours } from "../lib/input";
 import { HttpError } from "../lib/http-error";
 import { myOrganizations, workspace, publicationIssues } from "../services/workspace";
-import { requirePlatformIntake } from "../services/platform-settings";
+import type { BookingTransaction } from "../services/booking-quote";
+import type { User } from "@workspace/db";
 import { requireLocationCapacity, startSaasTrial } from "../services/saas-subscriptions";
 import { staffRouter } from "./staff";
 import { serviceAdminRouter } from "./service-admin";
 
 const router: IRouter = Router();
 
-async function selectedCategories(primary: string, all: string[] = [primary]) {
+async function selectedCategories(primary: string, all: string[] = [primary], tx: Pick<BookingTransaction, "select"> = db) {
   const ids = [...new Set(all)];
   if (ids.length !== all.length || !ids.includes(primary)) throw new HttpError(400, "Ungültige Kategorieauswahl.");
-  const available = await db.select({ id: categories.id }).from(categories).where(inArray(categories.id, ids));
+  const available = await tx.select({ id: categories.id }).from(categories).where(inArray(categories.id, ids));
   if (available.length !== ids.length) throw new HttpError(400, "Ungültige Unternehmenskategorie.");
   return ids.filter((id) => id !== primary);
 }
@@ -32,30 +33,37 @@ async function selectedCategories(primary: string, all: string[] = [primary]) {
 const slugify = (name: string) => name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "studio";
 router.use("/organizations", requireAuthentication);
 router.get("/organizations", async (req, res): Promise<void> => { res.json(await myOrganizations(req.identity!.id)); });
-router.post("/organizations", requireAccountDomain("business"), async (req, res): Promise<void> => {
-  const data = input(CreateOrganizationBody.strict(), req.body);
-  if (data.name.trim().length < 2) throw new HttpError(400, "Unternehmensname benötigt mindestens zwei Zeichen.");
-  const additional = await selectedCategories(data.categoryId, data.categoryIds);
-  const orgId = await db.transaction(async (tx) => {
-    await requirePlatformIntake(tx, "businessRegistrationOpen");
-    const [org] = await tx.insert(organizations).values({ name: data.name.trim() }).returning();
-    await startSaasTrial(tx, org!.id);
+router.post("/organizations", async () => { throw new HttpError(403, "Bitte reiche einen Betriebsantrag unter Für Unternehmen ein.", "BUSINESS_APPLICATION_REQUIRED"); });
+
+export async function provisionBusiness(tx: BookingTransaction, data: { name: string; categoryId: string; categoryIds?: string[]; pendingPayment?: boolean; locationLimit?: number; paidPlan?: { code: "starter" | "professional" | "enterprise"; amountCents: number; requestId: string }; address?: { street: string; houseNumber: string; postalCode: string; city: string } }, identity: User, actorId: string) {
+    const additional = await selectedCategories(data.categoryId, data.categoryIds, tx);
+    const [org] = await tx.insert(organizations).values({ name: data.name.trim(), firstPaymentPending: data.pendingPayment ?? false, contractLocationLimit: data.locationLimit }).returning();
+    if (data.paidPlan) await activateFirstBusinessPlan(tx, org!.id, data.paidPlan);
+    else if (!data.pendingPayment) await startSaasTrial(tx, org!.id);
     if (additional.length) await tx.insert(organizationCategories).values(additional.map((categoryId) => ({ organizationId: org!.id, categoryId })));
-    await tx.insert(memberships).values({ userId: req.identity!.id, organizationId: org!.id, role: "owner" });
+    await tx.insert(memberships).values({ userId: identity.id, organizationId: org!.id, role: "owner" });
     const [location] = await tx.insert(locations).values({
       organizationId: org!.id, categoryId: data.categoryId, name: org!.name, slug: `${slugify(org!.name)}-${randomUUID().slice(0, 8)}`,
-      description: "", city: "", district: "", address: "", postalCode: "", imageKey: "illustration",
+      description: "", district: "", address: data.address ? data.address.street + " " + data.address.houseNumber : "", postalCode: data.address?.postalCode ?? "", city: data.address?.city ?? "", street: data.address?.street ?? "", houseNumber: data.address?.houseNumber ?? "", imageKey: "illustration",
     }).returning();
     await tx.insert(employees).values({
-      organizationId: org!.id, locationId: location!.id, userId: req.identity!.id,
-      displayName: req.identity!.displayName, email: req.identity!.email,
+      organizationId: org!.id, locationId: location!.id, userId: identity.id,
+      displayName: identity.displayName, email: identity.email,
     });
     await tx.insert(cancellationPolicies).values({ organizationId: org!.id });
-    await tx.insert(auditEvents).values({ organizationId: org!.id, actorId: req.identity!.id, action: "organization.created", targetId: org!.id });
+    await tx.insert(auditEvents).values({ organizationId: org!.id, actorId, action: "organization.created", targetId: org!.id });
     return org!.id;
-  });
-  res.status(201).json(await workspace(orgId, "owner", req.identity!.id));
-});
+}
+
+export async function activateFirstBusinessPlan(tx: BookingTransaction, organizationId: string, plan: { code: "starter" | "professional" | "enterprise"; amountCents: number; requestId: string }) {
+      const now = new Date();
+      const lastDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0)).getUTCDate();
+      const periodEndsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, Math.min(now.getUTCDate(), lastDay),
+        now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds()));
+      const { code: planCode, amountCents, requestId } = plan;
+      await tx.insert(saasSubscriptions).values({ organizationId, planCode, state: "active", periodEndsAt });
+      await tx.insert(saasChanges).values({ organizationId, requestId, action: "activate", planCode, amountCents, periodEndsAt });
+}
 
 router.use("/organizations/:organizationId", requireOrganization);
 router.post("/organizations/:organizationId/geocode", allowRoles("owner", "manager"),
@@ -63,11 +71,19 @@ router.post("/organizations/:organizationId/geocode", allowRoles("owner", "manag
   async (req, res) => {
     res.json(await geocodeAddress(uuid(req.params.organizationId), input(geocodeInput, req.body)));
   });
+router.get("/organizations/:organizationId/onboarding-status", async (req, res) => {
+  const [row] = await db.select({ pending: organizations.firstPaymentPending,
+    applicationId: businessApplications.id, paymentStatus: businessApplicationPayments.status, plan: businessApplicationPayments.planCode })
+    .from(organizations).leftJoin(businessApplications, eq(businessApplications.organizationId, organizations.id))
+    .leftJoin(businessApplicationPayments, eq(businessApplicationPayments.applicationId, businessApplications.id))
+    .where(eq(organizations.id, uuid(req.params.organizationId)));
+  res.json(row ?? { pending: false });
+});
 router.get("/organizations/:organizationId/workspace", async (req, res): Promise<void> => {
   res.json(await workspace(uuid(req.params.organizationId), req.organizationRole!, req.identity!.id));
 });
-router.use("/organizations/:organizationId", staffRouter);
 router.use("/organizations/:organizationId", serviceAdminRouter);
+router.use("/organizations/:organizationId", staffRouter);
 
 router.put("/organizations/:organizationId/profile", allowRoles("owner", "manager"), async (req, res): Promise<void> => {
   const orgId = uuid(req.params.organizationId);
@@ -161,6 +177,7 @@ router.put("/organizations/:organizationId/publication", allowRoles("owner"), as
     const [location] = await tx.select().from(locations).where(and(eq(locations.id, data.locationId), eq(locations.organizationId, orgId)));
     if (!location) throw new HttpError(404, "Standort nicht gefunden.");
     if (data.published) {
+      if (org?.firstPaymentPending) throw new HttpError(409, "Veröffentlichung nach bestätigter Erstzahlung möglich.", "FIRST_PAYMENT_PENDING");
       const catalog = await tx.select().from(services).where(eq(services.locationId, location.id));
       const staff = await tx.select().from(employees).where(eq(employees.locationId, location.id));
       const hours = await tx.select().from(openingHours).where(eq(openingHours.locationId, location.id));

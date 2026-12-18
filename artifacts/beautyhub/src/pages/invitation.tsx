@@ -1,7 +1,8 @@
+import { sendBookingData } from "@/lib/booking";
 import { useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { SignIn, useAuth, useUser } from '@clerk/react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { MailCheck } from 'lucide-react';
 import { useAcceptStaffInvitation, getListMyOrganizationsQueryKey, type OrganizationSummary } from '@workspace/api-client-react';
 import { FormStatus, PrimaryButton } from '@/components/forms';
@@ -19,10 +20,11 @@ function readToken(): string | null {
     try { memoryToken = decodeURIComponent(m[1]); }
     catch { memoryToken = null; }
   }
-  return memoryToken;
+  return memoryToken ?? sessionStorage.getItem("beautyhub-staff-invitation");
 }
 function forgetToken() {
   memoryToken = null;
+  sessionStorage.removeItem("beautyhub-staff-invitation");
   if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
 }
 
@@ -32,6 +34,12 @@ export default function InvitationPage() {
   const qc = useQueryClient();
   const [token] = useState(readToken);
   const accept = useAcceptStaffInvitation();
+  const register = useMutation({ mutationFn: () => sendBookingData<{ url: string }>('/api/invitations/register', { token }),
+    onSuccess: ({ url }) => {
+      sessionStorage.setItem('beautyhub-staff-invitation', token!);
+      sessionStorage.setItem('beautyhub-registration-return', 'staff');
+      location.assign(url);
+    } });
   const [org, setOrg] = useState<OrganizationSummary | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -64,9 +72,9 @@ export default function InvitationPage() {
     <div className="space-y-5">
       <p className="text-center text-muted-foreground">Melde dich mit der E-Mail-Adresse an, an die die Einladung gerichtet ist. Danach kannst du sie annehmen.</p>
       <div className="flex justify-center">
-        <SignIn routing="hash" forceRedirectUrl={`${basePath}/einladung`} signUpUrl={`${basePath}/sign-up`} />
+        <SignIn routing="hash" forceRedirectUrl={`${basePath}/einladung`} signUpUrl={`${basePath}/einladung`} />
       </div>
-      <p className="text-center text-xs text-muted-foreground">Noch kein Konto? Registriere dich und öffne den Einladungslink danach erneut.</p>
+      <button className="underline" onClick={() => register.mutate()} disabled={register.isPending}>Geschäftskonto registrieren</button><FormStatus error={register.error ? errorText(register.error) : undefined} />
     </div>,
   );
 

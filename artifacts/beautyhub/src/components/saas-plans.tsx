@@ -11,7 +11,7 @@ type State = 'trial' | 'active' | 'expired' | 'cancelled';
 type Change = { action: 'activate'; planCode: Plan['code']; expectedCents: number } | { action: 'cancel' };
 type View = {
   plans: Plan[]; current: { state: State; planCode: Plan['code']; periodEndsAt: string } | null; locationCount: number;
-  locationLimit: number | null; canAddLocation: boolean;
+  locationLimit: number | null; canAddLocation: boolean; firstPaymentPending?: boolean;
   entitlements?: { marketingCampaigns: FeatureAccess; loyaltyProgram: FeatureAccess; staffAnalytics?: FeatureAccess;
     advancedExports?: FeatureAccess; multiLocationAnalytics?: FeatureAccess;
     advancedCrmFilters?: FeatureAccess; staffCrmDelegation?: FeatureAccess };
@@ -43,7 +43,7 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
     {query.isError && <button type="button" className="underline" onClick={() => query.refetch()}>Tarife erneut laden</button>}
     {view && <>
       <p>{current ? [plan?.name ?? current.planCode, states[current.state], date(current.periodEndsAt)].join(' · ')
-        : 'Bestandsbetrieb ohne aktiven Tarif'}</p>
+        : view.firstPaymentPending ? 'Erstzahlung ausstehend' : 'Bestandsbetrieb ohne aktiven Tarif'}</p>
       <p className="text-sm">{view.locationLimit == null
         ? `${view.locationCount} Standorte eingerichtet`
         : `${view.locationCount} von ${view.locationLimit} Standorten belegt`}</p>
@@ -77,11 +77,11 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
             Weitere Standorte kannst du erst anlegen, wenn wieder Kapazität frei ist.
           </p>}
           <PrimaryButton type="button" variant="ghost" testId={'select-saas-' + offer.code}
-            disabled={save.isPending || (current?.state === 'active' && current.planCode === offer.code)}
+            disabled={view?.firstPaymentPending || save.isPending || (current?.state === 'active' && current.planCode === offer.code)}
             onClick={() => choose({ action: 'activate', planCode: offer.code, expectedCents: offer.monthlyCents })}>Tarif wählen</PrimaryButton>
         </div>)}
       </div>
-      {current && current.state !== 'cancelled' && <button type="button" className="mt-4 underline" disabled={save.isPending}
+      {current && current.state !== 'cancelled' && <button type="button" className="mt-4 underline" disabled={view?.firstPaymentPending || save.isPending}
         onClick={() => choose({ action: 'cancel' })}>Tarif kündigen</button>}
       {selection && <div className="mt-4 space-y-2 rounded-xl border p-3">
         <p>{selection.change.action === 'cancel'
@@ -90,7 +90,7 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
         <div className="flex flex-wrap gap-3">
           <PrimaryButton type="button" testId="confirm-saas-change" pending={save.isPending}
             onClick={() => save.mutate(selection)}>Bestätigen</PrimaryButton>
-          <button type="button" className="underline" disabled={save.isPending} onClick={() => { setSelection(undefined); save.reset(); }}>Abbrechen</button>
+          <button type="button" className="underline" disabled={view?.firstPaymentPending || save.isPending} onClick={() => { setSelection(undefined); save.reset(); }}>Abbrechen</button>
         </div>
       </div>}
       {!!view.history.length && <ul className="mt-4 space-y-1 text-sm">

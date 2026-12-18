@@ -1,13 +1,17 @@
+import { deliverBusinessActivation } from "../services/business-activation-email";
+import { runNextTestApplicationPayment } from "../services/business-application-payment";
+import { provisionBusiness } from "./organizations";
+import { workspace } from "../services/workspace";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID, createHash, createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray } from "drizzle-orm";
 import {
-  db, pool, users, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+  db, pool, users, ancillaryReceipts, businessApplications, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
@@ -17,11 +21,15 @@ import { captureBookingEmails, configuredBookingEmailProvider, deliverNextBookin
 
 // Only the external identity boundary is mocked; real app authz/routes/DB are used.
 // No test impersonation header or bypass is implemented in application code.
+const clerkInvitations = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("@clerk/express", () => ({
   clerkMiddleware: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   getAuth: (req: { headers: Record<string, string> }) => ({ userId: req.headers["x-test-provider-id"] ?? null }),
-  clerkClient: { users: { getUser: async (id: string) => ({
-    id, firstName: "API", lastName: "Test", primaryEmailAddressId: "primary",
+  clerkClient: { invitations: { createInvitation: async ({ emailAddress, publicMetadata }: { emailAddress: string; publicMetadata: Record<string, unknown> }) => {
+    clerkInvitations.set(emailAddress, publicMetadata.beautyhubBusinessInvitation);
+    return { url: "https://example.com/clerk-test-invitation" };
+  } }, users: { getUserList: async () => ({ data: [] }), getUser: async (id: string) => ({
+    id, passwordEnabled: true, legalAcceptedAt: Date.now(), publicMetadata: { beautyhubBusinessInvitation: clerkInvitations.get(`${id.toLowerCase()}@example.com`) }, firstName: "API", lastName: "Test", primaryEmailAddressId: "primary",
     emailAddresses: [
       { id: "secondary", emailAddress: "secondary@example.com", verification: { status: "unverified" } },
       { id: "primary", emailAddress: `${id}@example.com`, verification: { status: "verified" } },
@@ -46,12 +54,18 @@ let invitationToken: string;
 const authed = (method: "get" | "post" | "put" | "patch" | "delete", path: string, user = owner) => request(app)[method](path).set("x-test-provider-id", user);
 const orgPath = (tail = "") => `/api/organizations/${orgId}${tail}`;
 
+async function legacyWorkspace(provider: string, data: { name: string; categoryId: string; categoryIds?: string[] }) {
+  const [user] = await db.select().from(users).where(eq(users.externalIdentityId, provider));
+  const id = await db.transaction((tx) => provisionBusiness(tx, data, user!, user!.id));
+  return workspace(id, "owner", user!.id);
+}
+
 beforeAll(async () => {
   const [category] = await db.select().from(categories).limit(1);
   categoryId = category!.id;
 });
 afterAll(async () => {
-  const identities = await db.select().from(users).where(inArray(users.externalIdentityId, [owner, outsider, worker, consumer]));
+  const identities = await db.select().from(users).where(inArray(users.externalIdentityId, [owner, outsider, worker, consumer, "qa-applicant-" + suffix, "qa-dedicated-" + suffix, "qa-payment-Card-" + suffix, "qa-payment-Sepa-" + suffix]));
   for (const id of orgIds) {
     const locs = await db.select().from(locations).where(eq(locations.organizationId, id));
     const locIds = locs.map((loc) => loc.id);
@@ -89,6 +103,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     const second = await authed("get", "/api/me");
     expect(first.status).toBe(200);
     ownerId = first.body.id;
+    await db.update(users).set({ accountDomain: null }).where(eq(users.id, ownerId)); // Simulate an unchanged legacy owner.
     expect(second.body.id).toBe(ownerId);
     expect((await db.select().from(users).where(eq(users.externalIdentityId, owner)))).toHaveLength(1);
     expect(first.body.isPlatformAdmin).toBe(false);
@@ -107,30 +122,282 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
   it("atomically creates a draft organization, owner, location, employee and configurable default policy", async () => {
     const [secondary] = await db.select().from(categories).where(eq(categories.slug, "haarentfernung"));
     const categoryIds = [categoryId, secondary!.id];
-    expect((await authed("post", "/api/organizations").set("X-Forwarded-For", "192.0.2.83").send({ name: "Invalid categories", categoryId,
-      categoryIds: [categoryId, randomUUID()] })).status).toBe(400);
-    expect((await authed("post", "/api/organizations").set("X-Forwarded-For", "192.0.2.83").send({ name: "Repeated categories", categoryId,
-      categoryIds: [categoryId, categoryId] })).status).toBe(400);
-    const res = await authed("post", "/api/organizations").set("X-Forwarded-For", "192.0.2.83").send({ name: `Test Studio ${suffix}`, categoryId, categoryIds });
+    await expect(legacyWorkspace(owner, { name: "Invalid categories", categoryId, categoryIds: [categoryId, randomUUID()] })).rejects.toThrow();
+    await expect(legacyWorkspace(owner, { name: "Repeated categories", categoryId, categoryIds: [categoryId, categoryId] })).rejects.toThrow();
+    const res = { body: await legacyWorkspace(owner, { name: `Test Studio ${suffix}`, categoryId, categoryIds }) };
     expect(res.body.profile.categoryIds).toEqual(categoryIds);
-    expect(res.status, JSON.stringify(res.body)).toBe(201);
     orgId = res.body.id; orgIds.push(orgId);
-    locationId = res.body.locations[0].id;
-    employeeId = res.body.employees[0].id;
+    locationId = res.body.locations[0]!.id;
+    employeeId = res.body.employees[0]!.id;
     expect(res.body.role).toBe("owner");
     expect(res.body.locations[0].published).toBe(false);
     expect(res.body.policies[0]).toMatchObject({ version: 1, noticeHours: 24, lateFeeType: "percentage", lateFeeValue: 100, noShowFeeValue: 100 });
     expect(res.body.memberships[0]).toMatchObject({ userId: ownerId, role: "owner", status: "active" });
   });
   it("supports multiple organizations and protects unrelated businesses", async () => {
-    const second = await authed("post", "/api/organizations").send({ name: `Second Studio ${suffix}`, categoryId });
-    expect(second.status).toBe(201); orgIds.push(second.body.id);
+    const second = await legacyWorkspace(owner, { name: `Second Studio ${suffix}`, categoryId }); orgIds.push(second.id);
     expect((await authed("get", "/api/organizations")).body).toHaveLength(2);
-    const other = await authed("post", "/api/organizations", outsider).send({ name: `Other Studio ${suffix}`, categoryId });
-    expect(other.status).toBe(201); otherOrg = other.body.id; orgIds.push(otherOrg);
+    await authed("get", "/api/me", outsider);
+    await db.update(users).set({ accountDomain: null }).where(eq(users.externalIdentityId, outsider));
+    const other = await legacyWorkspace(outsider, { name: `Other Studio ${suffix}`, categoryId }); otherOrg = other.id; orgIds.push(otherOrg);
     expect((await authed("get", `/api/organizations/${otherOrg}/workspace`)).status).toBe(403);
     expect((await authed("get", orgPath("/workspace"), outsider)).status).toBe(403);
   });
+  it("keeps new consumers separate and grants exactly one business after a verified application", async () => {
+    const applicant = "qa-applicant-" + suffix;
+    const target = "qa-dedicated-" + suffix;
+    const applicantPath = "/api/business-applications";
+    const queue = "/api/admin/business-applications";
+    const ip = { "X-Forwarded-For": "192.0.2.218" };
+    vi.stubEnv("BEAUTYHUB_ONBOARDING_APP_URL", "http://localhost:18082");
+    const buyer = (await authed("get", "/api/me", applicant).set(ip)).body;
+    expect((await db.select().from(users).where(eq(users.id, buyer.id)))[0]?.accountDomain).toBe("consumer");
+    expect((await authed("get", "/api/organizations", applicant).set(ip)).body).toEqual([]);
+    expect((await authed("post", "/api/organizations", applicant).set(ip).send({ name: "Bypass", categoryId })).status).toBe(403);
+    expect((await authed("get", queue, applicant).set(ip)).status).toBe(403);
+    const requestId = randomUUID();
+    const initial = {
+      requestId,
+      businessName: "QA applicant", ownerName: "QA Owner", city: "Essen", postalCode: "45127", country: "DE",
+      categoryIds: [categoryId], teamSize: "2-4", businessEmail: target + "@example.com",
+    };
+    const created = await authed("post", applicantPath, applicant).set(ip).send(initial);
+    expect((await authed("post", applicantPath, applicant).set(ip).send(initial)).status).toBe(200);
+    expect(created.status).toBe(201);
+    const id = created.body.id;
+    const action = (value: string, note?: string) => authed("post", queue + "/" + id + "/actions").set(ip).send({ action: value, note });
+    await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, ownerId));
+    let createdOrg: string | undefined;
+    const additionalApplications: string[] = [];
+    try {
+      expect((await action("approve")).status).toBe(409);
+      expect((await action("claim")).status).toBe(200);
+      expect((await action("claim")).status).toBe(200);
+      expect((await authed("get", queue + "?status=initial_review", owner).set(ip)).body.rows).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
+      const invited = await action("invite");
+      expect(invited.status).toBe(200);
+      const oldToken = invited.body.invitationPath.split("#")[1];
+      const reissued = await action("invite");
+      const token = reissued.body.invitationPath.split("#")[1];
+      const open = (value: string, actor: string) => authed("post", applicantPath + "/open", actor).set(ip).send({ token: value });
+      expect((await request(app).post(applicantPath + "/register").set(ip).send({ token: oldToken })).status).toBe(404);
+      expect((await request(app).post(applicantPath + "/register").set(ip).send({ token })).status).toBe(200);
+      const dedicated = (await authed("get", "/api/me", target).set(ip)).body;
+      expect((await db.select().from(users).where(eq(users.id, dedicated.id)))[0]?.accountDomain).toBe("business");
+      expect((await open(token, applicant)).status).toBe(403);
+      expect((await open(token, target)).body.id).toBe(id);
+      const details = { legalName: "QA Applicant", legalForm: "Einzelunternehmen", representative: "QA Owner",
+        street: "Teststraße", houseNumber: "7", postalCode: "45127", city: "Essen" };
+      const submit = (value: string) => authed("post", applicantPath + "/submit", target).set(ip).send({ token: value, details, confirmBusinessAccount: true, agreementVersion: "business-preview-2026-12-17" });
+      expect((await submit(token)).status).toBe(200);
+      expect((await submit(token)).status).toBe(404);
+      expect((await authed("get", "/api/organizations", target).set(ip)).body).toEqual([]);
+      expect((await action("request_changes", "Bitte korrigieren")).status).toBe(200);
+      const mine = await authed("get", applicantPath, applicant).set(ip);
+      expect(mine.body).toEqual(expect.arrayContaining([expect.objectContaining({ id, feedback: "Bitte korrigieren", canWithdraw: true })]));
+      const again = await action("invite");
+      expect((await submit(again.body.invitationPath.split("#")[1])).status).toBe(200);
+      expect((await authed("put", "/api/me/favorites/" + locationId, target).set(ip)).status).toBe(403);
+      expect((await authed("get", "/api/me/bookings", target).set(ip)).status).toBe(403);
+      expect((await action("approve")).status).toBe(409);
+      // Exercise the previously submitted compatibility path without billing.
+      await db.update(businessApplications).set({ agreementVersion: null }).where(eq(businessApplications.id, id));
+      const outcomes = await Promise.all([action("approve"), action("approve")]);
+      expect(outcomes.map(({ status }) => status)).toEqual([200, 200]);
+      createdOrg = outcomes[0]!.body.organizationId;
+      orgIds.push(createdOrg!);
+      expect(outcomes[1]!.body.organizationId).toBe(createdOrg);
+      const workspace = await authed("get", "/api/organizations/" + createdOrg + "/workspace", target).set(ip);
+      expect(workspace.body.locations[0]).toMatchObject({ published: false, city: "Essen", postalCode: "45127" });
+      expect(workspace.body.role).toBe("owner");
+      expect((await authed("get", "/api/organizations", applicant).set(ip)).body).toEqual([]);
+      expect((await db.select().from(users).where(eq(users.id, buyer.id)))[0]?.accountDomain).toBe("consumer");
+      expect((await db.select().from(users).where(eq(users.id, dedicated.id)))[0]?.accountDomain).toBe("business");
+      expect((await authed("get", "/api/me", target).set(ip)).status).toBe(200);
+      const history = (await authed("get", queue + "/" + id).set(ip)).body;
+      expect(history.application).not.toHaveProperty("invitationHash");
+      expect(history.timeline.filter(({ action: name }: { action: string }) => name === "approve")).toHaveLength(1);
+      expect(new Set(history.timeline.map(({ id: eventId }: { id: string }) => eventId)).size).toBe(history.timeline.length);
+      expect(history.reviewer).toBeTruthy();
+      expect(history.timeline.filter(({ action: name }: { action: string }) => name === "claim")).toHaveLength(1);
+      const withdrawn = await authed("post", applicantPath, applicant).set(ip).send({ ...initial, requestId: randomUUID() });
+      expect(withdrawn.status).toBe(201);
+      additionalApplications.push(withdrawn.body.id);
+      const withdraw = (actor: string) => authed("post", applicantPath + "/" + withdrawn.body.id + "/withdraw", actor).set(ip);
+      expect((await withdraw(target)).status).toBe(404);
+      expect((await withdraw(applicant)).status).toBe(204);
+      expect((await withdraw(applicant)).status).toBe(204);
+      const rejected = await authed("post", applicantPath, applicant).set(ip).send({ ...initial, requestId: randomUUID() });
+      expect(rejected.status).toBe(201);
+      additionalApplications.push(rejected.body.id);
+      expect((await authed("post", queue + "/" + rejected.body.id + "/actions").set(ip)
+        .send({ action: "reject", note: "Synthetische Ablehnung" })).body.status).toBe("rejected");
+    } finally {
+      await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, ownerId));
+      await db.delete(businessApplications).where(inArray(businessApplications.id, [id, ...additionalApplications]));
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("charges only newly approved Stripe-test applications and activates only after card or SEPA settlement", async () => {
+    const queue = "/api/admin/business-applications";
+    const webhook = "/api/webhooks/stripe-test-applications";
+    const secret = "whsec_beautyhub_fixture";
+    const capture = await mkdtemp(join(tmpdir(), "beautyhub-intake-email-"));
+    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
+    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "http://localhost:18082");
+    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_CAPTURE_DIR", capture);
+    const messages = async () => (await readdir(capture)).filter((file) => file.endsWith(".json"))
+      .map((file) => JSON.parse(readFileSync(join(capture, file), "utf8")) as { to: string; subject: string; text: string });
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_SECRET_KEY", "rkcs_test_beautyhub_fixture");
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_WEBHOOK_SECRET", secret);
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_PUBLISHABLE_KEY", "pk_test_beautyhub_fixture");
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_APP_URL", "http://localhost:18082");
+    vi.stubEnv("BEAUTYHUB_ONBOARDING_APP_URL", "http://localhost:18082");
+    const ip = { "X-Forwarded-For": "192.0.2.221" };
+    const cleanup: string[] = [];
+    const snapshots = await db.select().from(saasSubscriptions).where(inArray(saasSubscriptions.organizationId, [orgId, otherOrg]));
+    const mock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", mock);
+    await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, ownerId));
+    try {
+      expect(await runNextTestApplicationPayment()).toBe(false);
+      expect(mock).not.toHaveBeenCalled();
+      for (const [index, method] of (["card", "sepa_debit"] as const).entries()) {
+        const label = index ? "Sepa" : "Card";
+        const actor = "qa-payment-" + label + "-" + suffix;
+        const id = randomUUID();
+        cleanup.push(id);
+        const applicationPath = "/api/business-applications";
+        const created = await request(app).post("/api/business-intake").set(ip).send({ requestId: id, businessName: "QA " + label,
+          city: "Essen", ownerName: label + " Owner", teamSize: "1", postalCode: "45127", country: "DE", categoryIds: [categoryId],
+          contactEmail: actor + "@example.com", street: "Teststraße", houseNumber: "1", phone: "+49201123456", locationCount: 1 });
+        expect(created.body).toMatchObject({ id, emailSent: true });
+        expect(created.status).toBe(202);
+        const receipt = (await messages()).find((message) => message.to === actor.toLowerCase() + "@example.com" && message.subject.endsWith("eingegangen"));
+        const tracking = receipt?.text.split("#").at(-1);
+        expect((await request(app).post("/api/business-intake/status").set(ip).send({ token: tracking })).body).toMatchObject({ id, status: "received" });
+        expect((await request(app).post("/api/business-intake/status").set(ip).send({ token: id })).status).toBe(400);
+        expect((await db.select().from(users).where(eq(users.externalIdentityId, actor))).length).toBe(0);
+        const action = (name: string) => authed("post", queue + "/" + id + "/actions").set(ip).send({ action: name });
+        const invite = await action("invite");
+        const token = invite.body.invitationPath.split("#")[1];
+        expect((await request(app).post(applicationPath + "/register").set(ip).send({ token })).status).toBe(200);
+        const user = (await authed("get", "/api/me", actor).set(ip)).body;
+        const full = await authed("post", applicationPath + "/submit", actor).set(ip).send({ token, confirmBusinessAccount: true, agreementVersion: "business-preview-2026-12-17",
+          details: { legalName: label, legalForm: "Einzelunternehmen", representative: label, street: "Teststraße", houseNumber: "1", postalCode: "45127", city: "Essen" } });
+        expect(full.status).toBe(200);
+        expect((await action("approve")).status).toBe(409);
+        const path = applicationPath + "/" + id + "/payment";
+        const customer = "cus_" + label;
+        const sessionId = "cs_test_" + label;
+        const setupId = "seti_" + label;
+        const methodId = "pm_" + label;
+        const intentId = "pi_" + label;
+        let paymentId = "";
+        let providerStatus = method === "card" ? "requires_payment_method" : "processing";
+        let chargeCount = 0;
+        const canonical = () => ({ id: intentId, livemode: false, customer, amount: 3999, currency: "eur", status: providerStatus,
+          client_secret: "test_client_secret", last_payment_error: providerStatus === "requires_payment_method" ? { code: "authentication_required" } : null, amount_received: providerStatus === "succeeded" ? 3999 : 0, metadata: { beautyhub_payment: paymentId } });
+        mock.mockImplementation(async (resource, options) => {
+          expect(new Headers(options?.headers).get("Stripe-Version")).toBe("2025-02-24.acacia");
+          const endpoint = new URL(String(resource)).pathname;
+          const fields = new URLSearchParams(String(options?.body ?? ""));
+          if (endpoint === "/v1/customers") return Response.json({ id: customer, livemode: false });
+          if (endpoint === "/v1/checkout/sessions" || endpoint.endsWith("/" + sessionId)) {
+            if (options?.method === "POST") {
+              expect(fields.get("mode")).toBe("setup");
+              expect(fields.get("payment_method_types[0]")).toBe(method);
+              expect(fields.has("amount")).toBe(false);
+              paymentId = fields.get("metadata[beautyhub_payment]")!;
+            }
+            return Response.json({ id: sessionId, livemode: false, mode: "setup", customer, status: "complete", setup_intent: setupId,
+              url: "https://checkout.stripe.com/c/pay/" + sessionId, metadata: { beautyhub_payment: paymentId } });
+          }
+          if (endpoint.endsWith("/" + setupId)) return Response.json({ id: setupId, livemode: false, customer, status: "succeeded", payment_method: methodId });
+          if (endpoint.endsWith("/" + methodId)) return Response.json({ id: methodId, livemode: false, customer, type: method });
+          if (endpoint === "/v1/payment_intents") {
+            chargeCount++;
+            expect(fields.get("amount")).toBe("3999");
+            expect(fields.get("off_session")).toBe("true");
+            expect(fields.get("payment_method_types[0]")).toBe(method);
+            expect(new Headers(options?.headers).get("Idempotency-Key")).toBe("beautyhub-first-payment-" + paymentId);
+            return method === "card" ? Response.json({ error: { payment_intent: canonical() } }, { status: 402 }) : Response.json(canonical());
+          }
+          if (endpoint.endsWith("/" + intentId)) return Response.json(canonical());
+          throw new Error("Unexpected Stripe route");
+        });
+        const setup = { requestId: randomUUID(), planCode: "starter", method, expectedAmountCents: 3999, acceptFirstPaymentAfterApproval: true };
+        expect((await authed("post", path + "/setup", actor).set(ip).send({ ...setup, expectedAmountCents: 1 })).status).toBe(409);
+        expect((await authed("post", path + "/setup", actor).set(ip).send(setup)).body.url).toMatch(/^https:\/\/checkout\.stripe\.com/);
+        expect((await authed("post", path + "/complete", outsider).set(ip).send({ sessionId })).status).toBe(404);
+        if (method === "sepa_debit") {
+          const body = JSON.stringify({ livemode: false, type: "checkout.session.completed", data: { object: {
+            id: sessionId, livemode: false, mode: "setup", customer, status: "complete", setup_intent: setupId, metadata: { beautyhub_payment: paymentId },
+          } } });
+          const time = Math.floor(Date.now() / 1000);
+          const signature = createHmac("sha256", secret).update(time + "." + body).digest("hex");
+          expect((await request(app).post(webhook).set(ip).set("Content-Type", "application/json")
+            .set("Stripe-Signature", "t=" + time + ",v1=" + signature).send(body)).status).toBe(204);
+        }
+        expect((await authed("post", path + "/complete", actor).set(ip).send({ sessionId })).status).toBe(204);
+        expect(await runNextTestApplicationPayment()).toBe(false);
+        expect(chargeCount).toBe(0);
+        const approved = await Promise.all([action("approve"), action("approve")]);
+        expect(approved.map(({ status }) => status)).toEqual([200, 200]);
+        const approvedId = approved[0]!.body.organizationId;
+        expect(approvedId).toBeTruthy();
+        expect(approved[1]!.body.organizationId).toBe(approvedId);
+        orgIds.push(approvedId);
+        const ws = await authed("get", "/api/organizations/" + approvedId + "/workspace", actor).set(ip);
+        expect(ws.status).toBe(200);
+        const pendingLocation = ws.body.locations[0];
+        expect(pendingLocation.published).toBe(false);
+        const publication = await authed("put", "/api/organizations/" + approvedId + "/publication", actor).set(ip)
+          .send({ locationId: pendingLocation.id, published: true });
+        expect(publication.body.code).toBe("FIRST_PAYMENT_PENDING");
+        await expect(db.update(locations).set({ published: true }).where(eq(locations.id, pendingLocation.id))).rejects.toThrow();
+        await deliverBusinessActivation();
+        expect((await messages()).filter((message) => message.subject.endsWith("freigegeben") && message.text.includes(approvedId))).toHaveLength(1);
+        expect((await authed("get", "/api/organizations/" + approvedId + "/pos-vouchers", actor).set(ip)).body.code).toBe("FIRST_PAYMENT_PENDING");
+        await Promise.all([runNextTestApplicationPayment(), runNextTestApplicationPayment()]);
+        expect(chargeCount).toBe(1);
+        expect((await authed("get", "/api/organizations", actor).set(ip)).body).toEqual([expect.objectContaining({ id: approvedId })]);
+        expect((await authed("get", path, actor).set(ip)).body.payment.status).toBe(method === "card" ? "action_required" : "processing");
+        if (method === "card") expect((await authed("post", path + "/recover", actor).set(ip)).body).toMatchObject({ clientSecret: "test_client_secret", confirmMethod: methodId });
+        const eventRequest = (live: boolean, signingKey: string) => {
+          const body = JSON.stringify({ livemode: live, type: "payment_intent.succeeded", data: { object: canonical() } });
+          const time = Math.floor(Date.now() / 1000);
+          const signature = createHmac("sha256", signingKey).update(time + "." + body).digest("hex");
+          return request(app).post(webhook).set(ip).set("Content-Type", "application/json").set("Stripe-Signature", "t=" + time + ",v1=" + signature).send(body);
+        };
+        providerStatus = "succeeded";
+        expect((await eventRequest(false, "wrong")).status).toBe(400);
+        expect((await eventRequest(true, secret)).status).toBe(400);
+        expect((await authed("get", "/api/organizations", actor).set(ip)).body).toEqual([expect.objectContaining({ id: approvedId })]);
+        const delivered = await Promise.all([eventRequest(false, secret), eventRequest(false, secret)]);
+        expect(delivered.map(({ status }) => status)).toEqual([204, 204]);
+        const owned = (await authed("get", "/api/organizations", actor).set(ip)).body;
+        expect(owned).toHaveLength(1);
+        expect(owned[0].id).toBe(approvedId);
+        expect((await authed("get", "/api/organizations/" + approvedId + "/onboarding-status", actor).set(ip)).body.pending).toBe(false);
+        expect((await db.select().from(saasChanges).where(eq(saasChanges.organizationId, owned[0].id))))
+          .toEqual([expect.objectContaining({ action: "activate", amountCents: 3999, planCode: "starter" })]);
+        expect((await db.select().from(memberships).where(eq(memberships.userId, user.id)))).toHaveLength(1);
+        expect(chargeCount).toBe(1);
+      }
+      expect(await db.select().from(saasSubscriptions).where(inArray(saasSubscriptions.organizationId, [orgId, otherOrg]))).toEqual(snapshots);
+      vi.stubEnv("BEAUTYHUB_STRIPE_TEST_SECRET_KEY", "sk_live_beautyhub_fixture");
+      await expect(runNextTestApplicationPayment()).rejects.toThrow("Stripe-Testmodus");
+    } finally {
+      await rm(capture, { recursive: true, force: true });
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, ownerId));
+      if (cleanup.length) await db.delete(businessApplications).where(inArray(businessApplications.id, cleanup));
+    }
+  });
+
   it("rejects incomplete publication and does not leak draft profiles", async () => {
     expect((await authed("put", orgPath("/publication")).send({ locationId, published: true })).status).toBe(400);
     const workspace = await authed("get", orgPath("/workspace"));
@@ -873,6 +1140,12 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const afterWithdrawal = await marketing("post", capturePath).send({ idempotencyKey: randomUUID() });
       expect(afterWithdrawal.status).toBe(201);
       expect(afterWithdrawal.body.count).toBe(0);
+      const captureHistory = await marketing("get", capturePath);
+      expect(captureHistory.body).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: captureId, count: 1 }),
+        expect.objectContaining({ id: afterWithdrawal.body.id, count: 0 }),
+      ]));
+      expect(captureHistory.body.every((entry: object) => !("email" in entry) && !("message" in entry))).toBe(true);
       const loyalty = orgPath("/loyalty");
       const balance = "/api/me/loyalty";
       expect((await authed("get", loyalty)).body).toEqual({ pointsPerVisit: 0 });
@@ -1015,6 +1288,20 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         receivedCents: sourcePayments.reduce((sum, entry) => sum + entry.amountCents, 0),
         refundedCents: sourceRefunds.reduce((sum, entry) => sum + entry.amountCents, 0),
       });
+      const filtered = await reportRequest(analyticsPath).query({ ...reportDates, locationId, status: "completed" });
+      expect(filtered.status).toBe(200);
+      const completedRows = sourceBookings.filter((entry) => entry.status === "completed");
+      expect(filtered.body.locations[0]).toMatchObject({
+        bookings: completedRows.length, cancelled: 0, noShows: 0,
+        completedValueCents: completedRows.reduce((sum, entry) => sum + entry.priceCents, 0),
+        bookedValueCents: completedRows.reduce((sum, entry) => sum + entry.priceCents, 0),
+        reservedMinutes: completedRows.reduce((sum, entry) => sum + Math.floor((+entry.endsAt - +entry.startsAt) / 60000), 0),
+        completedServiceMinutes: completedRows.flatMap((entry) => entry.items).reduce((sum, line) => sum + line.durationMinutes, 0),
+        voucherAppliedCents: expect.any(Number), outstandingCents: expect.any(Number),
+      });
+      const staffRows = filtered.body.staffByLocation as Array<{ locationId: string; bookedValueCents: number }>;
+      expect(staffRows.every((row) => row.locationId === locationId)).toBe(true);
+      expect(staffRows.reduce((sum, row) => sum + row.bookedValueCents, 0)).toBe(filtered.body.locations[0].bookedValueCents);
       const secondStaffBookings = sourceBookings.filter((entry) => entry.status === "completed" &&
         entry.items.some((line) => line.employeeId === secondProfessional!.id));
       expect(metrics.body.staff).toContainEqual(expect.objectContaining({ id: secondProfessional!.id,
@@ -1712,6 +1999,8 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect((await authed("post", "/api/invitations/accept", outsider).send({ token: invitationToken })).status).toBe(403);
   });
   it("atomically accepts a valid intended-recipient invitation only once", async () => {
+    await authed("get", "/api/me", worker);
+    await db.update(users).set({ accountDomain: null }).where(eq(users.externalIdentityId, worker));
     const results = await Promise.all([1, 2].map(() => authed("post", "/api/invitations/accept", worker).send({ token: invitationToken })));
     expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
     const profile = await authed("get", "/api/me", worker);
@@ -1940,7 +2229,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await authed("get", "/api/me")).status).toBe(200);
       expect((await authed("get", orgPath("/workspace"))).status).toBe(403);
       expect((await authed("post", "/api/organizations").send({})).status).toBe(403);
-      expect((await authed("post", "/api/invitations/accept").send({})).status).toBe(403);
+      expect((await authed("post", "/api/invitations/accept").send({})).status).toBe(400);
     } finally {
       await db.update(users).set({ accountDomain: null }).where(eq(users.id, ownerId));
     }
@@ -2174,12 +2463,20 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(exported.status).toBe(200);
       expect(exported.headers["content-type"]).toContain("text/csv");
       expect(exported.text).toContain("SaaS location");
-      expect((await report()).body.locations).toHaveLength(initial.body.locationCount + 1);
+      const availableLocations = (await report()).body.locations as { id: string }[];
+      expect(availableLocations).toHaveLength(initial.body.locationCount + 1);
+      const comparison = (locationIds: string) => subscriptionRequest("get", orgPath("/analytics"))
+        .query({ from: "2026-01-01", to: "2026-01-31", locationIds });
+      const both = availableLocations.map(({ id }) => id).join(",");
+      expect((await comparison(both)).body.locations.map(({ id }: { id: string }) => id)).toEqual(availableLocations.map(({ id }) => id));
+      expect((await comparison(locationId + "," + randomUUID())).status).toBe(404);
       expect((await subscriptionRequest("get", saas)).body).toMatchObject({
         locationCount: enterprise.locationLimit, locationLimit: enterprise.locationLimit, canAddLocation: false,
       });
       expect((await change({ ...starter, requestId: randomUUID() })).status).toBe(204);
       expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
+      expect((await comparison(both)).body.code).toBe("SAAS_FEATURE_REQUIRED");
+      expect((await comparison(locationId)).body.staffByLocation).toEqual([]);
       const starterLocations = (await report()).body.locations;
       expect(starterLocations).toHaveLength(1);
       const secondLocation = (await db.select({ id: locations.id }).from(locations)
@@ -2220,12 +2517,111 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     const readBranch = () => authed("get", orgPath("/crm-branch-customers"), worker).set(headers).query({ q: "QA" });
     try {
       expect((await grant(locationId)).body.code).toBe("SAAS_FEATURE_REQUIRED");
+      const [legacy] = await db.select({ flag: organizations.keepsLegacyFeatures }).from(organizations).where(eq(organizations.id, orgId));
+      const starterPermissionPath = orgPath(`/staff-permissions/${member!.id}/${locationId}/services.edit`);
+      const starterGrant = (enabled: boolean) => authed("put", starterPermissionPath, owner).set(headers).send({ enabled });
+      try {
+        await db.update(memberships).set({ role: "employee", status: "active" }).where(eq(memberships.id, member!.id));
+        await db.update(organizations).set({ keepsLegacyFeatures: false }).where(eq(organizations.id, orgId));
+        expect((await starterGrant(true)).body.code).toBe("SAAS_FEATURE_REQUIRED");
+        await db.update(organizations).set({ keepsLegacyFeatures: true }).where(eq(organizations.id, orgId));
+        expect((await starterGrant(true)).status).toBe(204);
+        await db.update(organizations).set({ keepsLegacyFeatures: false }).where(eq(organizations.id, orgId));
+        expect((await starterGrant(false)).status).toBe(204);
+      } finally {
+        await starterGrant(false);
+        await db.update(organizations).set({ keepsLegacyFeatures: legacy!.flag }).where(eq(organizations.id, orgId));
+      }
       expect((await authed("get", orgPath("/crm-customers"), owner).set(headers).query({ q: "QA" })).body)
         .toEqual(expect.arrayContaining([expect.objectContaining({ id: privateRow!.id })]));
       await db.update(saasSubscriptions).set({ state: "active", planCode: "professional", periodEndsAt: new Date(Date.now() + 86400000) })
         .where(eq(saasSubscriptions.organizationId, orgId));
       await db.update(memberships).set({ role: "employee", status: "active" }).where(eq(memberships.id, member!.id));
+      const reportDates = { from: "2026-01-01", to: "2026-01-07" };
+      const report = (route = "/analytics", actor = worker) => authed("get", orgPath(route), actor).set(headers).query(reportDates);
+      const changeReport = (location: string, permission: string, enabled: boolean, actor = owner) =>
+        authed("put", orgPath(`/staff-permissions/${member!.id}/${location}/${permission}`), actor).set(headers).send({ enabled });
+      expect((await report()).status).toBe(403);
+      expect((await changeReport(locationId, "reports.read", true, worker)).status).toBe(403);
+      expect((await changeReport(foreignLocation!.id, "reports.read", true)).status).toBe(404);
+      try {
+        expect((await changeReport(locationId, "reports.read", true)).status).toBe(204);
+        expect((await changeReport(locationId, "reports.read", true)).status).toBe(204);
+        expect((await report()).body.locations).toEqual([expect.objectContaining({ id: locationId })]);
+        expect((await report().query({ locationId: secondLocation!.id })).status).toBe(403);
+        expect((await report("/analytics/export")).status).toBe(403);
+        expect((await changeReport(locationId, "reports.export", true)).status).toBe(204);
+        expect((await report("/analytics/export")).status).toBe(200);
+        expect((await report("/analytics", owner)).status).toBe(200);
+        expect((await authed("get", orgPath("/audit-history"), worker).set(headers)).status).toBe(403);
+        const audit = await authed("get", orgPath("/audit-history"), owner).set(headers);
+        expect(audit.status).toBe(200);
+        expect(audit.body.filter((entry: { targetId: string; action: string }) =>
+          entry.targetId === `${member!.id}/${locationId}/reports.read` && entry.action === "staff.permission_granted")).toHaveLength(1);
+        expect((await changeReport(locationId, "reports.read", false)).status).toBe(204);
+        expect((await report()).status).toBe(403);
+      } finally {
+        await changeReport(locationId, "reports.read", false);
+        await changeReport(locationId, "reports.export", false);
+      }
       expect((await readBranch()).status).toBe(403);
+
+      const contactRoute = "/crm-delegated-profiles";
+      const r = (method: "put" | "get", path: string) => authed(method, orgPath(path), worker).set(headers);
+      const contactData = { name: "QA Branch Updated", email: "", phone: "", contactPreference: "none", revision: 0 };
+      expect((await r("get", contactRoute)).status).toBe(403);
+      expect((await changeReport(locationId, "crm.edit", true)).status).toBe(204);
+      expect((await r("get", contactRoute)).body).toEqual([{ id: branch!.id, name: branch!.name,
+        email: "", phone: "", contactPreference: "none", revision: 0 }]);
+      expect((await r("put", contactRoute + "/" + secondRow!.id).send(contactData)).status).toBe(404);
+      expect((await r("put", contactRoute + "/" + branch!.id).send(contactData)).status).toBe(200);
+      expect((await r("put", contactRoute + "/" + branch!.id).send(contactData)).status).toBe(409);
+      expect((await db.select({ notes: crmCustomers.notes }).from(crmCustomers).where(eq(crmCustomers.id, branch!.id)))[0]?.notes)
+        .toBe("Manager-only notes");
+      await db.update(crmCustomers).set({ name: branch!.name }).where(eq(crmCustomers.id, branch!.id));
+      expect((await changeReport(locationId, "crm.edit", false)).status).toBe(204);
+      const serviceData = { name: "QA delegated service", description: "", locationId, categoryId: null,
+        priceCents: 5000, durationMinutes: 30, preparationMinutes: 0, cleanupMinutes: 0,
+        published: true, onlineBooking: false, employeeIds: [], variants: [] };
+      const [service] = await db.insert(services).values(serviceData).returning();
+      const [policy] = await db.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, orgId)).limit(1);
+      const startsAt = new Date(Date.now() - 3 * 3600000);
+      const endsAt = new Date(Date.now() - 2 * 3600000);
+      const [visit] = await db.insert(reservations).values({
+        locationId, employeeId, source: "walk_in", guestName: "QA delegated", startsAt, endsAt, idempotencyKey: randomUUID(), requestHash: "fixture",
+        items: [{ serviceId: service!.id, name: serviceData.name, priceCents: 5000, durationMinutes: 30, preparationMinutes: 0, cleanupMinutes: 0 }],
+        priceCents: 5000, durationMinutes: 30, policyVersion: policy!.version, policyNoticeHours: policy!.noticeHours, policySnapshot: policy!,
+      }).returning();
+      const serviceRoute = "/services/" + service!.id;
+      const calendar = () => r("get", "/booking-calendar").query({ from: startsAt.toISOString(), to: new Date().toISOString() });
+      const appointmentPath = "/booking-calendar/" + visit!.id;
+      const post = (path: string) => authed("post", orgPath(path), worker).set(headers);
+      const complete = () => post(appointmentPath + "/status").send({ status: "completed" });
+      const payment = { idempotencyKey: randomUUID(), amountCents: 5000, method: "cash", kind: "settlement" };
+      try {
+        expect((await r("put", serviceRoute).send(serviceData)).status).toBe(403);
+        expect((await changeReport(locationId, "services.edit", true)).status).toBe(204);
+        expect((await r("put", serviceRoute).send({ ...serviceData, name: "QA delegated edit" })).status).toBe(200);
+        expect((await calendar()).status).toBe(403);
+        expect((await complete()).status).toBe(403);
+        expect((await changeReport(locationId, "appointments.status", true)).status).toBe(204);
+        expect((await calendar()).body).toEqual(expect.arrayContaining([expect.objectContaining({ id: visit!.id })]));
+        expect((await complete()).status).toBe(204);
+        expect((await r("get", "/booking-calendar/upcoming")).status).toBe(403);
+        expect((await post(appointmentPath + "/payments").send(payment)).status).toBe(403);
+        expect((await changeReport(locationId, "payments.record", true)).status).toBe(204);
+        expect((await post(appointmentPath + "/payments").send({ ...payment, discountCents: 1, discountReason: "fixture" })).status).toBe(403);
+        const paid = await post(appointmentPath + "/payments").send(payment);
+        expect(paid.status).toBe(201);
+        expect((await post(appointmentPath + "/payments/" + paid.body.id + "/refunds").send({})).status).toBe(403);
+      } finally {
+        for (const permission of ["services.edit", "appointments.status", "payments.record"]) {
+          await changeReport(locationId, permission, false);
+        }
+        await db.delete(appointmentPayments).where(eq(appointmentPayments.bookingId, visit!.id));
+        await db.delete(reservations).where(eq(reservations.id, visit!.id));
+        await db.delete(services).where(eq(services.id, service!.id));
+      }
       expect((await grant(locationId, worker)).status).toBe(403);
       expect((await grant(foreignLocation!.id)).status).toBe(404);
       expect((await grant(locationId)).status).toBe(204);
@@ -2524,17 +2920,45 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(noShow.map(({ status }) => status)).toEqual([204, 204]);
       const events = await db.select().from(bookingEvents).where(and(eq(bookingEvents.bookingId, due.body.id), eq(bookingEvents.kind, "no_show")));
       expect(events).toEqual([expect.objectContaining({ estimatedFeeCents: 10000 })]);
+      const reportDates = {
+        from: new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10),
+        to: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+        locationId: branch!.id,
+        status: "no_show",
+      };
+      const noShowReport = () => authed("get", orgPath("/analytics")).set(ip).query(reportDates);
+      const report = await noShowReport();
+      expect(report.status).toBe(200);
+      expect(report.body.locations).toEqual([expect.objectContaining({
+        estimatedNoShowFeesCents: 10000, receivedCents: 6500, refundedCents: 6500,
+      })]);
       expect((await calendarList()).body).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: due.body.id, noShowFeeCents: 10000, status: "no_show" }),
       ]));
       expect((await db.select().from(auditEvents).where(and(eq(auditEvents.targetId, due.body.id),
         eq(auditEvents.action, "booking.status.confirmed.no_show.business")))).length).toBe(1);
+
+      const receiptPath = orgPath("/ancillary-receipts");
+      const feeReceipt = { kind: "no_show", bookingId: due.body.id, amountCents: 4000, method: "cash" };
+      const giftReceipt = { kind: "gift", voucherId: vouchers[1]!.id, locationId: branch!.id, amountCents: 5000, method: "bank_transfer" };
+      expect((await change("post", receiptPath, feeReceipt, outsider)).status).toBe(403);
+      expect((await change("post", receiptPath, { ...feeReceipt, amountCents: 11000 })).status).toBe(409);
+      const receipts = await Promise.all([change("post", receiptPath, feeReceipt), change("post", receiptPath, feeReceipt)]);
+      expect(receipts.map(({ status }) => status).sort()).toEqual([200, 201]);
+      expect((await change("post", receiptPath, { ...feeReceipt, amountCents: 3999 })).status).toBe(409);
+      expect((await change("post", receiptPath, giftReceipt)).status).toBe(201);
+      expect((await noShowReport()).body.locations).toEqual([expect.objectContaining({ noShowReceivedCents: 4000, giftSaleReceivedCents: 0, receivedCents: 6500 })]);
+      const { status: _filter, ...allDates } = reportDates;
+      const allReceipts = await authed("get", orgPath("/analytics")).set(ip).query(allDates);
+      expect(allReceipts.body.locations).toEqual([expect.objectContaining({ noShowReceivedCents: 4000, giftSaleReceivedCents: 5000 })]);
       expect((await change("post", statusPath, { status: "completed", correctNoShow: true })).status).toBe(409);
+      await db.delete(ancillaryReceipts).where(eq(ancillaryReceipts.bookingId, due.body.id));
       await db.delete(appointmentRefunds).where(eq(appointmentRefunds.paymentId, recorded.body.id));
       await db.delete(appointmentPayments).where(eq(appointmentPayments.id, recorded.body.id));
       expect((await change("post", statusPath, { status: "completed", correctNoShow: true }, outsider)).status).toBe(403);
       const correct = await Promise.all([1, 2].map(() => change("post", statusPath, { status: "completed", correctNoShow: true })));
       expect(correct.map(({ status }) => status)).toEqual([204, 204]);
+      expect((await noShowReport()).body.locations).toEqual([expect.objectContaining({ estimatedNoShowFeesCents: 0 })]);
       expect((await db.select().from(auditEvents).where(and(eq(auditEvents.targetId, due.body.id),
         eq(auditEvents.action, "booking.status.no_show.completed.business")))).length).toBe(1);
       expect((await db.select().from(appointmentPayments).where(eq(appointmentPayments.bookingId, due.body.id)))).toEqual([]);
@@ -2549,6 +2973,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await quote()).status).toBe(404);
       expect((await change("put", path, { active: false })).status).toBe(204);
     } finally {
+      await db.delete(ancillaryReceipts).where(eq(ancillaryReceipts.locationId, branch!.id));
       const bookings = await db.select({ id: reservations.id }).from(reservations).where(eq(reservations.locationId, branch!.id));
       if (bookings.length) {
         const ids = bookings.map(({ id }) => id);
@@ -2676,7 +3101,9 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await Promise.all([toggle, toggle].map((body) => call("put", settings).send(body))))
         .map(({ status }) => status)).toEqual([204, 204]);
       expect((await call("put", settings).send({ expected: open, next: { ...open, supportIntakeOpen: false } })).status).toBe(409);
-      expect((await call("post", "/api/organizations", owner).send({ name: "Paused fixture", categoryId })).body.code).toBe("PLATFORM_INTAKE_PAUSED");
+      expect((await call("post", "/api/business-applications", "qa-applicant-" + suffix).send({
+        requestId: randomUUID(), businessName: "Paused fixture", ownerName: "QA Owner", city: "Essen", postalCode: "45127", country: "DE", categoryIds: [categoryId], teamSize: "1",
+      })).body.code).toBe("PLATFORM_INTAKE_PAUSED");
       expect((await call("post", support, owner).send({ ...original, requestId: randomUUID() })).body.code).toBe("PLATFORM_INTAKE_PAUSED");
       expect((await call("post", support, owner).send(original)).status).toBe(200);
       expect((await call("post", support + "/" + caseReply.body.id + "/messages", owner)

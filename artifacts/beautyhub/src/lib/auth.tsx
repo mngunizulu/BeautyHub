@@ -69,7 +69,7 @@ export const clerkLocalization = {
   },
   signUp: {
     ...deDE.signUp,
-    start: { ...deDE.signUp?.start, title: 'Konto anlegen', subtitle: 'Ein Konto für Termine, Profil und deinen Betrieb' },
+    start: { ...deDE.signUp?.start, title: 'Konto anlegen', subtitle: 'Dein Privatkonto für Termine und Lieblingsbetriebe' },
   },
 };
 

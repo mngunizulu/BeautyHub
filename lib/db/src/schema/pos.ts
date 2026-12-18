@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { reservations } from "./booking";
 import { locations } from "./catalog";
 import { organizations, users } from "./identity";
@@ -19,6 +19,21 @@ export const posVouchers = pgTable("pos_vouchers", {
   check("pos_voucher_positive", sql`${table.discountCents} > 0`),
   check("pos_voucher_remaining", sql`${table.remainingCents} is null or
     (${table.isGift} and ${table.remainingCents} between 0 and ${table.discountCents})`),
+]);
+
+export const ancillaryReceipts = pgTable("ancillary_receipts", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  locationId: uuid("location_id").notNull().references(() => locations.id),
+  bookingId: uuid("booking_id").unique().references(() => reservations.id),
+  voucherId: uuid("voucher_id").unique().references(() => posVouchers.id),
+  actorId: uuid("actor_id").notNull().references(() => users.id),
+  amountCents: integer("amount_cents").notNull(),
+  method: text("method", { enum: ["cash", "external_card", "bank_transfer"] }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  check("ancillary_receipt_source", sql`num_nonnulls(${t.bookingId}, ${t.voucherId}) = 1`),
+  check("ancillary_receipt_positive", sql`${t.amountCents} > 0`),
+  index("ancillary_receipts_location_date_idx").on(t.locationId, t.createdAt),
 ]);
 
 export const bookingVoucherCredits = pgTable("booking_voucher_credits", {

@@ -2,12 +2,12 @@ import { publicLocation } from "../services/marketplace-visibility";
 import { Router, type IRouter } from "express";
 import { and, desc, eq } from "drizzle-orm";
 import { db, favorites, locations } from "@workspace/db";
-import { requireAuthentication } from "../middlewares/authentication";
+import { requireAccountDomain, requireAuthentication } from "../middlewares/authentication";
 import { uuid } from "../lib/input";
 import { HttpError } from "../lib/http-error";
 
 export const favoritesRouter: IRouter = Router();
-favoritesRouter.use("/me/favorites", requireAuthentication);
+favoritesRouter.use("/me/favorites", requireAuthentication, requireAccountDomain("consumer"));
 
 favoritesRouter.get("/me/favorites", async (req, res) => {
   res.json(await db.select({ id: locations.id, slug: locations.slug, name: locations.name, city: locations.city })

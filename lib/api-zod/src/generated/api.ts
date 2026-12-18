@@ -5198,12 +5198,34 @@ export const GetOrganizationAnalyticsParams = zod.object({
 export const GetOrganizationAnalyticsQueryParams = zod.object({
   "from": zod.date(),
   "to": zod.date(),
-  "locationId": zod.uuid().optional()
+  "locationId": zod.uuid().optional(),
+  "locationIds": zod.coerce.string().optional().describe('Comma-separated location IDs'),
+  "status": zod.enum(['confirmed', 'completed', 'cancelled', 'no_show']).optional()
 })
 
 export const getOrganizationAnalyticsResponseLocationsItemCapacityMinutesMin = 0;
 
 export const getOrganizationAnalyticsResponseLocationsItemOccupiedMinutesMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemBookedValueCentsMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemCompletedValueCentsMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemReservedMinutesMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemCompletedServiceMinutesMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemOutstandingCentsMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemVoucherAppliedCentsMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemVoucherRestoredCentsMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemEstimatedNoShowFeesCentsMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemGiftSaleReceivedCentsMin = 0;
+
+export const getOrganizationAnalyticsResponseLocationsItemNoShowReceivedCentsMin = 0;
 
 export const getOrganizationAnalyticsResponseCustomersNewMin = 0;
 
@@ -5229,7 +5251,17 @@ export const GetOrganizationAnalyticsResponse = zod.object({
   "inventoryValueCents": zod.int(),
   "unpricedUnits": zod.int(),
   "capacityMinutes": zod.int().min(getOrganizationAnalyticsResponseLocationsItemCapacityMinutesMin),
-  "occupiedMinutes": zod.int().min(getOrganizationAnalyticsResponseLocationsItemOccupiedMinutesMin)
+  "occupiedMinutes": zod.int().min(getOrganizationAnalyticsResponseLocationsItemOccupiedMinutesMin),
+  "bookedValueCents": zod.int().min(getOrganizationAnalyticsResponseLocationsItemBookedValueCentsMin),
+  "completedValueCents": zod.int().min(getOrganizationAnalyticsResponseLocationsItemCompletedValueCentsMin),
+  "reservedMinutes": zod.int().min(getOrganizationAnalyticsResponseLocationsItemReservedMinutesMin),
+  "completedServiceMinutes": zod.int().min(getOrganizationAnalyticsResponseLocationsItemCompletedServiceMinutesMin),
+  "outstandingCents": zod.int().min(getOrganizationAnalyticsResponseLocationsItemOutstandingCentsMin),
+  "voucherAppliedCents": zod.int().min(getOrganizationAnalyticsResponseLocationsItemVoucherAppliedCentsMin),
+  "voucherRestoredCents": zod.int().min(getOrganizationAnalyticsResponseLocationsItemVoucherRestoredCentsMin),
+  "estimatedNoShowFeesCents": zod.int().min(getOrganizationAnalyticsResponseLocationsItemEstimatedNoShowFeesCentsMin),
+  "giftSaleReceivedCents": zod.int().min(getOrganizationAnalyticsResponseLocationsItemGiftSaleReceivedCentsMin),
+  "noShowReceivedCents": zod.int().min(getOrganizationAnalyticsResponseLocationsItemNoShowReceivedCentsMin)
 })),
   "advancedExports": zod.enum(['included', 'upgrade']).optional(),
   "multiLocationAnalytics": zod.enum(['included', 'legacy', 'upgrade']).optional(),
@@ -5242,6 +5274,19 @@ export const GetOrganizationAnalyticsResponse = zod.object({
   "receivedCents": zod.int(),
   "refundedCents": zod.int()
 })),
+  "staffByLocation": zod.array(zod.object({
+  "id": zod.uuid(),
+  "name": zod.string(),
+  "locationId": zod.uuid(),
+  "location": zod.string(),
+  "completed": zod.int(),
+  "minutes": zod.int(),
+  "bookedValueCents": zod.int(),
+  "receivedCents": zod.int(),
+  "refundedCents": zod.int(),
+  "capacityMinutes": zod.int(),
+  "occupiedMinutes": zod.int()
+})).optional(),
   "services": zod.array(zod.object({
   "id": zod.string(),
   "name": zod.string(),
@@ -5267,7 +5312,9 @@ export const ExportOrganizationAnalyticsParams = zod.object({
 export const ExportOrganizationAnalyticsQueryParams = zod.object({
   "from": zod.date(),
   "to": zod.date(),
-  "locationId": zod.uuid().optional()
+  "locationId": zod.uuid().optional(),
+  "locationIds": zod.coerce.string().optional().describe('Comma-separated location IDs'),
+  "status": zod.enum(['confirmed', 'completed', 'cancelled', 'no_show']).optional()
 })
 
 export const ExportOrganizationAnalyticsResponse = zod.unknown()
