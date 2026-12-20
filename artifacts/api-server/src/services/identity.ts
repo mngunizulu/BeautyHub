@@ -1,6 +1,6 @@
 import { businessInvitationMetadata } from "./business-enrollment";
 import { createHash } from "node:crypto";
-import { db, businessApplications, erasedTestIdentities, staffInvitations, users, type User } from "@workspace/db";
+import { db, businessApplications, erasedTestIdentities, staffInvitations, platformStaff, users, type User } from "@workspace/db";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { BookingTransaction } from "./booking-quote";
 
@@ -17,6 +17,9 @@ export async function synchronizeIdentity(trusted: {
   return db.transaction(async (tx) => {
     const digest = providerIdentityDigest(trusted.externalIdentityId);
     await lockProviderIdentity(tx, digest);
+    const [internal] = await tx.select({ id: platformStaff.id }).from(platformStaff)
+      .where(eq(platformStaff.providerId, trusted.externalIdentityId));
+    if (internal) return undefined;
     const [erased] = await tx.select({ digest: erasedTestIdentities.providerDigest }).from(erasedTestIdentities)
       .where(eq(erasedTestIdentities.providerDigest, digest));
     if (erased) return undefined;

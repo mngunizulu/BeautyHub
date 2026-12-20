@@ -1,0 +1,23 @@
+warning: in the working copy of 'artifacts/api-server/src/services/business-application-payment.ts', LF will be replaced by CRLF the next time Git touches it
+diff --git a/artifacts/api-server/src/services/business-application-payment.ts b/artifacts/api-server/src/services/business-application-payment.ts
+index 0433417..815ed23 100644
+--- a/artifacts/api-server/src/services/business-application-payment.ts
++++ b/artifacts/api-server/src/services/business-application-payment.ts
+@@ -15,7 +15,7 @@ export async function reconcileTestPayment(intent: TestPaymentIntent) {
+     // Maintain application → payment lock order shared by setup and approval.
+     const [application] = await tx.select().from(applications).where(eq(applications.id, lookup.applicationId)).for("update");
+     const [payment] = await tx.select().from(payments).where(eq(payments.id, id)).for("update");
+-    if (!application || !payment || application.status !== "approved" || !payment.approvedBy ||
++    if (!application || !payment || application.status !== "approved" || !(payment.approvedBy || payment.approvedByStaff) ||
+       !payment.firstAttemptAt || payment.status === "paid") return;
+     if (payment.providerIntentId && payment.providerIntentId !== intent.id ||
+         payment.providerCustomerId !== intent.customer || payment.amountCents !== intent.amount) {
+@@ -61,7 +61,7 @@ export async function runNextTestApplicationPayment(now = new Date()) {
+       .orderBy(payments.nextAttemptAt, payments.id).limit(1).for("update", { of: payments, skipLocked: true });
+     if (!row) return undefined;
+     const { payment } = row;
+-    if (!payment.approvedBy || !payment.providerCustomerId || !payment.providerMethodId || !payment.businessUserId ||
++    if (!(payment.approvedBy || payment.approvedByStaff) || !payment.providerCustomerId || !payment.providerMethodId || !payment.businessUserId ||
+         (payment.firstAttemptAt && +now - +payment.firstAttemptAt >= retryWindow)) {
+       await tx.update(payments).set({ status: "review", nextAttemptAt: null }).where(eq(payments.id, payment.id));
+       await tx.insert(events).values({ applicationId: payment.applicationId, action: "stripe_test_review", fromStatus: "approved", toStatus: "approved" });

@@ -17,7 +17,7 @@ const allowed: Record<string, string[]> = { received: ['invite', 'request_change
   submitted: ['request_changes', 'enterprise_offer', 'reject', 'approve'], awaiting_final: ['request_changes', 'reject', 'approve'], changes_requested: ['invite', 'enterprise_offer', 'reject'] };
 type Row = { id: string; businessName: string; ownerName: string; city: string; teamSize: string; status: string };
 type Detail = { billingTestEnabled: boolean; payment?: { id: string; planCode: string; amountCents: number; method: string; status: string; providerIntentId?: string }; reviewer: string | null; application: Row & { contactEmail: string; agreementVersion?: string; agreementAcceptedAt?: string; enterpriseOffer?: { amountCents: number; locationLimit: number }; initial: Record<string, string | string[] | number>; details: Record<string, string> | null; organizationId: string | null };
-  timeline: { id: string; actorId: string | null; action: string; fromStatus: string | null; toStatus: string; note: string | null; createdAt: string }[] };
+  timeline: { mailTemplate?: string; mailDelivery?: string; platformStaffId?: string; id: string; actorId: string | null; action: string; fromStatus: string | null; toStatus: string; note: string | null; createdAt: string }[] };
 const labels: Record<string, string> = {
   legalName: 'Rechtlicher Name', legalForm: 'Rechtsform', representative: 'Vertretungsberechtigte Person', street: 'Straße',
   houseNumber: 'Hausnummer', postalCode: 'PLZ', city: 'Ort', billingAddress: 'Rechnungsanschrift', register: 'Register',
@@ -31,18 +31,19 @@ export default function PlatformBusinessApplications() {
   return <ApplicationQueue />;
 }
 
-function ApplicationQueue() {
+export function ApplicationQueue({ internal = false }: { internal?: boolean }) {
+  const endpoint = internal ? "/api/ops/business-applications" : path;
   const [picked, setPicked] = useState('');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState({ status: '', search: '', offset: 0 });
-  const result = useQuery({ queryKey: [path, filter], queryFn: ({ signal }) => {
+  const result = useQuery({ queryKey: [endpoint, filter], queryFn: ({ signal }) => {
     const params = new URLSearchParams({ offset: String(filter.offset) });
     if (filter.search) params.set('search', filter.search);
     if (filter.status) params.set('status', filter.status);
-    return getBookingData<{ rows: Row[]; hasMore: boolean }>(path + '?' + params, signal);
+    return getBookingData<{ rows: Row[]; hasMore: boolean }>(endpoint + '?' + params, signal);
   } });
-  return <main className="mx-auto max-w-6xl space-y-4 px-5 py-10">
-    <Link href="/admin/betriebe" className="underline">Betriebe verwalten</Link>
+  return <section className={internal ? "space-y-4" : "mx-auto max-w-6xl space-y-4 px-5 py-10"}>
+    {!internal && <Link href="/admin/betriebe" className="underline">Betriebe verwalten</Link>}
     <h1 className="font-display text-4xl">Betriebsanträge</h1>
     <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
       event.preventDefault(); setFilter({ ...filter, search: search.trim(), offset: 0 });
@@ -69,26 +70,36 @@ function ApplicationQueue() {
           {result.data?.hasMore && <button className="underline" onClick={() => setFilter({ ...filter, offset: filter.offset + 25 })}>Weiter</button>}
         </div>
       </section>
-      {picked && <ApplicationReview key={picked} id={picked} />}
+      {picked && <ApplicationReview key={picked} id={picked} endpoint={endpoint} internal={internal} />}
     </div>
-  </main>;
+  </section>;
 }
 
-function ApplicationReview({ id }: { id: string }) {
+function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: string; internal: boolean }) {
   const qc = useQueryClient();
   const [action, setAction] = useState('');
   const [note, setNote] = useState('');
+  const [language, setLanguage] = useState('de');
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const preview = useMutation({
+    mutationFn: () => sendBookingData<{ to: string; version: string; subject: string; text: string }>(
+      endpoint + '/' + id + '/mail-preview', { action, language, note: note.trim() || undefined },
+    ),
+  });
   const [offer, setOffer] = useState({ amount: "", locations: "" });
-  const detail = useQuery({ queryKey: [path, id], queryFn: ({ signal }) => getBookingData<Detail>(path + '/' + id, signal) });
+  const detail = useQuery({ queryKey: [endpoint, id], queryFn: ({ signal }) => getBookingData<Detail>(endpoint + '/' + id, signal) });
   const change = useMutation({ mutationFn: () => sendBookingData<{ invitationPath?: string; delivery?: string }>(
-    path + '/' + id + '/actions', { action, note: note.trim() || undefined, offer: action === "enterprise_offer" ? {
+    endpoint + '/' + id + '/actions', { action, ...(internal ? { language, requestId } : {}), note: note.trim() || undefined, offer: action === "enterprise_offer" ? {
       amountCents: Math.round(Number(offer.amount.replace(",", ".")) * 100), locationLimit: Number(offer.locations),
     } : undefined }),
-    onSuccess: async () => { setAction(''); setNote(''); await qc.invalidateQueries({ queryKey: [path] }); },
+    onSuccess: async () => { setAction(''); setNote(''); preview.reset(); setRequestId(crypto.randomUUID()); await qc.invalidateQueries({ queryKey: [endpoint] }); },
   });
   const invitation = change.data?.invitationPath ? window.location.origin + basePath + change.data.invitationPath : undefined;
   if (!detail.data) return detail.isPending ? <p role="status">Antrag wird geladen …</p> : <FormStatus error={errorText(detail.error)} />;
   const { application: row, timeline, payment, billingTestEnabled } = detail.data;
+  const options = internal
+    ? (allowed[row.status] ?? []).filter((item) => ['invite', 'request_changes', 'reject', 'approve'].includes(item))
+    : [...(allowed[row.status] ?? []), 'claim'];
   return <Panel title={row.businessName}>
     <p>{statuses[row.status]} · Teamgröße {row.teamSize}</p>
     <p className="text-sm">Zuständig {detail.data.reviewer ?? "Noch nicht zugewiesen"}</p>
@@ -110,15 +121,15 @@ function ApplicationReview({ id }: { id: string }) {
       <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(row.details).filter(([, value]) => value).map(([name, value]) =>
         <div key={name}><dt className="font-medium">{labels[name] ?? name}</dt><dd className="break-words">{value}</dd></div>)}</dl>
     </section>}
-    {row.details && ["submitted", "awaiting_final", "approved"].includes(row.status) && <CompanyTrialEvidence applicationId={id} />}
+    {!internal && row.details && ["submitted", "awaiting_final", "approved"].includes(row.status) && <CompanyTrialEvidence applicationId={id} />}
     {row.enterpriseOffer && <p>Enterprise-Angebot · {(row.enterpriseOffer.amountCents / 100).toLocaleString("de-DE")} € · {row.enterpriseOffer.locationLimit} Standorte</p>}
     {payment && <p className="mb-3 break-words text-sm">Stripe-Testzahlung · {payment.planCode} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(payment.amountCents / 100)} · {payment.method === 'card' ? 'Karte' : 'SEPA'} · {payment.status}<br />{payment.providerIntentId ?? payment.id}</p>}
-    {!!allowed[row.status]?.length && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); change.mutate(); }}>
-      <Field id="intake-action" label="Nächster Schritt"><select id="intake-action" className={inputCls} value={action} onChange={(e) => { change.reset(); setAction(e.target.value); }} required>
-        <option value="">Bitte wählen</option>{[...(allowed[row.status] ?? []), 'claim'].map((key) => <option key={key} value={key}>{actions[key]}</option>)}
+    {!!options.length && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!internal || preview.data) change.mutate(); }}>
+      <Field id="intake-action" label="Nächster Schritt"><select id="intake-action" className={inputCls} value={action} onChange={(e) => { change.reset(); preview.reset(); setAction(e.target.value); }} required>
+        <option value="">Bitte wählen</option>{options.map((key) => <option key={key} value={key}>{internal && key === "invite" && row.status === "invited" ? "Einladung erneut senden" : actions[key]}</option>)}
       </select></Field>
       <Field id="intake-note" label={action === 'reject' || action === 'request_changes' ? 'Begründung (erforderlich)' : 'Vermerk (optional)'}>
-        <textarea id="intake-note" className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000}
+        <textarea id="intake-note" className={inputCls} value={note} onChange={(e) => { setNote(e.target.value); preview.reset(); }} maxLength={1000}
           required={action === 'reject' || action === 'request_changes'} /></Field>
       {action === 'enterprise_offer' && <div className="grid gap-3 sm:grid-cols-2">
         <Field id="enterprise-monthly" label="Monatspreis in EUR"><input id="enterprise-monthly" className={inputCls} required
@@ -127,7 +138,22 @@ function ApplicationReview({ id }: { id: string }) {
           value={offer.locations} onChange={(e) => setOffer({ ...offer, locations: e.target.value })} /></Field>
       </div>}
       {action === 'approve' && <p>{billingTestEnabled || payment ? 'Die Freigabe löst die vereinbarte Stripe-Testzahlung aus. Das Dashboard ist sofort zugänglich. Veröffentlichung und kostenpflichtige Funktionen warten auf die Zahlungsbestätigung.' : 'Die Freigabe erteilt dem verifizierten Geschäftskonto Zugriff auf einen unveröffentlichten Betrieb.'}</p>}
-      <PrimaryButton pending={change.isPending} disabled={!action} testId="apply-business-application-action">Aktion bestätigen</PrimaryButton>
+      {internal && <>
+        <label className="grid gap-1 text-sm">Sprache der E-Mail
+          <select className={inputCls} value={language} onChange={(event) => { setLanguage(event.target.value); preview.reset(); }}>
+            <option value="de">Deutsch</option><option value="en">English</option>
+          </select>
+        </label>
+        <PrimaryButton type="button" testId="application-mail-preview" disabled={!action || preview.isPending} onClick={() => preview.mutate()}>E-Mail-Vorschau</PrimaryButton>
+        <FormStatus error={preview.error ? errorText(preview.error) : null} />
+        {preview.data && <div className="rounded-xl border p-3 text-sm" aria-label="E-Mail-Vorschau">
+          <p>Empfänger {preview.data.to}</p>
+          <p>Vorlage v{preview.data.version}</p>
+          <p className="font-semibold">{preview.data.subject}</p>
+          <p className="whitespace-pre-wrap">{preview.data.text}</p>
+        </div>}
+      </>}
+      <PrimaryButton pending={change.isPending} disabled={!action || internal && !preview.data} testId="apply-business-application-action">{internal ? 'Aktion bestätigen und E-Mail aufzeichnen' : 'Aktion bestätigen'}</PrimaryButton>
     </form>}
     <FormStatus error={change.error ? errorText(change.error) : undefined} />
     {invitation && <div className="mt-3 space-y-2" role="status">
@@ -140,8 +166,8 @@ function ApplicationReview({ id }: { id: string }) {
     <ol className="space-y-2 text-sm">{timeline.map((event) => <li key={event.id} className="border-b border-border py-2">
       <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('de-DE')}</time> · {actions[event.action] ?? statuses[event.action] ?? event.action}
       <p>{event.fromStatus && statuses[event.fromStatus] + ' → '}{statuses[event.toStatus]}</p>
-      {event.note && <p className="whitespace-pre-wrap">{event.note}</p>}
-      <p className="break-all text-xs text-muted-foreground">{event.id}{event.actorId && ' · ' + event.actorId}</p>
+      {event.mailTemplate && <p>Vorlage {event.mailTemplate} · {event.mailDelivery ?? "offen"}</p>}{event.note && <p className="whitespace-pre-wrap">{event.note}</p>}
+      <p className="break-all text-xs text-muted-foreground">{event.id}{(event.platformStaffId || event.actorId) && ' · ' + (event.platformStaffId || event.actorId)}</p>
     </li>)}</ol>
   </Panel>;
 }

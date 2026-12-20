@@ -1,0 +1,140 @@
+warning: in the working copy of 'artifacts/api-server/src/routes/business-applications.ts', LF will be replaced by CRLF the next time Git touches it
+diff --git a/artifacts/api-server/src/routes/business-applications.ts b/artifacts/api-server/src/routes/business-applications.ts
+index a2bca2d..87a24a6 100644
+--- a/artifacts/api-server/src/routes/business-applications.ts
++++ b/artifacts/api-server/src/routes/business-applications.ts
+@@ -1,3 +1,4 @@
++import { applicationMailActions, applicationTemplateVersion, renderApplicationMail } from "../services/application-mail";
+ import { assertCompanyTrialAvailable } from "../services/company-trials";
+ import { clerkBusinessInvitation } from "../services/business-enrollment";
+ import { stripeTestConfig } from "../services/stripe-test";
+@@ -19,6 +20,7 @@ import { provisionBusiness } from "./organizations";
+ 
+ const path = "/business-applications";
+ const admin = "/admin" + path;
++const ops = "/ops" + path;
+ const field = (max = 120) => z.string().trim().min(1).max(max);
+ const optional = (max = 120) => z.string().trim().max(max).optional();
+ const postal = z.string().regex(/^\d{5}$/);
+@@ -43,7 +45,7 @@ const summary = { id: applications.id, businessName: applications.businessName,
+ const visible = { ...summary, organizationId: applications.organizationId };
+ const notFound = () => new HttpError(404, "Betriebsantrag nicht gefunden.");
+ 
+-async function append(tx: BookingTransaction, id: string, actorId: string, action: string,
++async function append(tx: BookingTransaction, id: string, actorId: string | null, action: string,
+   fromStatus: Status | null, toStatus: Status, note?: string) {
+   const [event] = await tx.insert(events).values({ applicationId: id, actorId, action, fromStatus, toStatus, note })
+     .returning({ id: events.id });
+@@ -144,7 +146,7 @@ businessApplicationsRouter.post(path + "/submit", async (req, res) => {
+   res.json(result);
+ });
+ 
+-businessApplicationsRouter.get(admin, async (req, res) => {
++businessApplicationsRouter.get([admin, ops], async (req, res) => {
+   const { status, search, offset } = input(z.strictObject({ status: z.enum(applicationStatuses).optional(),
+     search: z.string().trim().max(120).optional(), offset: z.coerce.number().int().min(0).max(10000).default(0) }), req.query);
+   const rows = await db.select(summary).from(applications).where(and(status ? eq(applications.status, status) : undefined,
+@@ -154,7 +156,7 @@ businessApplicationsRouter.get(admin, async (req, res) => {
+   res.json({ rows: rows.slice(0, 25), hasMore: rows.length > 25 });
+ });
+ 
+-businessApplicationsRouter.get(admin + "/:id", async (req, res) => {
++businessApplicationsRouter.get([admin + "/:id", ops + "/:id"], async (req, res) => {
+   const id = uuid(req.params.id);
+   const [entry] = await db.select({ row: applications, reviewer: users.displayName }).from(applications)
+     .leftJoin(users, eq(users.id, applications.assignedTo)).where(eq(applications.id, id));
+@@ -166,13 +168,35 @@ businessApplicationsRouter.get(admin + "/:id", async (req, res) => {
+   res.json({ application, timeline, reviewer, payment, billingTestEnabled: !!stripeTestConfig() });
+ });
+ 
+-businessApplicationsRouter.post(admin + "/:id/actions", async (req, res) => {
++businessApplicationsRouter.post(ops + "/:id/mail-preview", async (req, res) => {
+   const id = uuid(req.params.id);
+-  const actorId = req.identity!.id;
+-  const { action, note, offer } = input(z.strictObject({
++  const { action, language, note } = input(z.strictObject({
++    action: z.enum(applicationMailActions), language: z.enum(["de", "en"]), note: optional(1000),
++  }), req.body);
++  const [row] = await db.select({ businessName: applications.businessName, contactEmail: applications.contactEmail, initial: applications.initial })
++    .from(applications).where(eq(applications.id, id));
++  if (!row) throw notFound();
++  const link = action === "invite" ? (language === "de" ? "[Einladungslink]" : "[Invitation link]") : undefined;
++  res.json({ to: row.initial.businessEmail ?? row.contactEmail, version: applicationTemplateVersion,
++    ...renderApplicationMail(action, language, row.businessName, note, link) });
++});
++
++businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], async (req, res) => {
++  const id = uuid(req.params.id);
++  const staffId: string | undefined = res.locals.platformStaff?.id;
++  const actorId = req.identity?.id ?? null;
++  const { action, note, offer, language, requestId } = input(z.strictObject({
+     action: z.enum(["invite", "revoke", "request_changes", "reject", "approve", "claim", "enterprise_offer"]),
++    requestId: z.uuid().optional(), language: z.enum(["de", "en"]).optional(),
+     note: optional(1000), offer: z.strictObject({ amountCents: z.number().int().min(1).max(10000000), locationLimit: z.number().int().min(1).max(1000) }).optional(),
+   }), req.body);
++  const mailAction = applicationMailActions.find((item) => item === action);
++  const mailLanguage = language ?? "de";
++  const template = mailAction + ":" + mailLanguage + ":v" + applicationTemplateVersion;
++  if (staffId && (!mailAction || !requestId))
++    throw new HttpError(400, "Für diese Aktion sind eine E-Mail-Vorlage und eine Vorgangs-ID erforderlich.");
++  const capture = staffId && process.env.BEAUTYHUB_BOOKING_EMAIL_MODE === "capture" ? configuredBookingEmailProvider() : undefined;
++  if (staffId && !capture) throw new HttpError(503, "Interner Versand ist nur im lokalen Aufzeichnungsmodus verfügbar.");
+   let verified: { userId: string; email: string } | undefined;
+   if (action === "approve") {
+     const [candidate] = await db.select({ id: users.id, provider: users.externalIdentityId }).from(applications)
+@@ -186,6 +210,14 @@ businessApplicationsRouter.post(admin + "/:id/actions", async (req, res) => {
+   const result = await db.transaction(async (tx) => {
+     const [row] = await tx.select().from(applications).where(eq(applications.id, id)).for("update");
+     if (!row) throw notFound();
++    if (staffId && requestId) {
++      const [prior] = await tx.select().from(events).where(eq(events.id, requestId));
++      if (prior) {
++        if (prior.applicationId !== id || prior.platformStaffId !== staffId || prior.mailTemplate !== template || prior.note !== (note ?? null))
++          throw new HttpError(409, "Diese Vorgangs-ID wurde bereits verwendet.");
++        return { status: prior.toStatus, organizationId: row.organizationId, delivery: prior.mailDelivery, eventId: prior.id };
++      }
++    }
+     if (action === "approve" && row.status === "approved") return { status: row.status, organizationId: row.organizationId };
+     if (action === "claim" && !["received", "approved", "rejected", "withdrawn"].includes(row.status)) {
+       if (row.assignedTo === actorId) return { status: row.status, organizationId: row.organizationId };
+@@ -228,7 +260,7 @@ businessApplicationsRouter.post(admin + "/:id/actions", async (req, res) => {
+             payment.businessUserId !== account.id || row.organizationId) throw new HttpError(409, "Vor Freigabe muss das Geschäftskonto die Test-Zahlungsmethode und den Tarif bestätigen.");
+         organizationId = await provisionBusiness(tx, { name: row.businessName, categoryId: row.initial.categoryIds[0]!,
+           categoryIds: row.initial.categoryIds, address: row.details, pendingPayment: true, locationLimit: payment.locationLimit ?? undefined }, account, actorId);
+-        await tx.update(payments).set({ status: "queued", approvedBy: actorId }).where(eq(payments.id, payment.id));
++        await tx.update(payments).set({ status: "queued", approvedBy: actorId, approvedByStaff: staffId }).where(eq(payments.id, payment.id));
+       } else {
+         await assertCompanyTrialAvailable(tx, id);
+         const [categoryId] = row.initial.categoryIds;
+@@ -239,11 +271,30 @@ businessApplicationsRouter.post(admin + "/:id/actions", async (req, res) => {
+     } else {
+       throw new HttpError(409, "Diese Aktion ist für den aktuellen Status nicht verfügbar. Bei Rückfragen und Ablehnungen ist eine Begründung erforderlich.");
+     }
+-    await tx.update(applications).set({ status, organizationId, activationMailQueued: action === "approve" || row.activationMailQueued, assignedTo: action === "claim" ? actorId : row.assignedTo, updatedAt: new Date(),
++    await tx.update(applications).set({ status, organizationId, activationMailQueued: (!staffId && action === "approve") || row.activationMailQueued, assignedTo: action === "claim" ? actorId : row.assignedTo, updatedAt: new Date(),
+       invitationHash: token ? digest(token) : null, invitationExpiresAt: token ? new Date(Date.now() + 72 * 3600000) : null }).where(eq(applications.id, id));
++    if (staffId && requestId) {
++      await tx.insert(events).values({ id: requestId, applicationId: id, platformStaffId: staffId, action,
++        fromStatus: row.status, toStatus: status, note, mailTemplate: template, mailDelivery: "pending" });
++      return { status, organizationId, eventId: requestId, token, contactEmail, businessName: row.businessName };
++    }
+     const eventId = await append(tx, id, actorId, action, row.status, status, note);
+     return { status, organizationId, token, eventId, contactEmail };
+   });
++  if (staffId && mailAction && capture) {
++    if (!("businessName" in result) || !result.businessName || !result.eventId || !result.contactEmail) {
++      res.json(result); return;
++    }
++    const { token, contactEmail, businessName, eventId, status, organizationId } = result;
++    let delivery: "captured" | "failed" = "captured";
++    try {
++      const link = token ? new URL("/betriebsantrag/vollantrag#" + token, process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL).href : undefined;
++      await capture(eventId, { to: contactEmail, calendar: "", ...renderApplicationMail(mailAction, mailLanguage, businessName, note, link) });
++    } catch { delivery = "failed"; }
++    await db.update(events).set({ mailDelivery: delivery }).where(eq(events.id, eventId));
++    res.json({ status, organizationId, eventId, delivery });
++    return;
++  }
+   const { token, contactEmail, ...outcome } = result;
+   if (!token) { res.json(outcome); return; }
+   let delivery = "manual";

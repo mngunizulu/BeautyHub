@@ -79,7 +79,7 @@ export function ClerkQueryClientCacheInvalidator() {
 }
 
 /** When the API answers 401 while Clerk believes we are signed in, the session expired: sign out and go to sign-in. */
-export function SessionExpiryWatcher() {
+export function SessionExpiryWatcher({ loginPath = "/sign-in" }: { loginPath?: string }) {
   const { isSignedIn } = useAuth();
   const { signOut } = useClerk();
   const qc = useQueryClient();
@@ -93,12 +93,12 @@ export function SessionExpiryWatcher() {
       if ((err as { status?: number } | null)?.status !== 401 || !signedInRef.current || firing.current) return;
       firing.current = true;
       toastRef.current({ title: 'Sitzung abgelaufen', description: 'Bitte melde dich erneut an.' });
-      void signOutRef.current({ redirectUrl: `${basePath}/sign-in` }).finally(() => { firing.current = false; });
+      void signOutRef.current({ redirectUrl: basePath + loginPath }).finally(() => { firing.current = false; });
     };
     const u1 = qc.getQueryCache().subscribe((e) => { if (e.type === 'updated' && e.action.type === 'error') handle(e.action.error); });
     const u2 = qc.getMutationCache().subscribe((e) => { if (e.type === 'updated' && e.action.type === 'error') handle(e.action.error); });
     return () => { u1(); u2(); };
-  }, [qc]);
+  }, [qc, loginPath]);
   return null;
 }
 

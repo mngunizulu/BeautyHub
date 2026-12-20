@@ -1,3 +1,4 @@
+import { operationsRouter } from "./operations";
 import { publicBusinessIntakeRouter } from "./public-business-intake";
 import { applicationPaymentsRouter } from "./business-application-payments";
 import { businessApplicationsRouter } from "./business-applications";
@@ -40,6 +41,7 @@ import { favoritesRouter } from "./favorites";
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(operationsRouter);
 router.use(catalogRouter);
 router.use(bookingQuoteRouter);
 router.use(appointmentPaymentsRouter);

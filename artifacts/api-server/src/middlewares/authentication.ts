@@ -1,7 +1,7 @@
 import { clerkClient, getAuth } from "@clerk/express";
 import { and, eq } from "drizzle-orm";
 import type { Request, RequestHandler } from "express";
-import { db, users, memberships, organizations, type User } from "@workspace/db";
+import { db, users, platformStaff, memberships, organizations, type User } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { synchronizeIdentity } from "../services/identity";
 
@@ -23,6 +23,10 @@ export async function loadIdentity(req: Request, { refreshProfile = false, provi
     req.identity = existing; return existing;
   }
   if (!existing && !provision) return undefined;
+  if (!existing) {
+    const [internal] = await db.select({ id: platformStaff.id }).from(platformStaff).where(eq(platformStaff.providerId, providerId));
+    if (internal) return undefined;
+  }
   const providerUser = await clerkClient.users.getUser(providerId);
   const primaryEmail = providerUser.emailAddresses.find((email) => email.id === providerUser.primaryEmailAddressId);
   if (existing) {

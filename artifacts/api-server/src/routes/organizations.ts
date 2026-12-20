@@ -35,7 +35,7 @@ router.use("/organizations", requireAuthentication);
 router.get("/organizations", async (req, res): Promise<void> => { res.json(await myOrganizations(req.identity!.id)); });
 router.post("/organizations", async () => { throw new HttpError(403, "Bitte reiche einen Betriebsantrag unter Für Unternehmen ein.", "BUSINESS_APPLICATION_REQUIRED"); });
 
-export async function provisionBusiness(tx: BookingTransaction, data: { name: string; categoryId: string; categoryIds?: string[]; pendingPayment?: boolean; locationLimit?: number; paidPlan?: { code: "starter" | "professional" | "enterprise"; amountCents: number; requestId: string }; address?: { street: string; houseNumber: string; postalCode: string; city: string } }, identity: User, actorId: string) {
+export async function provisionBusiness(tx: BookingTransaction, data: { name: string; categoryId: string; categoryIds?: string[]; pendingPayment?: boolean; locationLimit?: number; paidPlan?: { code: "starter" | "professional" | "enterprise"; amountCents: number; requestId: string }; address?: { street: string; houseNumber: string; postalCode: string; city: string } }, identity: User, actorId: string | null) {
     const additional = await selectedCategories(data.categoryId, data.categoryIds, tx);
     const [org] = await tx.insert(organizations).values({ name: data.name.trim(), firstPaymentPending: data.pendingPayment ?? false, contractLocationLimit: data.locationLimit }).returning();
     if (data.paidPlan) await activateFirstBusinessPlan(tx, org!.id, data.paidPlan);
@@ -51,7 +51,7 @@ export async function provisionBusiness(tx: BookingTransaction, data: { name: st
       displayName: identity.displayName, email: identity.email,
     });
     await tx.insert(cancellationPolicies).values({ organizationId: org!.id });
-    await tx.insert(auditEvents).values({ organizationId: org!.id, actorId, action: "organization.created", targetId: org!.id });
+    if (actorId) await tx.insert(auditEvents).values({ organizationId: org!.id, actorId, action: "organization.created", targetId: org!.id });
     return org!.id;
 }
 

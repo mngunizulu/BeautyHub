@@ -2,19 +2,32 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod/v4";
 import { HttpError } from "../lib/http-error";
 
-export function stripeTestConfig() {
+export type StripeTestConfig = {
+  key: string;
+  webhook: string;
+  client: string;
+  origin: URL;
+};
+
+export function stripeTestConfig(): StripeTestConfig | undefined {
   const key = process.env.BEAUTYHUB_STRIPE_TEST_SECRET_KEY;
   if (!key) return undefined;
   const webhook = process.env.BEAUTYHUB_STRIPE_TEST_WEBHOOK_SECRET;
   const client = process.env.BEAUTYHUB_STRIPE_TEST_PUBLISHABLE_KEY;
   const rawUrl = process.env.BEAUTYHUB_STRIPE_TEST_APP_URL;
   const origin = rawUrl && URL.canParse(rawUrl) ? new URL(rawUrl) : undefined;
-  if (!/^(sk|rk|rkcs)_test_/.test(key) || !webhook?.startsWith("whsec_") || !client?.startsWith("pk_test_") ||
-      !origin || origin.username || origin.password || origin.search || origin.hash ||
-      !(origin.protocol === "https:" || (origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname)))) {
-    throw new HttpError(503, "Stripe-Testmodus ist unvollständig konfiguriert.");
+  const missing = [
+    !/^(sk|rk|rkcs)_test_/.test(key) ? "BEAUTYHUB_STRIPE_TEST_SECRET_KEY" : "",
+    !webhook?.startsWith("whsec_") ? "BEAUTYHUB_STRIPE_TEST_WEBHOOK_SECRET" : "",
+    !client?.startsWith("pk_test_") ? "BEAUTYHUB_STRIPE_TEST_PUBLISHABLE_KEY" : "",
+    !origin || origin.username || origin.password || origin.search || origin.hash ||
+      !(origin.protocol === "https:" ||
+        (origin.protocol === "http:" && ["localhost", "127.0.0.1"].includes(origin.hostname))) ? "BEAUTYHUB_STRIPE_TEST_APP_URL" : "",
+  ].filter(Boolean);
+  if (missing.length) {
+    throw new HttpError(503, `Stripe-Testmodus ist unvollständig konfiguriert: ${missing.join(", ")}`);
   }
-  return { key, webhook, client, origin };
+  return { key, webhook: webhook!, client: client!, origin: origin! };
 }
 
 export async function stripeRequest<T>(path: string, schema: z.ZodType<T>, fields?: Record<string, string>, idempotencyKey?: string) {

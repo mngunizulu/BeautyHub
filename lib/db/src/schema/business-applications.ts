@@ -1,3 +1,4 @@
+import { platformStaff } from "./platform-staff";
 import { boolean, integer, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { organizations, users } from "./identity";
 
@@ -39,6 +40,9 @@ export const businessApplications = pgTable("business_applications", {
 export const businessApplicationEvents = pgTable("business_application_events", {
   id: uuid("id").defaultRandom().primaryKey(),
   applicationId: uuid("application_id").notNull().references(() => businessApplications.id, { onDelete: "cascade" }),
+  platformStaffId: uuid("platform_staff_id").references(() => platformStaff.id, { onDelete: "set null" }),
+  mailTemplate: text("mail_template"),
+  mailDelivery: text("mail_delivery", { enum: ["pending", "captured", "failed"] }),
   actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
   action: text("action").notNull(),
   fromStatus: text("from_status", { enum: applicationStatuses }),

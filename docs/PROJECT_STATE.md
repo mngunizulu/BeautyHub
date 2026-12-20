@@ -1,5 +1,11 @@
 # Project state
 
+## Management Center · Internes Fundament lokal geprüft
+
+- Der interne Einstieg unter `/ops` nutzt eine eigene Oberfläche und serverseitig getrennte interne Konten. Der Plattform-Owner vergibt die Rollen Betriebsbetreuung, Abrechnung und Support. Freischaltung, Rechteänderung und Deaktivierung sind im Auditverlauf nachvollziehbar.
+- Migration 0073, der isolierte Clerk-Browserlauf und 93 automatisierte Tests bestanden. Das lokale Owner-Bootstrap verlangt eine neue, separate und verifizierte Clerk-Development-Identität. Die bestehende Clerk-Anwendung dient weiterhin als Identitätsanbieter. Die interne Domain, Einladungs-E-Mails und die rollenbezogenen Fachmodule folgen. [Lokale Einrichtung](MANAGEMENT_CENTER.md)
+- Kein Git-Push und kein Render-Deployment.
+
 ## Phase 7 · Firmenprüfung und Trial-Schutz
 
 - Der Admin erfasst einen verifizierten Registereintrag oder bei Einzelunternehmen und GbR die vollständigen bürgerlichen Namen mit der geprüften Anschrift aus dem Vollantrag. Für GbR werden die Namen aller Gesellschafter:innen erfasst. Der neue Nachweis speichert eine HMAC-basierte Firmenreferenz und die prüfende Admin-ID, keine zusätzliche Klartextkopie der Nachweise.

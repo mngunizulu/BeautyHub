@@ -1,5 +1,12 @@
 # Test report
 
+## Management Center · Interner Login und Kontentrennung
+
+- Lokaler Docker-Produktionsbuild und Migration 0073 auf separatem PostgreSQL 17 erfolgreich. In Desktop-Chromium vier temporäre Clerk-Development-Identitäten für Plattform-Owner, internes Team, Privatkonto und Betriebskonto verwendet.
+- Separaten Login unter `/ops` im Browser geladen. Gast erhielt für die interne API HTTP 401. Privat- und Betriebskonto sahen keinen internen Arbeitsbereich und erhielten HTTP 403. Interne Identitäten konnten weder `/api/me` noch den bisherigen Admin-Endpunkt nutzen. Für beide wurde kein Marktplatzkonto angelegt.
+- Owner-Bootstrap mit einer verifizierten Testidentität durchgeführt, für dieselbe ID idempotent wiederholt und für eine zweite ID abgelehnt. Im Owner-Browser Support-Rolle zugewiesen, Teamzugang entzogen und die Änderungen im Auditverlauf gesehen. Die bestehende Mitarbeitersitzung erhielt danach HTTP 403. Die API-Regression prüfte zusätzlich den gesperrten Zugang zu Team und Audit für Nicht-Owner sowie wiederholte Rechteänderungen ohne doppelten Audit-Eintrag.
+- 93 automatisierte Tests, Typecheck und Lint bestanden. Testkonten, Container und Volumes entfernt. Kein Owner-Konto des Betreibers umgestellt. Kein Git-Push und kein Render-Deployment.
+
 ## Phase 7 · Firmen-Trial-Schutz und lokaler Restore
 
 - Auf isoliertem PostgreSQL 17 wurde Migration 0072 eingespielt. Sie legt zwei Tabellen für bestätigte Firmenreferenzen und die Zuordnung zum Betriebsantrag an. Die bestehenden Datensätze werden durch die Migration nicht umgeschrieben.

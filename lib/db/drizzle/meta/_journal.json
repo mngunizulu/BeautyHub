@@ -512,6 +512,20 @@
       "when": 1797626130007,
       "tag": "0072_company_trials",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1797627088848,
+      "tag": "0073_platform_staff",
+      "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797669840579,
+      "tag": "0074_operations_application_mail",
+      "breakpoints": true
     }
   ]
 }

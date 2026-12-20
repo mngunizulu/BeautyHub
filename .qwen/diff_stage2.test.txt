@@ -1,0 +1,122 @@
+warning: in the working copy of 'artifacts/api-server/src/routes/stage2.test.ts', LF will be replaced by CRLF the next time Git touches it
+diff --git a/artifacts/api-server/src/routes/stage2.test.ts b/artifacts/api-server/src/routes/stage2.test.ts
+index 11183ce..ad83975 100644
+--- a/artifacts/api-server/src/routes/stage2.test.ts
++++ b/artifacts/api-server/src/routes/stage2.test.ts
+@@ -14,7 +14,7 @@ import { and, eq, inArray } from "drizzle-orm";
+ import {
+   db, pool, users, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
+-  auditEvents, platformSettings, platformSettingChanges, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
++  auditEvents, platformSettings, platformSettingChanges, platformStaff, platformStaffAudit, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
+ } from "@workspace/db";
+ import app from "../app";
+ import { recordBookingEvent } from "../services/booking-notifications";
+@@ -2310,6 +2310,107 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
+   });
+ 
+ 
++  it("previews and captures internal application messages once per request", async () => {
++    const directory = await mkdtemp(join(tmpdir(), "beautyhub-ops-mail-"));
++    const id = randomUUID();
++    const prefix = "/api/ops/business-applications";
++    const [reviewer, supportOnly] = await db.insert(platformStaff).values([
++      { providerId: "ops-review-" + id, displayName: "Ops review fixture", roles: ["onboarding"] },
++      { providerId: "ops-support-" + id, displayName: "Ops support fixture", roles: ["support"] },
++    ]).returning();
++    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
++    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_CAPTURE_DIR", directory);
++    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "http://localhost:18094");
++    try {
++      await db.insert(businessApplications).values({ id, businessName: "Ops mail fixture", city: "Berlin", ownerName: "Local Fixture",
++        contactEmail: "fixture@example.invalid", teamSize: "1", status: "received",
++        initial: { country: "DE", postalCode: "10115", categoryIds: [categoryId], businessEmail: "ops-mail@example.invalid" } });
++      expect((await authed("get", prefix, supportOnly!.providerId)).status).toBe(403);
++      const send = (route: string, payload: object) => authed("post", prefix + "/" + id + "/" + route, reviewer!.providerId).send(payload);
++      const invitation = { action: "invite", language: "en", note: "Local preview", requestId: randomUUID() };
++      const preview = await send("mail-preview", { action: invitation.action, language: invitation.language, note: invitation.note });
++      expect(preview.body).toMatchObject({ to: "ops-mail@example.invalid", version: "1", subject: "BeautyHub · Business application invitation" });
++      expect(preview.body.text).toContain("[Invitation link]");
++      expect(await readdir(directory)).toEqual([]);
++      expect((await db.select().from(businessApplications).where(eq(businessApplications.id, id)))[0]!.status).toBe("received");
++      const deliveries = await Promise.all([send("actions", invitation), send("actions", invitation)]);
++      expect(deliveries.map((response) => response.status)).toEqual([200, 200]);
++      expect(await readdir(directory)).toEqual([invitation.requestId + ".json"]);
++      const mail = JSON.parse(readFileSync(join(directory, invitation.requestId + ".json"), "utf8"));
++      expect(mail.text).toMatch(/vollantrag#[A-Za-z0-9_-]{43}/);
++      expect(mail.subject).toBe(preview.body.subject);
++      const followUp = { action: "reject", language: "de", note: "<Prüfvermerk>", requestId: randomUUID() };
++      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "resend");
++      expect((await send("actions", followUp)).status).toBe(503);
++      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
++      expect((await send("actions", followUp)).body).toMatchObject({ status: "rejected", delivery: "captured" });
++      const second = JSON.parse(readFileSync(join(directory, followUp.requestId + ".json"), "utf8"));
++      expect(second.subject).toBe("BeautyHub · Entscheidung zum Betriebsantrag");
++      expect(second.html).toContain("&lt;Prüfvermerk&gt;");
++      const detail = await authed("get", prefix + "/" + id, reviewer!.providerId);
++      expect(detail.body.timeline).toHaveLength(2);
++      expect(detail.body.timeline).toEqual(expect.arrayContaining([expect.objectContaining({
++        platformStaffId: reviewer!.id, id: invitation.requestId, mailTemplate: "invite:en:v1", mailDelivery: "captured",
++      })]));
++    } finally {
++      vi.unstubAllEnvs();
++      await db.delete(businessApplications).where(eq(businessApplications.id, id));
++      await db.delete(platformStaff).where(inArray(platformStaff.id, [reviewer!.id, supportOnly!.id]));
++      await rm(directory, { recursive: true, force: true });
++    }
++  });
++
++
++  it("isolates staff from marketplace accounts and audits Owner-only role changes", async () => {
++    const ownerProvider = "qa-ops-owner-" + suffix;
++    const staffProvider = "user_" + suffix.replaceAll("-", "");
++    const path = "/api/ops";
++    const [platformOwner] = await db.insert(platformStaff).values({
++      providerId: ownerProvider, displayName: "Ops owner fixture", isOwner: true,
++    }).returning();
++    const [marketplace] = await db.insert(users).values({
++      externalIdentityId: "user_" + randomUUID().replaceAll("-", ""), accountDomain: "business",
++      email: "ops-domain-test@example.invalid", emailVerified: true,
++    }).returning();
++    try {
++      expect((await request(app).get(path + "/session")).status).toBe(401);
++      expect((await authed("get", path + "/session", consumer)).status).toBe(403);
++      expect((await authed("get", path + "/session", owner)).status).toBe(403);
++      expect((await authed("get", path + "/session", ownerProvider)).body).toMatchObject({ isOwner: true });
++      expect((await authed("post", path + "/team", ownerProvider).send({
++        providerId: marketplace!.externalIdentityId, roles: ["support"],
++      })).status).toBe(409);
++      const add = await authed("post", path + "/team", ownerProvider).send({ providerId: staffProvider, roles: ["support", "support"] });
++      expect(add.status).toBe(201);
++      expect(add.body).toMatchObject({ active: true, isOwner: false, roles: ["support"] });
++      expect(add.body).not.toHaveProperty("providerId");
++      expect((await authed("get", path + "/session", staffProvider)).body.roles).toEqual(["support"]);
++      expect((await authed("get", path + "/team", staffProvider)).status).toBe(403);
++      expect((await authed("get", path + "/audit", staffProvider)).status).toBe(403);
++      expect((await authed("get", "/api/me", staffProvider)).status).toBe(401);
++      expect((await authed("get", "/api/admin/system", ownerProvider)).status).toBe(401);
++      expect((await authed("get", "/api/organizations/" + orgId + "/workspace", staffProvider)).status).toBe(401);
++      expect(await db.select().from(users).where(inArray(users.externalIdentityId, [staffProvider, ownerProvider]))).toEqual([]);
++
++      const update = { active: false, roles: ["billing"] };
++      expect((await authed("put", path + "/team/" + add.body.id, staffProvider).send(update)).status).toBe(403);
++      expect((await authed("put", path + "/team/" + platformOwner!.id, ownerProvider).send(update)).status).toBe(409);
++      expect((await authed("put", path + "/team/" + add.body.id, ownerProvider).send(update)).status).toBe(204);
++      expect((await authed("put", path + "/team/" + add.body.id, ownerProvider).send(update)).status).toBe(204);
++      expect((await authed("get", path + "/session", staffProvider)).status).toBe(403);
++      expect((await authed("get", "/api/me", staffProvider)).status).toBe(401);
++      const audit = await authed("get", path + "/audit", ownerProvider);
++      expect(audit.body.rows).toHaveLength(2);
++      expect(audit.body.rows.map(({ action }: { action: string }) => action)).toEqual(["staff_access_changed", "staff_added"]);
++      expect(audit.body.rows[0]).toMatchObject({ actorId: platformOwner!.id, targetId: add.body.id, ...update });
++    } finally {
++      await db.delete(platformStaffAudit).where(eq(platformStaffAudit.actorId, platformOwner!.id));
++      await db.delete(platformStaff).where(inArray(platformStaff.providerId, [ownerProvider, staffProvider]));
++      await db.delete(users).where(eq(users.id, marketplace!.id));
++    }
++  });
++
++
+   it("previews mixed accounts without writing identities, memberships or private data", async () => {
+     const path = "/api/admin/account-migration-preview";
+     const unknownIdentity = "qa-preview-unknown-" + suffix;

@@ -15,6 +15,7 @@ import { Layout } from '@/components/site';
 import { PageMetadata } from '@/components/page-metadata';
 import { ClerkQueryClientCacheInvalidator, RequireAuth, SessionExpiryWatcher, basePath, clerkAppearance, stripBase } from '@/lib/auth';
 
+const ManagementCenter = lazy(() => import('@/pages/management-center'));
 const ForBusiness = lazy(() => import('@/pages/info').then(({ ForBusiness }) => ({ default: ForBusiness })));
 const SystemPage = lazy(() => import('@/pages/info').then(({ SystemPage }) => ({ default: SystemPage })));
 const FullBusinessApplication = lazy(() => import('@/components/business-application').then(({ FullBusinessApplication }) => ({ default: FullBusinessApplication })));
@@ -151,11 +152,12 @@ function RoutedErrorBoundary({ children }: { children: ReactNode }) {
 const localizationClient = new QueryClient();
 
 // These routes render a Clerk form or open the managed user profile.
-const clerkUiRoutes = new Set(['sign-in', 'sign-up', 'geschaeftsregistrierung', 'einladung', 'konto']);
+const clerkUiRoutes = new Set(['sign-in', 'sign-up', 'geschaeftsregistrierung', 'einladung', 'konto', 'ops']);
 
 function ClerkProviderWithRoutes() {
   const [location, setLocation] = useLocation();
   const { language, t } = useLanguage();
+  const operations = location === '/ops' || location.startsWith('/ops/');
   const hasClerkUi = clerkUiRoutes.has(location.split('/')[1] ?? '');
   const locale = useQuery({
     queryKey: ['clerk-localization', language],
@@ -186,10 +188,12 @@ function ClerkProviderWithRoutes() {
         <ClerkQueryClientCacheInvalidator />
         <PaletteSync />
         <TooltipProvider>
-          <SessionExpiryWatcher />
+          <SessionExpiryWatcher loginPath={operations ? "/ops" : "/sign-in"} />
           <PageMetadata />
           <MarketplaceScroll />
-          <Router loading={loading} />
+          {operations ? <Suspense fallback={<p role="status">Management Center wird geladen …</p>}>
+            {loading ?? <ManagementCenter />}
+          </Suspense> : <Router loading={loading} />}
           <Toaster />
         </TooltipProvider>
       </QueryClientProvider>
