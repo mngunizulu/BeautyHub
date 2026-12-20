@@ -1,3 +1,4 @@
+import { csvLabel } from "../lib/csv";
 import { Router, type IRouter } from "express";
 import { sql } from "drizzle-orm";
 import { z } from "zod/v4";
@@ -13,12 +14,6 @@ import { loadSaasEntitlements } from "../services/saas-entitlements";
 
 export const analyticsRouter: IRouter = Router();
 const path = "/organizations/:organizationId/analytics";
-
-// User-editable names must remain text when opened in a spreadsheet.
-function csvLabel(value: string) {
-  const safe = /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/u.test(value) ? "'" + value : value;
-  return '"' + safe.replaceAll('"', '""') + '"';
-}
 
 analyticsRouter.get([path, path + "/export"], requireAuthentication, requireOrganization, allowRoles("owner", "manager", "employee"), async (req, res) => {
   const organizationId = tenantId(req);

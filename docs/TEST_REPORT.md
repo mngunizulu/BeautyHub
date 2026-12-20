@@ -1,5 +1,19 @@
 # Test report
 
+## Management Center · Gemeinsame Support-Warteschlange am 20. Dezember 2026
+
+- In vier unabhängigen Chromium-Sitzungen mit temporären Clerk-Development-Supportkonten wurde derselbe unzugewiesene Fall gleichzeitig beansprucht. Genau eine Anfrage erhielt HTTP 204, die drei anderen HTTP 409.
+- Die zuständige Person übergab den Fall im Browser mit Begründung. Ihr offener Entwurf und der Antwortversuch eines unzuständigen Teamkontos wurden serverseitig abgewiesen. Die neue zuständige Person sendete zwei gleichzeitige Requests mit gleicher Vorgangs-ID. Die API bestätigte beide, speicherte genau eine Antwort und wies eine weitere Anfrage mit veralteter Fallversion ab. Ein drittes Teamkonto übernahm den Fall anschließend mit Begründung. Der interne Zuständigkeitsverlauf enthielt drei Einträge.
+- Die API-Regression prüfte zusätzlich die Warteschlangen, das Schließen des übernommenen Falls und den Kundenzugriff. Die Supportantwort war für das Kundenkonto sichtbar. Interne Zuweisungen und Begründungen blieben im internen Verlauf. Migration 0076, 96 automatisierte Tests, Typecheck, Lint und Docker-Produktionsbuild bestanden.
+- Temporäre Konten, Container und Volumes entfernt. Kein Live-Versand, Git-Push oder Render-Deployment.
+
+## Management Center · E-Mail-Abnahme, Demo und Betriebs-CSV am 20. Dezember 2026
+
+- Desktop-Chromium mit Clerk-Development-Owner in einem isolierten Docker-Stack. Die Vorschau der englischen Einladung erzeugte keine Datei. Nach Bestätigung wurde genau eine englische Einladung aufgezeichnet. Die anschließende Ablehnung in Deutsch erzeugte genau eine weitere Statusnachricht. Der Vorgangsverlauf bestätigte Sprache, Vorlagenversion und Capture-Status. Die API-Regression prüfte doppelte Requests und blockierte den internen Versand im Resend-Modus.
+- Im selben Browserlauf wurde ein synthetischer Starter-Betrieb nach Tarif und Zahlungsstatus gefiltert, für 14 Tage freigeschaltet und danach über den Demo-Filter gefunden. Der CSV-Download startete und der gespeicherte Starter-Tarif blieb bestehen.
+- API-Regression auf PostgreSQL 17 nach Migration 0075. Gast und Privatkonto sind vom internen Bereich ausgeschlossen. Betriebsbetreuung darf Demo vergeben, Abrechnung darf exportieren. Die Regression prüfte offene Erstzahlung, idempotente Demo-Freigabe, Rückfall auf Tarifrechte nach Ablauf, Schutz vor Tabellenformeln im CSV, Filterparität und Audit-Einträge. 95 Tests, Typecheck, Lint und Docker-Produktionsbuild bestanden.
+- Die Anzeige beruht auf dem gespeicherten Status der Erstzahlung. Überfälligkeitsindikatoren bleiben bis zu einer belastbaren Rechnungsfälligkeit offen. Es gab keinen Live-Versand, Git-Push oder Render-Deployment.
+
 ## Management Center · Interner Login und Kontentrennung
 
 - Lokaler Docker-Produktionsbuild und Migration 0073 auf separatem PostgreSQL 17 erfolgreich. In Desktop-Chromium vier temporäre Clerk-Development-Identitäten für Plattform-Owner, internes Team, Privatkonto und Betriebskonto verwendet.
@@ -680,3 +694,17 @@ All 79 PostgreSQL-backed tests passed. Booking tests verify stale overlapping st
 - Paket-E-Mails in deutscher und englischer Sprache in der Outbox geprüft und lokal erfasst. Abgedeckt sind einmalige Buchungsbestätigung, Gutscheinabzug, offener Betrag, Stornogebühr, Gutschrift und stornierter Kalenderanhang. Der vorhandene Worker-Regressionstest prüft Versandfehler und Retry. Kein Versand an echte Kunden und keine Prüfung eines Live-Providers.
 
 - Chromium nach gezielter Cache-Aktualisierung: bestätigte Paketbuchung mit 0 EUR offen, Storno, Anzeige der 65-EUR-Gutschrift im aktualisierten Kunden-Zahlungsverlauf und weiterhin separater Termin- und Zahlungsstatus erfolgreich. Isolierter Docker-Stack, synthetisches Clerk-Testkonto.
+
+### Management Center · Zahlungsampel · 20. Dezember 2026
+
+Migration 0077 auf einer isolierten lokalen PostgreSQL-17-Testdatenbank angewandt. Zwei gezielte API-Tests erfolgreich, einschließlich Demo-/CSV-Regression. Geprüft wurden unbekannte Fälligkeit, 6 und 7 Tage, 29 und 30 Tage, der CSV-Export, Rollenprüfung, doppelte Rechnungsnummern und die wiederholte Zahlungsbestätigung mit unverändertem Auditvermerk. Nach Begleichung der ältesten Rechnung zeigt die Ampel die nächste offene Rechnung. Typprüfung für Bibliotheken, API und Frontend bestanden. Kein Browserlauf, kein Live-Versand, kein Render-Deployment.
+
+### Management Center · Vorschau-Vorbereitung · 20. Dezember 2026
+
+Alle 58 Stage-2-Integrationstests in separatem lokalem PostgreSQL 17 nach Migration und synthetischem Katalog-Seed bestanden. Darunter Rollen, Sperrung, Audit, Support-Übergaben und Zahlungsampel bei 7 und 30 Tagen einschließlich der Zahlungsbestätigung per API. API- und Frontend-Typprüfung bestanden. Bootstrap-Guards mit künstlichen Verbindungsdaten geprüft. Die lokale Standardausführung lehnt externe Ziele ab, und der Vorschau-Modus lehnt einen abweichenden Host ab.
+
+Im lokalen Browser war eine andere Clerk-ID aktiv als die verifizierte und lokal freigeschaltete Owner-ID. Die Fehlermeldung zeigt jetzt das aktive Konto und auf Anfrage dessen Konto-ID. Die Sichtprüfung beider Anzeigen mit dem echten Owner und die Zahlungsbestätigung der roten Browser-Testrechnung stehen noch aus. Keine Render-Verbindung, kein Deployment und keine Einladungen im Rahmen dieser Prüfung.
+
+### Management Center · Browserabnahme · 20. Dezember 2026
+
+Lokalen Plattform-Owner auf die korrigierte, verifizierte Clerk-Development-Identität umgestellt und den bisherigen internen Zugang deaktiviert. Beide Änderungen wurden im Auditverlauf erfasst. Im angemeldeten Browser zeigte QA-ORANGE-7 einen orangefarbenen Punkt bei 7 Tagen und QA-RED-30 einen roten Punkt bei 30 Tagen Überfälligkeit. QA-RED-30 über die Oberfläche als bezahlt markiert. Danach erschien ein grauer Punkt mit „Keine offene Rechnung erfasst“. Das Ergebnis blieb nach Neuladen erhalten. QA-ORANGE-7 blieb offen und orange. Kein Render-Deployment und keine Änderungen an der Render-Datenbank.

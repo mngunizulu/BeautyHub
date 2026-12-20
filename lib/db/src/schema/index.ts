@@ -38,3 +38,5 @@ export * from "./business-applications";
 export * from "./business-application-payments";
 export * from "./company-trials";
 export * from "./platform-staff";
+export * from "./platform-business-audit";
+export * from "./platform-invoices";

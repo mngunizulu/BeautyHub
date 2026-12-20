@@ -5,9 +5,24 @@ import { z } from "zod/v4";
 const clerkId = process.argv[2];
 const key = process.env.CLERK_SECRET_KEY;
 const database = process.env.DATABASE_URL;
-if (!/^user_[A-Za-z0-9]{1,120}$/.test(clerkId ?? "") || !key?.startsWith("sk_test_") || !database ||
-  !["localhost", "127.0.0.1", "[::1]", "db"].includes(new URL(database).hostname)) {
-  throw new Error("Provide a dedicated Clerk Development user ID, a Development secret and a local test database.");
+const [scope, expectedHost, expectedDatabase] = process.argv.slice(3);
+if (!/^user_[A-Za-z0-9]{1,120}$/.test(clerkId ?? "") || !key?.startsWith("sk_test_") || !database) {
+  throw new Error("Provide a dedicated Clerk Development user ID, a Development secret and a database.");
+}
+
+if (!URL.canParse(database)) throw new Error("Provide a valid PostgreSQL connection URL.");
+const target = new URL(database);
+if (scope === "--render-preview") {
+  const validHost = /^dpg-[a-z0-9-]+\.[a-z0-9-]+-postgres\.render\.com$/.test(target.hostname);
+  if (!validHost || target.hostname !== expectedHost || !expectedDatabase ||
+    decodeURIComponent(target.pathname.slice(1)) !== expectedDatabase ||
+    !["postgres:", "postgresql:"].includes(target.protocol) || target.search || target.hash) {
+    throw new Error("Render preview database host or name did not match the confirmed target.");
+  }
+  target.searchParams.set("sslmode", "verify-full");
+  process.env.DATABASE_URL = target.toString();
+} else if (scope !== undefined || !["localhost", "127.0.0.1", "[::1]", "db"].includes(target.hostname)) {
+  throw new Error("The default owner bootstrap only accepts a local database.");
 }
 
 const profileResponse = await fetch("https://api.clerk.com/v1/users/" + clerkId, {

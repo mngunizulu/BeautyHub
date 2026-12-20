@@ -1,5 +1,16 @@
 # Project state
 
+## Management Center · Support-Warteschlange lokal abgenommen
+
+- Der Bereich **Support** zeigt unzugewiesene, eigene, zugewiesene und erledigte Fälle. Jeder Fall hat höchstens eine zuständige Person. Übernahme und Übergabe werden protokolliert. Antworten werden serverseitig an Zuständigkeit und Fallversion gebunden. Die Kundenansicht zeigt die Supportantworten.
+- Vier getrennte Clerk-Development-Supportkonten bestätigten die parallele Übernahme, Übergabe, Vertretung und Dublettenvermeidung. Migration 0076 und 96 automatisierte Tests sind lokal grün. Kein Live-Versand und kein Render-Deployment. [Testbericht](TEST_REPORT.md)
+
+## Management Center · Demo, Betriebsfilter und CSV lokal geprüft
+
+- **Betriebe und Abrechnung** bietet Tarif-, Demo- und Erstzahlungsfilter mit Sortierung und CSV-Export. Der Plattform-Owner und die Betriebsbetreuung können berechtigte Betriebe für 14 Tage für zusätzliche Tarif-Funktionen freischalten. Der CSV-Export ist dem Owner und der Abrechnung vorbehalten. Die Demo wird getrennt vom Vertrag geführt und endet automatisch.
+- E-Mail-Vorschau, lokale Aufzeichnung, Browserdemo und Download sind abgenommen. 95 automatisierte Tests mit Migration 0075 bestanden. Der Status späterer Rechnungen und die Überfälligkeitsampel warten auf belastbare Fälligkeiten. [Testbericht](TEST_REPORT.md)
+- Kein Live-Versand und kein Render-Deployment.
+
 ## Management Center · Internes Fundament lokal geprüft
 
 - Der interne Einstieg unter `/ops` nutzt eine eigene Oberfläche und serverseitig getrennte interne Konten. Der Plattform-Owner vergibt die Rollen Betriebsbetreuung, Abrechnung und Support. Freischaltung, Rechteänderung und Deaktivierung sind im Auditverlauf nachvollziehbar.

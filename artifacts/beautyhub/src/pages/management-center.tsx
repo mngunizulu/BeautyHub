@@ -1,6 +1,8 @@
+import SupportPage from '@/pages/support';
+import { OperationsBusinesses } from '@/components/operations-businesses';
 import { ApplicationQueue } from '@/pages/platform-business-applications';
 import { useState, type FormEvent } from 'react';
-import { SignIn, useAuth, useClerk } from '@clerk/react';
+import { SignIn, useAuth, useClerk, useUser } from '@clerk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'wouter';
 import { FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
@@ -19,6 +21,7 @@ const dates = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle:
 export default function ManagementCenter() {
   const { isLoaded, isSignedIn, userId } = useAuth();
   const clerk = useClerk();
+  const { user } = useUser();
   const session = useQuery({ queryKey: [api, 'session', userId], enabled: !!isSignedIn, retry: false,
     queryFn: ({ signal }) => getBookingData<Staff>(api + '/session', signal) });
   return <div className="min-h-dvh bg-background text-foreground">
@@ -36,24 +39,35 @@ export default function ManagementCenter() {
         </div>
         : session.data ? <Dashboard staff={session.data} />
         : <div role="alert" className="rounded-xl border p-4"><h1 className="font-display text-2xl">Interner Zugang nicht verfügbar</h1>
-          <p>{errorText(session.error)}</p></div>}
+          <p>{errorText(session.error)}</p>
+          {user?.primaryEmailAddress?.emailAddress && <p>Angemeldet als {user.primaryEmailAddress.emailAddress}</p>}
+          {userId && <details className="mt-2 text-sm"><summary>Konto-ID anzeigen</summary><code>{userId}</code></details>}
+          <button type="button" className="mt-2 underline" onClick={() => void clerk.signOut({ redirectUrl: basePath + '/ops' })}>
+            Mit einem anderen Konto anmelden
+          </button></div>}
     </main>
   </div>;
 }
 
 function Dashboard({ staff }: { staff: Staff }) {
-  const [tab, setTab] = useState<'team' | 'audit' | 'applications'>(staff.isOwner ? 'team' : 'applications');
+  const [tab, setTab] = useState<'team' | 'audit' | 'applications' | 'businesses' | 'support'>(staff.isOwner ? 'team' : staff.roles.includes('onboarding') ? 'applications' : staff.roles.includes('support') ? 'support' : 'businesses');
   const canReview = staff.isOwner || staff.roles.includes('onboarding');
+  const canExport = staff.isOwner || staff.roles.includes('billing');
+  const canSupport = staff.isOwner || staff.roles.includes('support');
   return <>
     <h1 className="font-display text-3xl">{staff.displayName}</h1>
     <p>{staff.isOwner ? 'Plattform-Owner' : staff.roles.map((role) => labels[role]).join(' · ') || 'Keine Fachrolle zugewiesen'}</p>
-    {canReview && <>
+    {(canReview || canExport || canSupport) && <>
       <nav className="flex flex-wrap gap-3" aria-label="Interne Verwaltung">
-        <button type="button" aria-pressed={tab === 'applications'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('applications')}>Betriebsanträge</button>
+        {canReview && <button type="button" aria-pressed={tab === 'applications'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('applications')}>Betriebsanträge</button>}
+        {(canReview || canExport) && <button type="button" aria-pressed={tab === 'businesses'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('businesses')}>Betriebe und Abrechnung</button>}
+        {canSupport && <button type="button" aria-pressed={tab === 'support'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('support')}>Support</button>}
         {staff.isOwner && <><button type="button" aria-pressed={tab === 'team'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('team')}>Team</button>
         <button type="button" aria-pressed={tab === 'audit'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('audit')}>Auditverlauf</button></>}
       </nav>
-      {tab === 'applications' && <ApplicationQueue internal />}
+      {tab === 'applications' && canReview && <ApplicationQueue internal />}
+      {tab === 'support' && canSupport && <SupportPage internalStaffId={staff.id} />}
+      {tab === 'businesses' && (canReview || canExport) && <OperationsBusinesses canGrant={canReview} canExport={canExport} />}
       {staff.isOwner && (tab === 'team' ? <Team /> : tab === 'audit' && <AuditTrail />)}
     </>}
   </>;

@@ -9,9 +9,9 @@ const _featureNames = ["marketingCampaigns", "loyaltyProgram", "staffAnalytics",
 type Feature = typeof _featureNames[number];
 type Subscription = typeof saasSubscriptions.$inferSelect;
 
-export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Subscription | null) {
+export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Subscription | null, demoAccessEndsAt?: Date | null) {
   const state = subscription ? effectiveSaasState(subscription) : null;
-  const included = (state === "active" || state === "trial")
+  const included = Boolean(demoAccessEndsAt && demoAccessEndsAt > new Date()) || (state === "active" || state === "trial")
     && (subscription?.planCode === "professional" || subscription?.planCode === "enterprise");
   const access = included ? "included" : keepsLegacyFeatures ? "legacy" : "upgrade";
   return { marketingCampaigns: access, loyaltyProgram: access, staffAnalytics: access, advancedExports: included ? "included" : "upgrade", multiLocationAnalytics: access, advancedCrmFilters: access, staffCrmDelegation: included ? "included" : "upgrade" } as const;
@@ -19,10 +19,10 @@ export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Sub
 
 export async function loadSaasEntitlements(organizationId: string) {
   const [entry] = await db.select({
-    keepsLegacyFeatures: organizations.keepsLegacyFeatures, firstPaymentPending: organizations.firstPaymentPending, subscription: saasSubscriptions,
+    keepsLegacyFeatures: organizations.keepsLegacyFeatures, firstPaymentPending: organizations.firstPaymentPending, demoAccessEndsAt: organizations.demoAccessEndsAt, subscription: saasSubscriptions,
   }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
     .where(eq(organizations.id, organizationId));
-  return entry?.firstPaymentPending ? saasEntitlements(false, null) : saasEntitlements(entry?.keepsLegacyFeatures ?? false, entry?.subscription ?? null);
+  return entry?.firstPaymentPending ? saasEntitlements(false, null) : saasEntitlements(entry?.keepsLegacyFeatures ?? false, entry?.subscription ?? null, entry?.demoAccessEndsAt);
 }
 
 export function requireSaasFeature(feature: Feature): RequestHandler {

@@ -20,11 +20,12 @@ saasRouter.get(business, async (req, res) => {
   const organizationId = tenantId(req);
   const view = await db.transaction(async (tx) => {
     const [entry] = await tx.select({
-      current: saasSubscriptions, firstPaymentPending: organizations.firstPaymentPending, contractLocationLimit: organizations.contractLocationLimit, keepsLegacyFeatures: organizations.keepsLegacyFeatures,
+      current: saasSubscriptions, demoAccessEndsAt: organizations.demoAccessEndsAt, firstPaymentPending: organizations.firstPaymentPending, contractLocationLimit: organizations.contractLocationLimit, keepsLegacyFeatures: organizations.keepsLegacyFeatures,
     }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
       .where(eq(organizations.id, organizationId));
     const current = entry?.current ?? null;
-    const entitlements = saasEntitlements(entry?.keepsLegacyFeatures ?? false, current);
+    const demoAccessEndsAt = !entry?.firstPaymentPending && entry?.demoAccessEndsAt && entry.demoAccessEndsAt > new Date() ? entry.demoAccessEndsAt : null;
+    const entitlements = saasEntitlements(entry?.keepsLegacyFeatures ?? false, current, demoAccessEndsAt);
     const [usage] = await tx.select({ total: count() }).from(locations).where(eq(locations.organizationId, organizationId));
     const history = await tx.select().from(saasChanges).where(eq(saasChanges.organizationId, organizationId))
       .orderBy(desc(saasChanges.createdAt), desc(saasChanges.requestId)).limit(50);
@@ -35,7 +36,7 @@ saasRouter.get(business, async (req, res) => {
     const canAddLocation = entry?.firstPaymentPending ? false : subscription && locationLimit !== null
       ? canAddSaasLocation(subscription.state, locationCount, locationLimit)
       : true;
-    return { current: subscription, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans };
+    return { current: subscription, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json({ ...view, currency: "EUR" });
 });

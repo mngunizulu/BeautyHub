@@ -1,3 +1,4 @@
+import { operationsBusinessesRouter } from "./operations-businesses";
 import { clerkClient, getAuth } from "@clerk/express";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { Router } from "express";
@@ -30,6 +31,12 @@ operationsRouter.use(path, async (req, res, next) => {
 operationsRouter.use(path + "/business-applications", (_req, res, next) => {
   const staff = res.locals.platformStaff as { isOwner: boolean; roles: readonly string[] };
   if (!staff.isOwner && !staff.roles.includes("onboarding")) throw forbidden();
+  next();
+});
+
+operationsRouter.use(path + "/support-cases", (_req, res, next) => {
+  const staff = res.locals.platformStaff as { isOwner: boolean; roles: readonly string[] };
+  if (!staff.isOwner && !staff.roles.includes("support")) throw forbidden();
   next();
 });
 
@@ -100,3 +107,4 @@ operationsRouter.get(path + "/audit", async (req, res) => {
   res.json({ rows, nextCursor: items.length > 20 ? rows.at(-1)?.id : null });
 });
 
+operationsRouter.use(operationsBusinessesRouter);

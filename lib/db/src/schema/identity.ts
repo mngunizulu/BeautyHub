@@ -47,6 +47,7 @@ export const organizations = pgTable("organizations", {
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
   contractLocationLimit: integer("contract_location_limit"),
   firstPaymentPending: boolean("first_payment_pending").notNull().default(false),
+  demoAccessEndsAt: timestamp("demo_access_ends_at", { withTimezone: true }),
   suspendedAt: timestamp("suspended_at", { withTimezone: true }),
   isDemo: boolean("is_demo").notNull().default(false),
   keepsLegacyFeatures: boolean("keeps_legacy_features").notNull().default(false),

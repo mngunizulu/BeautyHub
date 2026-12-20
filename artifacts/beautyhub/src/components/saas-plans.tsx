@@ -11,7 +11,7 @@ type State = 'trial' | 'active' | 'expired' | 'cancelled';
 type Change = { action: 'activate'; planCode: Plan['code']; expectedCents: number } | { action: 'cancel' };
 type View = {
   plans: Plan[]; current: { state: State; planCode: Plan['code']; periodEndsAt: string } | null; locationCount: number;
-  locationLimit: number | null; canAddLocation: boolean; firstPaymentPending?: boolean;
+  locationLimit: number | null; canAddLocation: boolean; firstPaymentPending?: boolean; demoAccessEndsAt?: string | null;
   entitlements?: { marketingCampaigns: FeatureAccess; loyaltyProgram: FeatureAccess; staffAnalytics?: FeatureAccess;
     advancedExports?: FeatureAccess; multiLocationAnalytics?: FeatureAccess;
     advancedCrmFilters?: FeatureAccess; staffCrmDelegation?: FeatureAccess };
@@ -50,6 +50,7 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
       {view.canAddLocation === false && <p className="text-sm">
         Im aktuellen Tarif kannst du keinen weiteren Standort anlegen.
       </p>}
+      {view.demoAccessEndsAt && <p>Demo-Zugang aktiv bis {date(view.demoAccessEndsAt)}.</p>}
       {view.entitlements && <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
         <div><dt>Marketingkampagnen</dt><dd>{featureAccessLabels[view.entitlements.marketingCampaigns]}</dd></div>
         <div><dt>Treueprogramm</dt><dd>{featureAccessLabels[view.entitlements.loyaltyProgram]}</dd></div>

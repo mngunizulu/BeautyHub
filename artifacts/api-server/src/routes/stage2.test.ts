@@ -1,3 +1,4 @@
+import { loadSaasEntitlements } from "../services/saas-entitlements";
 import { assertCompanyTrialAvailable } from "../services/company-trials";
 import { deliverBusinessActivation } from "../services/business-activation-email";
 import { runNextTestApplicationPayment } from "../services/business-application-payment";
@@ -10,9 +11,9 @@ import { join } from "node:path";
 import { randomUUID, createHash, createHmac } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  db, pool, users, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+  db, pool, users, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, platformStaff, platformStaffAudit, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
@@ -2306,6 +2307,166 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
       await db.delete(businessApplications).where(eq(businessApplications.organizationId, seen));
       await db.delete(organizations).where(inArray(organizations.id, companyIds));
+    }
+  });
+
+
+  it("limits the demo and filters internal CSV exports without changing the subscription", async () => {
+    const ids = [randomUUID(), randomUUID()];
+    const applicationId = randomUUID();
+    const [reviewer, billing] = await db.insert(platformStaff).values([
+      { providerId: "ops-demo-" + applicationId, roles: ["onboarding"], displayName: "Demo reviewer" },
+      { providerId: "ops-billing-" + applicationId, roles: ["billing"], displayName: "Billing reviewer" },
+    ]).returning();
+    const endpoint = "/api/ops/businesses";
+    try {
+      await db.insert(organizations).values([
+        { id: ids[0]!, name: "=Demo CSV Fixture" },
+        { id: ids[1]!, name: "Pending CSV Fixture", firstPaymentPending: true },
+      ]);
+      const subscription = { organizationId: ids[0]!, planCode: "starter", state: "active", periodEndsAt: new Date(Date.now() + 86400000) } as const;
+      await db.insert(saasSubscriptions).values(subscription);
+      await db.insert(businessApplications).values({ id: applicationId, organizationId: ids[1]!, businessName: "Pending CSV Fixture", city: "Berlin",
+        ownerName: "QA", contactEmail: "fixture@example.invalid", teamSize: "1", status: "approved",
+        initial: { country: "DE", postalCode: "10115", categoryIds: [categoryId] } });
+      await db.insert(businessApplicationPayments).values({ applicationId, planCode: "professional", amountCents: 3999, method: "card", status: "processing" });
+      expect((await request(app).get(endpoint)).status).toBe(401);
+      expect((await authed("get", endpoint, consumer)).status).toBe(403);
+      expect((await authed("get", endpoint + "/export", reviewer!.providerId)).status).toBe(403);
+      const grant = (actor: string, company: string, id: string) => authed("put", endpoint + "/" + company + "/demo/" + id, actor).send({});
+      expect((await grant(billing!.providerId, ids[0]!, randomUUID())).status).toBe(403);
+      expect((await grant(reviewer!.providerId, ids[1]!, randomUUID())).status).toBe(409);
+      const requestId = randomUUID();
+      const start = Date.now();
+      const first = await grant(reviewer!.providerId, ids[0]!, requestId);
+      expect(first.status).toBe(200);
+      expect(+new Date(first.body.expiresAt)).toBeGreaterThanOrEqual(start + 14 * 86400000);
+      expect((await grant(reviewer!.providerId, ids[0]!, requestId)).body).toEqual(first.body);
+      expect((await grant(reviewer!.providerId, ids[0]!, randomUUID())).status).toBe(409);
+      expect((await loadSaasEntitlements(ids[0]!)).advancedExports).toBe("included");
+      expect((await db.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, ids[0]!)))[0]).toEqual(subscription);
+      expect(await db.select().from(saasChanges).where(eq(saasChanges.organizationId, ids[0]!))).toEqual([]);
+      const active = await authed("get", endpoint, billing!.providerId).query({ plan: "demo", payment: "unknown", search: "CSV Fixture" });
+      expect(active.body.rows).toMatchObject([{ id: ids[0], demoActive: true, plan: "starter", payment: "unknown" }]);
+      const pending = await authed("get", endpoint, billing!.providerId).query({ payment: "processing", search: "CSV Fixture" });
+      expect(pending.body.rows).toMatchObject([{ id: ids[1], payment: "processing" }]);
+      const csv = await authed("get", endpoint + "/export", billing!.providerId).query({ plan: "demo", search: "CSV Fixture" });
+      expect(csv.status).toBe(200);
+      expect(csv.headers["content-disposition"]).toContain("beautyhub-betriebe.csv");
+      expect(csv.text).toContain("'=Demo CSV Fixture");
+      expect(csv.text).not.toContain("Pending CSV Fixture");
+      const audit = await db.select().from(platformBusinessAudit).where(inArray(platformBusinessAudit.staffId, [reviewer!.id, billing!.id]));
+      expect(audit).toHaveLength(2);
+      expect(audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: "csv_export", rowCount: 1 })]));
+      await db.update(organizations).set({ demoAccessEndsAt: new Date(0) }).where(eq(organizations.id, ids[0]!));
+      expect((await loadSaasEntitlements(ids[0]!)).advancedExports).toBe("upgrade");
+      expect((await authed("get", endpoint, billing!.providerId).query({ plan: "demo", search: "CSV Fixture" })).body.rows).toEqual([]);
+    } finally {
+      await db.delete(platformBusinessAudit).where(inArray(platformBusinessAudit.staffId, [reviewer!.id, billing!.id]));
+      await db.delete(businessApplications).where(eq(businessApplications.id, applicationId));
+      await db.delete(organizations).where(inArray(organizations.id, ids));
+      await db.delete(platformStaff).where(inArray(platformStaff.id, [reviewer!.id, billing!.id]));
+    }
+  });
+
+
+  it("uses documented invoice due dates for the 7- and 30-day payment signals", async () => {
+    const id = randomUUID();
+    const [billing, reviewer] = await db.insert(platformStaff).values([
+      { providerId: "invoice-billing-" + id, displayName: "Billing", roles: ["billing"] },
+      { providerId: "invoice-review-" + id, displayName: "Reviewer", roles: ["onboarding"] },
+    ]).returning();
+    const endpoint = "/api/ops/businesses";
+    const invoicePath = endpoint + "/" + id + "/invoices";
+    const get = () => authed("get", endpoint, billing!.providerId).query({ search: id });
+    try {
+      await db.insert(organizations).values({ id, name: "Invoice fixture " + id });
+      expect((await get()).body.rows[0]).toMatchObject({ paymentSignal: "unknown", dueOn: null, daysOverdue: null });
+      const oldest: string[] = [];
+      for (const [days, signal] of [[6, "normal"], [7, "orange"], [29, "orange"], [30, "red"]] as const) {
+        const { rows } = await db.execute<{ due: string }>(sql`select ((now() at time zone 'Europe/Berlin')::date - ${days}::integer)::text as due`);
+        const dueOn = rows[0]!.due;
+        const data = { reference: "Invoice-" + days, dueOn };
+        expect((await authed("post", invoicePath, reviewer!.providerId).send(data)).status).toBe(403);
+        const created = await authed("post", invoicePath, billing!.providerId).send(data);
+        expect(created.status).toBe(201);
+        oldest.push(created.body.id);
+        expect((await get()).body.rows[0]).toMatchObject({ paymentSignal: signal, dueOn, daysOverdue: days });
+        expect((await authed("post", invoicePath, billing!.providerId).send(data)).status).toBe(409);
+      }
+      const csv = await authed("get", endpoint + "/export", billing!.providerId).query({ search: id });
+      expect(csv.text).toContain(';"30";"Rot";');
+      const settle = () => authed("put", invoicePath + "/" + oldest.at(-1) + "/paid", billing!.providerId).send({});
+      expect((await settle()).status).toBe(200);
+      const [paid] = await db.select().from(platformInvoices).where(eq(platformInvoices.id, oldest.at(-1)!));
+      expect(paid).toMatchObject({ paidBy: billing!.id, recordedBy: billing!.id, paidAt: expect.any(Date) });
+      expect((await settle()).status).toBe(200);
+      expect(await db.select().from(platformInvoices).where(eq(platformInvoices.id, oldest.at(-1)!))).toEqual([paid]);
+      expect((await get()).body.rows[0]).toMatchObject({ paymentSignal: "orange", daysOverdue: 29 });
+    } finally {
+      await db.delete(platformBusinessAudit).where(eq(platformBusinessAudit.staffId, billing!.id));
+      await db.delete(platformInvoices).where(eq(platformInvoices.organizationId, id));
+      await db.delete(organizations).where(eq(organizations.id, id));
+      await db.delete(platformStaff).where(inArray(platformStaff.id, [billing!.id, reviewer!.id]));
+    }
+  });
+
+  it("serializes support claims, handoffs and replies across four team accounts", async () => {
+    const id = randomUUID();
+    const prefix = "/api/ops/support-cases";
+    const staff = await db.insert(platformStaff).values([1, 2, 3, 4].map((number) => ({
+      providerId: "support-qa-" + id + "-" + number, displayName: "Support " + number, roles: ["support" as const],
+    }))).returning();
+    const call = (index: number, method: "get" | "post" | "put", tail = "") =>
+      authed(method, prefix + tail, staff[index]!.providerId);
+    try {
+      expect((await request(app).get(prefix)).status).toBe(401);
+      expect((await authed("get", prefix, consumer)).status).toBe(403);
+      await db.insert(supportCases).values({ id, customerId: workerId, subject: "Support handoff fixture" });
+      const casePath = "/" + id;
+      expect((await call(0, "get").query({ queue: "unassigned" })).body.cases).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
+      const claims = await Promise.all(staff.map((_, index) =>
+        call(index, "put", casePath + "/assignment").send({ action: "claim", expectedRevision: 0 })));
+      expect(claims.map((response) => response.status).sort()).toEqual([204, 409, 409, 409]);
+      const winner = claims.findIndex((response) => response.status === 204);
+      const target = (winner + 1) % staff.length;
+      const third = (winner + 2) % staff.length;
+      const fourth = (winner + 3) % staff.length;
+      expect((await call(winner, "get").query({ queue: "mine" })).body.cases).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
+      const draft = { body: "Old draft", requestId: randomUUID(), expectedRevision: 1 };
+      expect((await call(third, "post", casePath + "/messages").send(draft)).status).toBe(409);
+      expect((await call(fourth, "put", casePath + "/assignment").send({
+        action: "transfer", target: staff[third]!.id, reason: "Unauthorized transfer", expectedRevision: 1,
+      })).status).toBe(409);
+      expect((await call(winner, "put", casePath + "/assignment").send({
+        action: "transfer", target: staff[target]!.id, reason: "Shift handoff", expectedRevision: 1,
+      })).status).toBe(204);
+      expect((await call(winner, "post", casePath + "/messages").send(draft)).status).toBe(409);
+      const answer = { body: "Customer-visible reply", requestId: randomUUID(), expectedRevision: 2 };
+      const replies = await Promise.all([
+        call(target, "post", casePath + "/messages").send(answer),
+        call(target, "post", casePath + "/messages").send(answer),
+      ]);
+      expect(replies.map((response) => response.status)).toEqual([204, 204]);
+      expect((await call(target, "post", casePath + "/messages").send({ ...answer, requestId: randomUUID() })).status).toBe(409);
+      expect((await call(third, "put", casePath + "/assignment").send({
+        action: "takeover", reason: "Covering the queue", expectedRevision: 3,
+      })).status).toBe(204);
+      expect((await call(target, "post", casePath + "/messages").send({ ...answer, requestId: randomUUID(), expectedRevision: 4 })).status).toBe(409);
+      expect((await call(third, "put", casePath + "/state").send({ state: "resolved", expectedRevision: 4 })).status).toBe(204);
+      const audit = await call(fourth, "get", casePath);
+      expect(audit.body.assignments).toHaveLength(3);
+      expect(audit.body.assignedStaffId).toBe(staff[third]!.id);
+      expect(audit.body.messages.filter(({ kind }: { kind: string }) => kind === "staff")).toHaveLength(1);
+      const customer = await authed("get", "/api/me/support-cases/" + id, worker);
+      expect(customer.status).toBe(200);
+      expect(customer.body).not.toHaveProperty("assignments");
+      expect(customer.text).not.toContain("Shift handoff");
+      expect(customer.text).toContain(answer.body);
+      expect((await call(third, "get").query({ queue: "resolved" })).body.cases).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
+    } finally {
+      await db.delete(supportCases).where(eq(supportCases.id, id));
+      await db.delete(platformStaff).where(inArray(platformStaff.id, staff.map(({ id: staffId }) => staffId)));
     }
   });
 
