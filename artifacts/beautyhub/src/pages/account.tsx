@@ -27,7 +27,23 @@ export default function AccountPage() {
   const domain = useAccountDomain();
   const profile = useGetMyProfile({ query: { queryKey: getGetMyProfileQueryKey() } });
   if (profile.isLoading) return <AuthSkeleton />;
-  if (profile.isError || !profile.data) return <div className="mx-auto max-w-3xl px-5 pt-12"><ErrorState title="Konto konnte nicht geladen werden." onRetry={() => profile.refetch()} /></div>;
+  if (profile.isError || !profile.data) {
+    const title = t("Konto konnte nicht geladen werden.", "Could not load your account.");
+    const code = (profile.error as { data?: { code?: string } } | null)?.data?.code;
+    if (code === "LEGAL_ACCEPTANCE_REQUIRED") {
+      return <div className="mx-auto max-w-3xl px-5 pt-12">
+        <div role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8">
+          <h1 className="font-display text-2xl">{t("AGB-Zustimmung fehlt", "Terms acceptance required")}</h1>
+          <p className="mt-2">{t(
+            "Für dein Privatkonto wurde noch keine Zustimmung zu den AGB erfasst. Wenn dir bei der Registrierung keine Zustimmung angezeigt wurde, wende dich bitte an BeautyHub.",
+            "BeautyHub has no record that you accepted the customer terms. If you did not see a consent checkbox during sign-up, please contact BeautyHub.",
+          )}</p>
+          <button type="button" className="mt-4 underline" onClick={() => profile.refetch()}>{t("Erneut prüfen", "Check again")}</button>
+        </div>
+      </div>;
+    }
+    return <div className="mx-auto max-w-3xl px-5 pt-12"><ErrorState title={title} onRetry={() => profile.refetch()} /></div>;
+  }
   const p = profile.data;
   return (
     <div className="mx-auto max-w-6xl px-5 pt-10">

@@ -708,3 +708,7 @@ Im lokalen Browser war eine andere Clerk-ID aktiv als die verifizierte und lokal
 ### Management Center · Browserabnahme · 20. Dezember 2026
 
 Lokalen Plattform-Owner auf die korrigierte, verifizierte Clerk-Development-Identität umgestellt und den bisherigen internen Zugang deaktiviert. Beide Änderungen wurden im Auditverlauf erfasst. Im angemeldeten Browser zeigte QA-ORANGE-7 einen orangefarbenen Punkt bei 7 Tagen und QA-RED-30 einen roten Punkt bei 30 Tagen Überfälligkeit. QA-RED-30 über die Oberfläche als bezahlt markiert. Danach erschien ein grauer Punkt mit „Keine offene Rechnung erfasst“. Das Ergebnis blieb nach Neuladen erhalten. QA-ORANGE-7 blieb offen und orange. Kein Render-Deployment und keine Änderungen an der Render-Datenbank.
+
+### Customer registration diagnostics · 21 December 2026
+
+The account page now explains missing terms acceptance in German and English. An integration test with the Clerk identity boundary mocked verifies that missing acceptance blocks profile creation and booking, writes no customer record, and allows the same verified identity to initialize a consumer profile after Clerk reports acceptance. API and frontend type checks passed. The full suite passed 98 tests across six files on isolated PostgreSQL 17 with the synthetic seed and local Clerk Development configuration. This checks the application guard. Live Clerk registration and the colleague's preview booking failure remain unverified. No Render deployment or settings changes.

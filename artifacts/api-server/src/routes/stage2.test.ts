@@ -24,6 +24,7 @@ import { captureBookingEmails, configuredBookingEmailProvider, deliverNextBookin
 // Only the external identity boundary is mocked; real app authz/routes/DB are used.
 // No test impersonation header or bypass is implemented in application code.
 const clerkInvitations = vi.hoisted(() => new Map<string, unknown>());
+const missingTerms = vi.hoisted(() => new Set<string>());
 vi.mock("@clerk/express", () => ({
   clerkMiddleware: () => (_req: unknown, _res: unknown, next: () => void) => next(),
   getAuth: (req: { headers: Record<string, string> }) => ({ userId: req.headers["x-test-provider-id"] ?? null }),
@@ -31,7 +32,7 @@ vi.mock("@clerk/express", () => ({
     clerkInvitations.set(emailAddress, publicMetadata.beautyhubBusinessInvitation);
     return { url: "https://example.com/clerk-test-invitation" };
   } }, users: { getUserList: async () => ({ data: [] }), getUser: async (id: string) => ({
-    id, passwordEnabled: true, legalAcceptedAt: Date.now(), publicMetadata: { beautyhubBusinessInvitation: clerkInvitations.get(`${id.toLowerCase()}@example.com`) }, firstName: "API", lastName: "Test", primaryEmailAddressId: "primary",
+    id, passwordEnabled: true, legalAcceptedAt: missingTerms.has(id) ? null : Date.now(), publicMetadata: { beautyhubBusinessInvitation: clerkInvitations.get(`${id.toLowerCase()}@example.com`) }, firstName: "API", lastName: "Test", primaryEmailAddressId: "primary",
     emailAddresses: [
       { id: "secondary", emailAddress: "secondary@example.com", verification: { status: "unverified" } },
       { id: "primary", emailAddress: `${id}@example.com`, verification: { status: "verified" } },
@@ -99,6 +100,28 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
   it("requires a verified identity on account and organization APIs", async () => {
     expect((await request(app).get("/api/me")).status).toBe(401);
     expect((await request(app).post("/api/organizations").send({ name: "Fake owner", categoryId })).status).toBe(401);
+  });
+  it("requires recorded Clerk terms before creating a customer profile or accepting a booking", async () => {
+    const providerId = "qa-terms-" + suffix;
+    missingTerms.add(providerId);
+    try {
+      const account = await authed("get", "/api/me", providerId);
+      expect(account.status).toBe(403);
+      expect(account.body.code).toBe("LEGAL_ACCEPTANCE_REQUIRED");
+      const booking = await authed("post", "/api/businesses/terms-fixture/bookings", providerId).send({});
+      expect(booking.status).toBe(403);
+      expect(booking.body.code).toBe("LEGAL_ACCEPTANCE_REQUIRED");
+      expect(await db.select().from(users).where(eq(users.externalIdentityId, providerId))).toEqual([]);
+
+      missingTerms.delete(providerId);
+      const accepted = await authed("get", "/api/me", providerId);
+      expect(accepted.status).toBe(200);
+      const [customer] = await db.select().from(users).where(eq(users.externalIdentityId, providerId));
+      expect(customer).toMatchObject({ accountDomain: "consumer", emailVerified: true });
+    } finally {
+      missingTerms.delete(providerId);
+      await db.delete(users).where(eq(users.externalIdentityId, providerId));
+    }
   });
   it("provisions a stable database identity once across returning sessions", async () => {
     const first = await authed("get", "/api/me");
