@@ -1658,6 +1658,7 @@ export interface Business {
 }
 
 export interface PublicServiceVariant {
+  isAddOn?: boolean;
   id: string;
   name: string;
   priceCents: number;
@@ -2070,6 +2071,7 @@ export interface ManagedCategory {
 }
 
 export interface VariantInput {
+  isAddOn?: boolean;
   id?: string;
   /**
      * @minLength 1

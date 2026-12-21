@@ -20,6 +20,14 @@ function dayAt(value: string, zone: string) {
   return new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: zone }).format(new Date(value));
 }
 
+const minutes = (clock: string) => {
+  const [hours, mins] = clock.split(':').map(Number);
+  return (hours ?? 0) * 60 + (mins ?? 0);
+};
+const timeAt = (value: string, timeZone: string) => new Intl.DateTimeFormat('de-DE', {
+  timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+}).format(new Date(value));
+
 export function BusinessCalendar({ workspace, statusLocations, paymentLocations }: {
   workspace: BusinessWorkspace; statusLocations?: Set<string>; paymentLocations?: Set<string>;
 }) {
@@ -55,6 +63,24 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
     new Date(+start + index * 86400000).toISOString().slice(0, 10));
   const rulesLocation = workspace.locations.find(({ id }) => id === selectedLocation);
   const canMove = (booking: Booking) => !delegate && booking.status === 'confirmed' && Date.parse(booking.startsAt) > Date.now();
+  const dayColumns = new Map<string, { name: string; appointments: Booking[] }>();
+  const byDay = new Map<string, Booking[]>();
+  for (const booking of filtered ?? []) {
+    const day = dayAt(booking.startsAt, booking.timezone);
+    const group = byDay.get(day) ?? [];
+    group.push(booking);
+    byDay.set(day, group);
+    const lines = booking.items.flatMap((item) => item.employeeId ? [{ id: item.employeeId, name: item.professionalName }] : []);
+    const professionals = new Map([[booking.employeeId, booking.employeeName], ...lines.map(({ id, name }) => [id, name] as const)]);
+    for (const [id, name] of professionals) {
+      if (employeeId && employeeId !== id) continue;
+      const column = dayColumns.get(id) ?? { name: name ?? 'Teammitglied', appointments: [] };
+      column.appointments.push(booking);
+      dayColumns.set(id, column);
+    }
+  }
+  const staff = workspace.employees.filter((employee) => employee.active && (!employeeId || employee.id === employeeId)
+    && (!selectedLocation || employee.locationId === selectedLocation));
   return <div className="space-y-6">
     {!delegate && <ManualAppointment workspace={workspace} onCreated={(value, locationId) => { setDate(value); setSelectedLocation(locationId); setEmployeeId(''); }} />}
     <Panel title="Kalender">
@@ -95,17 +121,46 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
         onComplete={(value) => { setDate(value); setMoveTarget(undefined); void qc.invalidateQueries({ queryKey: [path] }); }} />}
       {list.isPending ? <p role="status">Termine werden geladen …</p>
         : list.isError ? <button type="button" className="underline" onClick={() => list.refetch()}>Kalender erneut laden</button>
-        : !filtered?.length ? <p className="mt-4">Keine Termine in dieser Ansicht.</p>
-        : <ul className="mt-4 grid gap-2">
-          {filtered.map((booking) => <li key={booking.id} className="market-appointment space-y-2" draggable={canMove(booking)}
+        : period !== 'day' ? <>
+          <p className="mt-4 text-sm text-muted-foreground">Belegung nach regulären Arbeitszeiten. Pausen, Schließtage und freie Online-Termine können davon abweichen.</p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+            {days.map((day) => {
+              const booked = (byDay.get(day) ?? []).filter(({ status }) => status !== 'cancelled');
+              const weekday = new Date(day + 'T12:00:00Z').getUTCDay() || 7;
+              const scheduled = staff.flatMap(({ workingHours }) => workingHours).filter((entry) => entry.weekday === weekday)
+                .reduce((sum, entry) => sum + minutes(entry.closes) - minutes(entry.opens), 0);
+              const occupied = booked.reduce((sum, booking) => sum + (Date.parse(booking.endsAt) - Date.parse(booking.startsAt)) / 60000, 0);
+              const ratio = scheduled ? occupied / scheduled : null;
+              const [tone, label] = !booked.length ? ['bg-muted', 'Keine Termine']
+                : ratio === null ? ['bg-muted', 'Keine Arbeitszeit hinterlegt']
+                : ratio >= 1 ? ['bg-red-100 text-red-950', 'Arbeitszeit belegt']
+                : ratio >= .75 ? ['bg-amber-100 text-amber-950', 'Fast voll']
+                : ['bg-blue-100 text-blue-950', 'Teilweise belegt'];
+              return <button key={day} type="button" className={`rounded-lg border p-2 text-left text-sm ${tone}`}
+                onClick={() => { setDate(day); setPeriod('day'); }}>
+                <strong className="block">{new Intl.DateTimeFormat('de-DE', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'numeric' }).format(new Date(day + 'T12:00:00Z'))}</strong>
+                <span className="block">{label}</span><span>{booked.length} {booked.length === 1 ? 'Termin' : 'Termine'}</span>
+              </button>;
+            })}
+          </div>
+        </> : !dayColumns.size ? <p className="mt-4">Keine Termine an diesem Tag.</p>
+        : <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from(dayColumns, ([id, column]) => <section key={id} className="min-w-0">
+            <h3 className="mb-2 font-semibold">{column.name}</h3>
+            <ul className="grid gap-2">
+              {column.appointments.map((booking) => (
+<li key={booking.id} className="market-appointment space-y-2" draggable={canMove(booking)}
             onDragStart={(event) => { event.dataTransfer.setData('text/plain', booking.id); event.dataTransfer.effectAllowed = 'move'; setDragged(booking); }}
             onDragEnd={() => setDragged(undefined)}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-medium">{appointmentLabel(booking.startsAt, booking.timezone)} · {booking.salon}</p>
+              <p className="font-medium">{timeAt(booking.startsAt, booking.timezone)}–{timeAt(booking.endsAt, booking.timezone)} · {booking.salon}</p>
               <span className="market-status" data-status={booking.status}>{statusLabel[booking.status]}{booking.status === 'cancelled' && booking.statusOrigin && (booking.statusOrigin === 'customer' ? ' · durch Kund:in' : ' · durch Betrieb')}</span>
             </div>
+            <p className="text-sm">{booking.items.map((item) => item.name).join(', ')}</p>
+            <details className="text-sm">
+              <summary className="cursor-pointer">Terminaktionen</summary>
             {booking.appointmentNote && <p className="whitespace-pre-wrap break-words text-sm">{booking.appointmentNote}</p>}
-            <p className="text-sm">{booking.employeeName} · {booking.customerName}{booking.source === 'walk_in' ? ' · Laufkundschaft' : booking.source === 'manual' ? ' · Manuell' : ''} · {booking.items.map((item) => [item.name, item.professionalName].filter(Boolean).join(' · ')).join(', ')}</p>
+
             {(!delegate || paymentLocations?.has(booking.locationId)) && <AppointmentPayments booking={booking} calendarPath={path} organizationId={workspace.id} delegate={delegate} />}
             {booking.status === 'confirmed' && <div className="flex flex-wrap gap-3 text-sm">
               {canMove(booking) && <button type="button" className="market-reschedule" onClick={() => setMoveTarget({ booking, date: dayAt(booking.startsAt, booking.timezone) })}>Verschieben</button>}
@@ -114,8 +169,12 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
             {!delegate && booking.status === 'no_show' && !!booking.noShowFeeCents && <RevenueReceipt organizationId={workspace.id}
               source={{ kind: 'no_show', bookingId: booking.id }} maxCents={booking.noShowFeeCents} />}
             {(!delegate || statusLocations?.has(booking.locationId)) && <BookingStatusActions booking={booking} path={path} owner={workspace.role === 'owner'} />}
-          </li>)}
-        </ul>}
+            </details>
+          </li>
+              ))}
+            </ul>
+          </section>)}
+        </div>}
     </Panel>
     {!delegate && <><RetailCheckout workspace={workspace} />
     <PosVouchers organizationId={workspace.id} locations={workspace.locations} />

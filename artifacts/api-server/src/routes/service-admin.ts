@@ -60,7 +60,7 @@ async function writeService(req: Request, create: boolean) {
     await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id, targetId: savedId,
       action: create ? "service.created" : "service.updated" });
     for (const variant of variants) {
-      if (variant.id) await tx.update(serviceVariants).set({ name: variant.name, priceCents: variant.priceCents, durationMinutes: variant.durationMinutes, archived: false }).where(eq(serviceVariants.id, variant.id));
+      if (variant.id) await tx.update(serviceVariants).set({ name: variant.name, priceCents: variant.priceCents, durationMinutes: variant.durationMinutes, isAddOn: variant.isAddOn, archived: false }).where(eq(serviceVariants.id, variant.id));
       else await tx.insert(serviceVariants).values({ ...variant, serviceId: savedId });
     }
   });

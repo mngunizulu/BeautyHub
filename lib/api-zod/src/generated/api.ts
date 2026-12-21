@@ -149,6 +149,7 @@ export const GetBusinessResponse = zod.object({
   "durationMinutes": zod.int(),
   "priceCents": zod.int(),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.string(),
   "name": zod.string(),
   "priceCents": zod.int(),
@@ -555,6 +556,7 @@ export const CreateOrganizationResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(createOrganizationResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(createOrganizationResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(createOrganizationResponseServicesItemOneVariantsItemPriceCentsMin).max(createOrganizationResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -784,6 +786,7 @@ export const GetOrganizationWorkspaceResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(getOrganizationWorkspaceResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(getOrganizationWorkspaceResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(getOrganizationWorkspaceResponseServicesItemOneVariantsItemPriceCentsMin).max(getOrganizationWorkspaceResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -1047,6 +1050,7 @@ export const SaveOrganizationProfileResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(saveOrganizationProfileResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(saveOrganizationProfileResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(saveOrganizationProfileResponseServicesItemOneVariantsItemPriceCentsMin).max(saveOrganizationProfileResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -1333,6 +1337,7 @@ export const CreateBusinessLocationResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(createBusinessLocationResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(createBusinessLocationResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(createBusinessLocationResponseServicesItemOneVariantsItemPriceCentsMin).max(createBusinessLocationResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -1620,6 +1625,7 @@ export const SaveBusinessLocationResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(saveBusinessLocationResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(saveBusinessLocationResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(saveBusinessLocationResponseServicesItemOneVariantsItemPriceCentsMin).max(saveBusinessLocationResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -1879,6 +1885,7 @@ export const CreateEmployeeResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(createEmployeeResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(createEmployeeResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(createEmployeeResponseServicesItemOneVariantsItemPriceCentsMin).max(createEmployeeResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -2139,6 +2146,7 @@ export const SaveEmployeeResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(saveEmployeeResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(saveEmployeeResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(saveEmployeeResponseServicesItemOneVariantsItemPriceCentsMin).max(saveEmployeeResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -2376,6 +2384,7 @@ export const CreateServiceCategoryResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(createServiceCategoryResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(createServiceCategoryResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(createServiceCategoryResponseServicesItemOneVariantsItemPriceCentsMin).max(createServiceCategoryResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -2467,6 +2476,7 @@ export const CreateBusinessServiceBody = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(createBusinessServiceBodyEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(createBusinessServiceBodyVariantsItemNameMax),
   "priceCents": zod.int().min(createBusinessServiceBodyVariantsItemPriceCentsMin).max(createBusinessServiceBodyVariantsItemPriceCentsMax),
@@ -2653,6 +2663,7 @@ export const CreateBusinessServiceResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(createBusinessServiceResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(createBusinessServiceResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(createBusinessServiceResponseServicesItemOneVariantsItemPriceCentsMin).max(createBusinessServiceResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -2745,6 +2756,7 @@ export const SaveBusinessServiceBody = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(saveBusinessServiceBodyEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(saveBusinessServiceBodyVariantsItemNameMax),
   "priceCents": zod.int().min(saveBusinessServiceBodyVariantsItemPriceCentsMin).max(saveBusinessServiceBodyVariantsItemPriceCentsMax),
@@ -2931,6 +2943,7 @@ export const SaveBusinessServiceResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(saveBusinessServiceResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(saveBusinessServiceResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(saveBusinessServiceResponseServicesItemOneVariantsItemPriceCentsMin).max(saveBusinessServiceResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -3161,6 +3174,7 @@ export const ArchiveBusinessServiceResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(archiveBusinessServiceResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(archiveBusinessServiceResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(archiveBusinessServiceResponseServicesItemOneVariantsItemPriceCentsMin).max(archiveBusinessServiceResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -3417,6 +3431,7 @@ export const SaveCancellationPolicyResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(saveCancellationPolicyResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(saveCancellationPolicyResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(saveCancellationPolicyResponseServicesItemOneVariantsItemPriceCentsMin).max(saveCancellationPolicyResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -3651,6 +3666,7 @@ export const SetBusinessPublicationResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(setBusinessPublicationResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(setBusinessPublicationResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(setBusinessPublicationResponseServicesItemOneVariantsItemPriceCentsMin).max(setBusinessPublicationResponseServicesItemOneVariantsItemPriceCentsMax),
@@ -3907,6 +3923,7 @@ export const SaveOrganizationMembershipResponse = zod.object({
   "onlineBooking": zod.boolean(),
   "employeeIds": zod.array(zod.uuid()).max(saveOrganizationMembershipResponseServicesItemOneEmployeeIdsMax),
   "variants": zod.array(zod.object({
+  "isAddOn": zod.boolean().optional(),
   "id": zod.uuid().optional(),
   "name": zod.string().min(1).max(saveOrganizationMembershipResponseServicesItemOneVariantsItemNameMax),
   "priceCents": zod.int().min(saveOrganizationMembershipResponseServicesItemOneVariantsItemPriceCentsMin).max(saveOrganizationMembershipResponseServicesItemOneVariantsItemPriceCentsMax),

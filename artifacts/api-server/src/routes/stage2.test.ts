@@ -1,3 +1,4 @@
+import { applyDueSaasDowngrades } from "../services/saas-subscriptions";
 import { loadSaasEntitlements } from "../services/saas-entitlements";
 import { assertCompanyTrialAvailable } from "../services/company-trials";
 import { deliverBusinessActivation } from "../services/business-activation-email";
@@ -54,7 +55,9 @@ let serviceId: string;
 let ownerId: string;
 let workerId: string;
 let invitationToken: string;
-const authed = (method: "get" | "post" | "put" | "patch" | "delete", path: string, user = owner) => request(app)[method](path).set("x-test-provider-id", user);
+// Distinct simulated clients avoid exhausting the shared ingress quota across unrelated scenarios.
+let testClient = 0;
+const authed = (method: "get" | "post" | "put" | "patch" | "delete", path: string, user = owner) => request(app)[method](path).set("X-Forwarded-For", "2001:db8:" + (++testClient).toString(16) + "::1").set("x-test-provider-id", user);
 const orgPath = (tail = "") => `/api/organizations/${orgId}${tail}`;
 
 async function legacyWorkspace(provider: string, data: { name: string; categoryId: string; categoryIds?: string[] }) {
@@ -577,6 +580,14 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         priceCents: 14000, durationMinutes: 110, occupiedMinutes: 140,
         items: [{ variantId: null, priceCents: 6500 }, { variantId: variant!.id, priceCents: 7500 }],
       });
+      await db.update(serviceVariants).set({ isAddOn: true }).where(eq(serviceVariants.id, variant!.id));
+      try {
+        const addOn = await request(app).post(path).send({ items: [{ serviceId, variantId: variant!.id }] });
+        expect(addOn.status).toBe(200);
+        expect(addOn.body).toMatchObject({ priceCents: 14000, durationMinutes: 110, occupiedMinutes: 125 });
+      } finally {
+        await db.update(serviceVariants).set({ isAddOn: false }).where(eq(serviceVariants.id, variant!.id));
+      }
       expect((await request(app).post(path).send({ items: [] })).status).toBe(400);
       expect((await request(app).post(path).send({ items: [{ serviceId, variantId: randomUUID() }] })).status).toBe(404);
       const otherWorkspace = await authed("get", `/api/organizations/${otherOrg}/workspace`, outsider);
@@ -2382,7 +2393,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         { id: ids[0]!, name: "=Demo CSV Fixture" },
         { id: ids[1]!, name: "Pending CSV Fixture", firstPaymentPending: true },
       ]);
-      const subscription = { organizationId: ids[0]!, planCode: "starter", state: "active", periodEndsAt: new Date(Date.now() + 86400000) } as const;
+      const subscription = { organizationId: ids[0]!, planCode: "starter", state: "active", periodEndsAt: new Date(Date.now() + 86400000), cancelAtPeriodEnd: false, pendingPlanCode: null } as const;
       await db.insert(saasSubscriptions).values(subscription);
       await db.insert(businessApplications).values({ id: applicationId, organizationId: ids[1]!, businessName: "Pending CSV Fixture", city: "Berlin",
         ownerName: "QA", contactEmail: "fixture@example.invalid", teamSize: "1", status: "approved",
@@ -2937,7 +2948,57 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await subscriptionRequest("get", saas)).body).toMatchObject({
         locationCount: enterprise.locationLimit, locationLimit: enterprise.locationLimit, canAddLocation: false,
       });
-      expect((await change({ ...starter, requestId: randomUUID() })).status).toBe(204);
+      const [professional] = await db.select().from(saasPlans).where(eq(saasPlans.code, "professional"));
+      const previous = (await subscriptionRequest("get", saas)).body.current;
+      expect((await change({ action: "activate", planCode: "professional", expectedCents: professional!.monthlyCents, requestId: randomUUID() })).status).toBe(204);
+      expect((await subscriptionRequest("get", saas)).body.current).toMatchObject({
+        planCode: "enterprise", pendingPlanCode: "professional", periodEndsAt: previous.periodEndsAt,
+      });
+      const past = new Date(Date.now() - 60000);
+      await db.update(saasSubscriptions).set({ periodEndsAt: past }).where(eq(saasSubscriptions.organizationId, orgId));
+      await applyDueSaasDowngrades();
+      expect((await subscriptionRequest("get", saas)).body.current).toMatchObject({ planCode: "professional", pendingPlanCode: null });
+      const downgrade = { ...starter, requestId: randomUUID(), excludedLocationIds: [locationId] };
+      expect((await change({ ...downgrade, excludedLocationIds: [] })).body.code).toBe("SAAS_LOCATION_SELECTION_REQUIRED");
+      expect((await change({ ...downgrade, excludedLocationIds: [randomUUID()] })).body.code).toBe("SAAS_LOCATION_SELECTION_REQUIRED");
+      expect((await change(downgrade)).status).toBe(204);
+      expect((await change(downgrade)).status).toBe(204);
+      expect((await change({ ...downgrade, excludedLocationIds: [randomUUID()] })).status).toBe(409);
+      const pending = (await subscriptionRequest("get", saas)).body;
+      expect(pending.current).toMatchObject({ planCode: "professional", pendingPlanCode: "starter" });
+      expect(pending.locationCount).toBe(2);
+      expect((await comparison(both)).status).toBe(200);
+      const [branch] = await db.select().from(locations).where(eq(locations.id, locationId));
+      const [policy] = await db.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, orgId));
+      const startsAt = new Date(Date.now() + 86400000);
+      const [appointment] = await db.insert(reservations).values({
+        locationId, employeeId, guestName: "Downgrade booking fixture", source: "manual", idempotencyKey: randomUUID(),
+        requestHash: "fixture", startsAt, endsAt: new Date(+startsAt + 1800000), items: [], priceCents: 0,
+        durationMinutes: 30, policyVersion: policy!.version, policyNoticeHours: policy!.noticeHours, policySnapshot: policy!,
+      }).returning();
+      try {
+        await db.update(locations).set({ published: true }).where(eq(locations.id, locationId));
+        const availabilityPath = "/api/businesses/" + branch!.slug + "/availability";
+        const selection = { items: [{ serviceId }], date: startsAt.toISOString().slice(0, 10) };
+        expect((await request(app).post(availabilityPath).send(selection)).body.code).not.toBe("LOCATION_BOOKING_DISABLED");
+        await db.update(saasSubscriptions).set({ periodEndsAt: past }).where(eq(saasSubscriptions.organizationId, orgId));
+        await db.update(locations).set({ newBookingsBlockedAt: past }).where(eq(locations.id, locationId));
+        expect((await request(app).post(availabilityPath).send(selection)).body.code).toBe("LOCATION_BOOKING_DISABLED");
+        expect((await subscriptionRequest("post", orgPath("/booking-calendar/availability")).send({
+          ...selection, locationId, source: "manual",
+        })).body.code).toBe("LOCATION_BOOKING_DISABLED");
+        await applyDueSaasDowngrades();
+        expect((await subscriptionRequest("get", saas)).body).toMatchObject({
+          current: { planCode: "starter", pendingPlanCode: null }, locationCount: 1,
+        });
+        expect((await db.select().from(reservations).where(eq(reservations.id, appointment!.id)))[0]).toEqual(appointment);
+        const calendar = await subscriptionRequest("get", orgPath("/booking-calendar"))
+          .query({ from: past.toISOString(), to: new Date(+startsAt + 86400000).toISOString() });
+        expect(calendar.body).toContainEqual(expect.objectContaining({ id: appointment!.id, status: "confirmed" }));
+      } finally {
+        await db.delete(reservations).where(eq(reservations.id, appointment!.id));
+        await db.update(locations).set({ published: branch!.published }).where(eq(locations.id, locationId));
+      }
       expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
       expect((await comparison(both)).body.code).toBe("SAAS_FEATURE_REQUIRED");
       expect((await comparison(locationId)).body.staffByLocation).toEqual([]);
@@ -2948,14 +3009,23 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await subscriptionRequest("get", orgPath("/analytics"))
         .query({ from: "2026-01-01", to: "2026-01-31", locationId: secondLocation.id })).body.locations)
         .toEqual([expect.objectContaining({ id: secondLocation.id })]);
-      expect((await change({ action: "cancel", requestId: randomUUID() })).status).toBe(204);
+      const beforeCancellation = (await subscriptionRequest("get", saas)).body.current;
+      const cancellation = { action: "cancel", requestId: randomUUID(), feedback: "Fixture feedback" };
+      expect((await change(cancellation)).status).toBe(204);
+      expect((await change(cancellation)).status).toBe(204);
+      expect((await subscriptionRequest("get", saas)).body.current).toMatchObject({
+        state: "active", cancelAtPeriodEnd: true, periodEndsAt: beforeCancellation.periodEndsAt,
+      });
+      const [audit] = await db.select().from(saasChanges).where(eq(saasChanges.requestId, cancellation.requestId));
+      expect(audit?.feedback).toBe(cancellation.feedback);
+      await db.update(saasSubscriptions).set({ periodEndsAt: new Date(0) }).where(eq(saasSubscriptions.organizationId, orgId));
       expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
       const final = (await subscriptionRequest("get", saas)).body;
       expect(final.current.state).toBe("cancelled");
       expect(final).toMatchObject({
-        locationCount: initial.body.locationCount + 1, locationLimit: initial.body.locationCount, canAddLocation: false,
+        locationCount: initial.body.locationCount, locationLimit: initial.body.locationCount, canAddLocation: false,
       });
-      expect(final.history.map((event: { amountCents: number }) => event.amountCents)).toEqual([0, 2900, 12345, 2900, 0]);
+      expect(final.history.map((event: { amountCents: number }) => event.amountCents)).toEqual([0, 2900, professional!.monthlyCents, 12345, 2900, 0]);
     } finally {
       await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
       const { code: _code, ...terms } = original!;

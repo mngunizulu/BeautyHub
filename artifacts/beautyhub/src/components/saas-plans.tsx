@@ -8,19 +8,21 @@ import { formatCents } from '@/lib/format';
 
 type Plan = { code: 'starter' | 'professional' | 'enterprise'; name: string; monthlyCents: number; locationLimit: number; trialDays: number };
 type State = 'trial' | 'active' | 'expired' | 'cancelled';
-type Change = { action: 'activate'; planCode: Plan['code']; expectedCents: number } | { action: 'cancel' };
+type Change = { action: 'activate'; planCode: Plan['code']; expectedCents: number; excludedLocationIds?: string[] } | { action: 'cancel'; feedback?: string };
 type View = {
-  plans: Plan[]; current: { state: State; planCode: Plan['code']; periodEndsAt: string } | null; locationCount: number;
+  plans: Plan[]; current: { state: State; cancelAtPeriodEnd?: boolean; pendingPlanCode?: Plan['code'] | null; planCode: Plan['code']; periodEndsAt: string } | null; locationCount: number;
+  activeLocations: { id: string; name: string; city: string; newBookingsBlockedAt: string | null }[];
   locationLimit: number | null; canAddLocation: boolean; firstPaymentPending?: boolean; demoAccessEndsAt?: string | null;
   entitlements?: { marketingCampaigns: FeatureAccess; loyaltyProgram: FeatureAccess; staffAnalytics?: FeatureAccess;
     advancedExports?: FeatureAccess; multiLocationAnalytics?: FeatureAccess;
     advancedCrmFilters?: FeatureAccess; staffCrmDelegation?: FeatureAccess };
-  history: { requestId: string; planCode: Plan['code']; action: Change['action'] | 'trial'; amountCents: number; createdAt: string }[];
+  history: { requestId: string; planCode: Plan['code']; action: Change['action'] | 'trial'; amountCents: number; createdAt: string; effectiveAt?: string | null }[];
 };
 type FeatureAccess = 'included' | 'legacy' | 'upgrade';
 const featureAccessLabels: Record<FeatureAccess, string> = {
   included: 'Im Tarif enthalten', legacy: 'Für deinen Betrieb weiterhin verfügbar', upgrade: 'Ab Professional',
 };
+const planRank: Plan['code'][] = ['starter', 'professional', 'enterprise'];
 const states = { trial: 'Testphase', active: 'Aktiv', expired: 'Abgelaufen', cancelled: 'Gekündigt' };
 const labels = { trial: 'Testphase gestartet', activate: 'Tarif aktiviert', cancel: 'Tarif gekündigt' };
 const date = (value: string) => new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'Europe/Berlin' }).format(new Date(value));
@@ -37,11 +39,23 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
   const view = query.data;
   const current = view?.current;
   const plan = view?.plans.find(({ code }) => code === current?.planCode);
+  const isDowngrade = (offer: Plan) => !!current && ['active', 'trial'].includes(current.state)
+    && planRank.indexOf(offer.code) < planRank.indexOf(current.planCode);
+  const selectedPlanCode = selection?.change.action === 'activate' ? selection.change.planCode : undefined;
+  const target = view?.plans.find(({ code }) => code === selectedPlanCode);
+  const scheduled = !!target && isDowngrade(target);
+  const exclusionsNeeded = scheduled ? Math.max(0, (view?.locationCount ?? 0) - target.locationLimit) : 0;
+  const excludedIds = selection?.change.action === 'activate' ? selection.change.excludedLocationIds ?? [] : [];
   const choose = (change: Change) => { save.reset(); setSelection({ change, requestId: crypto.randomUUID() }); };
   return <Panel title="BeautyHub-Geschäftstarif">
     {query.isPending && <p role="status">Tarife werden geladen …</p>}
     {query.isError && <button type="button" className="underline" onClick={() => query.refetch()}>Tarife erneut laden</button>}
     {view && <>
+      {current?.pendingPlanCode && <div role="status" className="rounded-xl border p-3">
+        <p>Wechsel zu {view.plans.find(({ code }) => code === current.pendingPlanCode)?.name ?? current.pendingPlanCode} zum {date(current.periodEndsAt)} vorgemerkt.</p>
+        {view.activeLocations.filter(({ newBookingsBlockedAt }) => newBookingsBlockedAt).map(({ id, name }) =>
+          <p key={id} className="text-sm">{name} nimmt danach keine neuen Buchungen an.</p>)}
+      </div>}
       <p>{current ? [plan?.name ?? current.planCode, states[current.state], date(current.periodEndsAt)].join(' · ')
         : view.firstPaymentPending ? 'Erstzahlung ausstehend' : 'Bestandsbetrieb ohne aktiven Tarif'}</p>
       <p className="text-sm">{view.locationLimit == null
@@ -73,30 +87,55 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
           {offer.code === 'enterprise' && <Link href="/konto/support" className="block text-sm underline">
             Enterprise-Konditionen anfragen
           </Link>}
-          {view.locationCount > offer.locationLimit && <p className="text-sm">
-            Deine {view.locationCount} bestehenden Standorte bleiben bei einem Wechsel erhalten.
-            Weitere Standorte kannst du erst anlegen, wenn wieder Kapazität frei ist.
-          </p>}
+          {isDowngrade(offer) && <p className="text-sm">Wechsel zum Ende der laufenden Periode.</p>}
           <PrimaryButton type="button" variant="ghost" testId={'select-saas-' + offer.code}
             disabled={view?.firstPaymentPending || save.isPending || (current?.state === 'active' && current.planCode === offer.code)}
-            onClick={() => choose({ action: 'activate', planCode: offer.code, expectedCents: offer.monthlyCents })}>Tarif wählen</PrimaryButton>
+            onClick={() => choose({ action: 'activate', planCode: offer.code, expectedCents: offer.monthlyCents,
+              excludedLocationIds: current?.pendingPlanCode === offer.code
+                ? view.activeLocations.filter(({ newBookingsBlockedAt }) => newBookingsBlockedAt).map(({ id }) => id) : undefined })}>
+            {current?.pendingPlanCode === offer.code ? 'Auswahl bearbeiten' : 'Tarif wählen'}
+          </PrimaryButton>
         </div>)}
       </div>
-      {current && current.state !== 'cancelled' && <button type="button" className="mt-4 underline" disabled={view?.firstPaymentPending || save.isPending}
+      {current?.cancelAtPeriodEnd && current.state !== 'cancelled' && <p className="mt-4">Kündigung zum {date(current.periodEndsAt)} vorgemerkt.</p>}
+      {current && !current.cancelAtPeriodEnd && current.state !== 'cancelled' && <button type="button" className="mt-4 underline" disabled={view?.firstPaymentPending || save.isPending}
         onClick={() => choose({ action: 'cancel' })}>Tarif kündigen</button>}
       {selection && <div className="mt-4 space-y-2 rounded-xl border p-3">
         <p>{selection.change.action === 'cancel'
-          ? 'Die Kündigung gilt sofort. Bestehende Standorte bleiben erhalten.'
+          ? (current && current.state !== 'expired' ? 'Dein Tarif bleibt bis zum ' + date(current.periodEndsAt) + ' nutzbar.' : 'Der Tarif ist bereits abgelaufen.')
+          : scheduled && current ? 'Der bisherige Tarif gilt bis zum ' + date(current.periodEndsAt) + '. Der neue Tarif beginnt anschließend.'
           : 'Die simulierte Abrechnung startet einen neuen Zeitraum von 30 Tagen und ersetzt den laufenden Zeitraum.'}</p>
+        {scheduled && exclusionsNeeded > 0 && <fieldset className="space-y-2" disabled={save.isPending}>
+          <legend className="font-medium">Standorte vom neuen Tarif ausschließen</legend>
+          <p className="text-sm">Wähle {exclusionsNeeded} {exclusionsNeeded === 1 ? 'Standort' : 'Standorte'}. Bestehende Termine bleiben erhalten. Ab dem Tarifwechsel sind dort keine neuen Buchungen möglich.</p>
+          {view.activeLocations.map(({ id, name, city }) => <label key={id} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={excludedIds.includes(id)} onChange={(event) => {
+              if (selection.change.action !== 'activate') return;
+              const ids = event.target.checked ? [...excludedIds, id] : excludedIds.filter((entry) => entry !== id);
+              choose({ ...selection.change, excludedLocationIds: ids });
+            }} />
+            {name}{city && ' · ' + city}
+          </label>)}
+          <p aria-live="polite" className="text-sm">{excludedIds.length} von {exclusionsNeeded} ausgewählt</p>
+        </fieldset>}
+        {current?.pendingPlanCode && !scheduled && <p className="text-sm">Diese Änderung ersetzt den vorgemerkten Downgrade.</p>}
+        {selection.change.action === 'cancel' && <>
+          <Field id="saas-cancel-feedback" label="Warum kündigst du? (optional)">
+            <textarea id="saas-cancel-feedback" className={inputCls} maxLength={500} disabled={save.isPending} value={selection.change.feedback ?? ''}
+              onChange={(event) => setSelection({ ...selection, change: { action: 'cancel', feedback: event.target.value }, requestId: crypto.randomUUID() })} />
+          </Field>
+          {plan && view.plans.some((offer) => offer.monthlyCents < plan.monthlyCents) &&
+            <p className="text-sm">Du kannst oben auch einen günstigeren Tarif auswählen.</p>}
+        </>}
         <div className="flex flex-wrap gap-3">
-          <PrimaryButton type="button" testId="confirm-saas-change" pending={save.isPending}
+          <PrimaryButton type="button" testId="confirm-saas-change" pending={save.isPending} disabled={scheduled && excludedIds.length !== exclusionsNeeded}
             onClick={() => save.mutate(selection)}>Bestätigen</PrimaryButton>
           <button type="button" className="underline" disabled={view?.firstPaymentPending || save.isPending} onClick={() => { setSelection(undefined); save.reset(); }}>Abbrechen</button>
         </div>
       </div>}
       {!!view.history.length && <ul className="mt-4 space-y-1 text-sm">
         {view.history.map((event) => <li key={event.requestId}>
-          {date(event.createdAt)} · {labels[event.action]} · {view.plans.find((p) => p.code === event.planCode)?.name ?? event.planCode}
+          {date(event.createdAt)} · {event.effectiveAt ? 'Downgrade vorgemerkt zum ' + date(event.effectiveAt) : labels[event.action]} · {view.plans.find((p) => p.code === event.planCode)?.name ?? event.planCode}
           {event.action === 'activate' && ' · ' + formatCents(event.amountCents) + ' simuliert'}
         </li>)}
       </ul>}

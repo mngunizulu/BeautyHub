@@ -7,6 +7,7 @@
  */
 
 export interface PublicServiceVariant {
+  isAddOn?: boolean;
   id: string;
   name: string;
   priceCents: number;

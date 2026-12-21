@@ -53,7 +53,8 @@ export async function findBusinessesWithAvailability(
           return undefined;
         }, { isolationLevel: "repeatable read", accessMode: "read only" });
       } catch (error) {
-        if (error instanceof Error && "status" in error && error.status === 404) return undefined;
+        if (error instanceof Error && (("status" in error && error.status === 404) ||
+            ("code" in error && error.code === "LOCATION_BOOKING_DISABLED"))) return undefined;
         throw error;
       }
     }));

@@ -7,6 +7,7 @@
  */
 
 export interface VariantInput {
+  isAddOn?: boolean;
   id?: string;
   /**
      * @minLength 1

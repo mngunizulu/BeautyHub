@@ -26,6 +26,7 @@ export const employeeServices = pgTable("employee_services", {
 }, (t) => [uniqueIndex("employee_service_unique").on(t.employeeId, t.serviceId)]);
 
 export const serviceVariants = pgTable("service_variants", {
+  isAddOn: boolean("is_add_on").notNull().default(false),
   id: uuid("id").defaultRandom().primaryKey(),
   serviceId: uuid("service_id").notNull().references(() => services.id),
   name: text("name").notNull(),

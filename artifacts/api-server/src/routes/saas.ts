@@ -1,11 +1,11 @@
 import { Router, type IRouter } from "express";
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod/v4";
 import { db, locations, organizations, saasChanges, saasPlans, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId } from "../lib/input";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
-import { canAddSaasLocation, effectiveSaasState, lockSaasOrganization, saasDay } from "../services/saas-subscriptions";
+import { applyDueSaasDowngrade, canAddSaasLocation, clearPendingSaasDowngrade, effectiveSaasState, effectiveSaasSubscription, locationWithinSaasPlan, lockSaasOrganization, saasDay, saasPlanRank } from "../services/saas-subscriptions";
 
 import { saasEntitlements } from "../services/saas-entitlements";
 
@@ -23,20 +23,22 @@ saasRouter.get(business, async (req, res) => {
       current: saasSubscriptions, demoAccessEndsAt: organizations.demoAccessEndsAt, firstPaymentPending: organizations.firstPaymentPending, contractLocationLimit: organizations.contractLocationLimit, keepsLegacyFeatures: organizations.keepsLegacyFeatures,
     }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
       .where(eq(organizations.id, organizationId));
-    const current = entry?.current ?? null;
+    const current = entry?.current ? effectiveSaasSubscription(entry.current) : null;
     const demoAccessEndsAt = !entry?.firstPaymentPending && entry?.demoAccessEndsAt && entry.demoAccessEndsAt > new Date() ? entry.demoAccessEndsAt : null;
     const entitlements = saasEntitlements(entry?.keepsLegacyFeatures ?? false, current, demoAccessEndsAt);
-    const [usage] = await tx.select({ total: count() }).from(locations).where(eq(locations.organizationId, organizationId));
+    const activeLocations = await tx.select({ id: locations.id, name: locations.name, city: locations.city, newBookingsBlockedAt: locations.newBookingsBlockedAt }).from(locations)
+      .where(and(eq(locations.organizationId, organizationId), locationWithinSaasPlan())).orderBy(asc(locations.name), asc(locations.id));
     const history = await tx.select().from(saasChanges).where(eq(saasChanges.organizationId, organizationId))
       .orderBy(desc(saasChanges.createdAt), desc(saasChanges.requestId)).limit(50);
     const plans = await tx.select().from(saasPlans).orderBy(asc(saasPlans.monthlyCents), asc(saasPlans.code));
     const subscription = current ? { ...current, state: effectiveSaasState(current) } : null;
-    const locationCount = usage?.total ?? 0;
-    const locationLimit = entry?.contractLocationLimit ?? plans.find((plan) => plan.code === subscription?.planCode)?.locationLimit ?? null;
+    const locationCount = activeLocations.length;
+    const locationLimit = (current?.planCode === entry?.current?.planCode ? entry?.contractLocationLimit : null) ?? plans.find((plan) => plan.code === subscription?.planCode)?.locationLimit ?? null;
     const canAddLocation = entry?.firstPaymentPending ? false : subscription && locationLimit !== null
-      ? canAddSaasLocation(subscription.state, locationCount, locationLimit)
+      ? canAddSaasLocation(subscription.state, locationCount, locationLimit) && (!current?.pendingPlanCode ||
+          activeLocations.filter(({ newBookingsBlockedAt }) => !newBookingsBlockedAt).length < (plans.find(({ code }) => code === current.pendingPlanCode)?.locationLimit ?? 0))
       : true;
-    return { current: subscription, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans };
+    return { current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json({ ...view, currency: "EUR" });
 });
@@ -44,32 +46,58 @@ saasRouter.get(business, async (req, res) => {
 saasRouter.post(business + "/changes", async (req, res) => {
   const organizationId = tenantId(req);
   const change = input(z.discriminatedUnion("action", [
-    z.strictObject({ action: z.literal("activate"), planCode: code, expectedCents: z.number().int().min(0), requestId: z.uuid() }),
-    z.strictObject({ action: z.literal("cancel"), requestId: z.uuid() }),
+    z.strictObject({ action: z.literal("activate"), planCode: code, expectedCents: z.number().int().min(0), requestId: z.uuid(), excludedLocationIds: z.array(z.uuid()).max(1000).optional() }),
+    z.strictObject({ action: z.literal("cancel"), requestId: z.uuid(), feedback: z.string().trim().max(500).optional() }),
   ]), req.body);
   await db.transaction(async (tx) => {
     await lockSaasOrganization(tx, organizationId);
     const [organization] = await tx.select({ pending: organizations.firstPaymentPending }).from(organizations).where(eq(organizations.id, organizationId));
     if (organization?.pending) throw new HttpError(409, "Tarifänderung nach bestätigter Erstzahlung möglich.", "FIRST_PAYMENT_PENDING");
+    const excludedIds = change.action === "activate" ? [...(change.excludedLocationIds ?? [])].sort() : [];
+    if (new Set(excludedIds).size !== excludedIds.length) throw new HttpError(400, "Standorte können nur einmal ausgewählt werden.");
     const [prior] = await tx.select().from(saasChanges).where(and(eq(saasChanges.organizationId, organizationId),
       eq(saasChanges.requestId, change.requestId)));
     if (prior) {
-      if (prior.action === change.action && (change.action === "cancel" ||
-          (prior.planCode === change.planCode && prior.amountCents === change.expectedCents))) return;
+      if (prior.action === change.action && ((change.action === "cancel" && prior.feedback === (change.feedback || null)) ||
+          (change.action === "activate" && prior.planCode === change.planCode && prior.amountCents === change.expectedCents && excludedIds.join() === (prior.excludedLocationIds ?? []).join()))) return;
       throw new HttpError(409, "Dieser Schlüssel wurde bereits für eine andere Tarifänderung verwendet.");
     }
-    const [current] = await tx.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, organizationId));
     const now = new Date();
+    const current = await applyDueSaasDowngrade(tx, organizationId, now);
+    if (change.action === "activate" && current && ["active", "trial"].includes(effectiveSaasState(current, now))
+        && saasPlanRank.indexOf(change.planCode) < saasPlanRank.findIndex((planCode) => planCode === current.planCode)) {
+      const [target] = await tx.select().from(saasPlans).where(eq(saasPlans.code, change.planCode)).for("share");
+      if (!target || target.monthlyCents !== change.expectedCents) throw new HttpError(409, "Der Tarifpreis wurde geändert.");
+      const active = await tx.select({ id: locations.id }).from(locations)
+        .where(and(eq(locations.organizationId, organizationId), locationWithinSaasPlan(now)));
+      const activeIds = new Set(active.map(({ id }) => id));
+      if (excludedIds.length !== Math.max(0, active.length - target.locationLimit) || excludedIds.some((id) => !activeIds.has(id))) {
+        throw new HttpError(409, "Die Standortauswahl passt nicht zum neuen Tarif. Bitte prüfe die Auswahl.", "SAAS_LOCATION_SELECTION_REQUIRED");
+      }
+      await clearPendingSaasDowngrade(tx, current);
+      if (excludedIds.length) await tx.update(locations).set({ newBookingsBlockedAt: current.periodEndsAt })
+        .where(and(eq(locations.organizationId, organizationId), inArray(locations.id, excludedIds)));
+      await tx.update(saasSubscriptions).set({ pendingPlanCode: target.code, cancelAtPeriodEnd: false })
+        .where(eq(saasSubscriptions.organizationId, organizationId));
+      await tx.insert(saasChanges).values({ organizationId, requestId: change.requestId, action: "activate", planCode: target.code,
+        amountCents: target.monthlyCents, effectiveAt: current.periodEndsAt, excludedLocationIds: excludedIds,
+        periodEndsAt: new Date(+current.periodEndsAt + 30 * saasDay) });
+      return;
+    }
+    if (excludedIds.length) throw new HttpError(409, "Die Standortauswahl gilt nur für einen vorgemerkten Downgrade.");
     const next = change.action === "cancel" ? await cancel() : await activate();
-    await tx.insert(saasSubscriptions).values({ organizationId, planCode: next.planCode, state: next.state, periodEndsAt: next.periodEndsAt })
+    await clearPendingSaasDowngrade(tx, current);
+    await tx.insert(saasSubscriptions).values({ organizationId, planCode: next.planCode, state: next.state, periodEndsAt: next.periodEndsAt, cancelAtPeriodEnd: next.cancelAtPeriodEnd })
       .onConflictDoUpdate({ target: saasSubscriptions.organizationId,
-        set: { planCode: next.planCode, state: next.state, periodEndsAt: next.periodEndsAt } });
+        set: { planCode: next.planCode, state: next.state, periodEndsAt: next.periodEndsAt, cancelAtPeriodEnd: next.cancelAtPeriodEnd, pendingPlanCode: null } });
     await tx.insert(saasChanges).values({ organizationId, planCode: next.planCode, amountCents: next.amountCents,
-      periodEndsAt: next.periodEndsAt, requestId: change.requestId, action: change.action });
+      periodEndsAt: next.periodEndsAt, requestId: change.requestId, action: change.action, feedback: change.action === "cancel" ? change.feedback || null : null });
 
     async function cancel() {
-      if (!current || current.state === "cancelled") throw new HttpError(409, "Kein kündbarer Tarif vorhanden.");
-      return { planCode: current.planCode, state: "cancelled" as const, amountCents: 0, periodEndsAt: now };
+      if (!current || current.cancelAtPeriodEnd || current.state === "cancelled") throw new HttpError(409, "Kein kündbarer Tarif vorhanden.");
+      const scheduled = current.periodEndsAt > now;
+      return { planCode: current.planCode, state: scheduled ? current.state : "cancelled" as const,
+        amountCents: 0, periodEndsAt: current.periodEndsAt, cancelAtPeriodEnd: scheduled };
     }
 
     async function activate() {
@@ -79,7 +107,7 @@ saasRouter.post(business + "/changes", async (req, res) => {
       if (current && current.planCode === plan.code && effectiveSaasState(current, now) === "active") {
         throw new HttpError(409, "Dieser Tarif ist bereits aktiv.");
       }
-      return { planCode: plan.code, state: "active" as const, amountCents: plan.monthlyCents,
+      return { planCode: plan.code, state: "active" as const, amountCents: plan.monthlyCents, cancelAtPeriodEnd: false,
         periodEndsAt: new Date(+now + 30 * saasDay) };
     }
   });

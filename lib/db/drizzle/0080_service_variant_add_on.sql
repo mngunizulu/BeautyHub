@@ -1,0 +1,1 @@
+ALTER TABLE "service_variants" ADD COLUMN "is_add_on" boolean DEFAULT false NOT NULL;

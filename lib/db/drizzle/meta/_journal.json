@@ -554,6 +554,27 @@
       "when": 1797845320551,
       "tag": "0078_customer_terms_acceptance",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1797850803503,
+      "tag": "0079_saas_period_end_cancellation",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1797850956420,
+      "tag": "0080_service_variant_add_on",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1797853333702,
+      "tag": "0081_scheduled_saas_downgrade",
+      "breakpoints": true
     }
   ]
 }

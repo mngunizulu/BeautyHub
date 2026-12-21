@@ -16,7 +16,7 @@ import { delegatedLocations, requireStaffPermission } from "./staff-access";
 import { requireAccountDomain, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { eligibleVoucher, voucherBalance, voucherCodeInput } from "../services/voucher-eligibility";
 import { loadPublicBookingBundle } from "../services/booking-bundle";
-import { availability, bookingLocation } from "../services/booking-availability";
+import { assertLocationAcceptsNewBookings, availability, bookingLocation } from "../services/booking-availability";
 import { bookingCalendarFile } from "../services/booking-calendar-file";
 import { recordBookingEvent } from "../services/booking-notifications";
 import { persistBooking } from "../services/booking-persistence";
@@ -286,7 +286,7 @@ async function bookingToReschedule(tx: BookingTransaction, bookingId: string, us
     .where(and(eq(reservations.id, bookingId), eq(reservations.userId, userId), eq(reservations.status, "confirmed")));
   if (!reference) throw notFound();
   assertRescheduleNotice(reference.startsAt, reference.rescheduleNoticeHours, now);
-  const location = await bookingLocation(tx, reference.slug);
+  const location = await bookingLocation(tx, reference.slug, false, true);
   await assertCustomerCanBook(tx, location.organizationId, userId);
   const items = reference.items.map(({ serviceId, variantId }) => ({ serviceId, variantId: variantId ?? undefined }));
   return { reference, location, items };
@@ -344,7 +344,7 @@ async function moveBooking(scope: SQL, startsAt: Date, employeeId: string, actor
       if (!reference) throw notFound();
       const location = actor
         ? await tenantBookingLocation(tx, reference.locationId, actor.organizationId, true)
-        : await bookingLocation(tx, reference.slug, true);
+        : await bookingLocation(tx, reference.slug, true, true);
       const [row] = await tx.select().from(reservations).where(eq(reservations.id, reference.bookingId)).for("update");
       if (!row) throw notFound();
       const now = new Date();
@@ -472,6 +472,7 @@ bookingRouter.post(`${calendar}/availability`, allowRoles("owner", "manager"), a
   const result = await db.transaction(async (tx) => {
     const location = await tenantBookingLocation(tx, locationId, tenantId(req));
     const now = new Date();
+    assertLocationAcceptsNewBookings(location, now);
     if (source === "walk_in" && date !== localClock(location.timezone)(+now).date) {
       throw new HttpError(400, "Laufkundschaft kann nur für heute eingetragen werden.");
     }
@@ -499,6 +500,7 @@ bookingRouter.post(calendar, allowRoles("owner", "manager"), async (req, res) =>
         return { created: false, booking: prior };
       }
       const now = new Date();
+      assertLocationAcceptsNewBookings(location, now);
       const clock = localClock(location.timezone);
       const date = clock(+data.startsAt).date;
       if (data.source === "walk_in" && date !== clock(+now).date) throw new HttpError(400, "Laufkundschaft kann nur für heute eingetragen werden.");

@@ -45,6 +45,7 @@ export const locations = pgTable("locations", {
   imageKey: text("image_key").notNull(),
   timezone: text("timezone").notNull().default("Europe/Berlin"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  newBookingsBlockedAt: timestamp("new_bookings_blocked_at", { withTimezone: true }),
   published: boolean("published").notNull().default(false),
   differentialPricing: boolean("differential_pricing").notNull().default(false),
   allowProfessionalChoice: boolean("allow_professional_choice").notNull().default(true),

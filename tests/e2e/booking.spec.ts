@@ -149,6 +149,7 @@ test("customer books and reschedules multiple services and the business calendar
     const calendar = await owner.newPage();
     await calendar.goto(`/unternehmen/${organizationId}?bereich=kalender`);
     await calendar.locator("#calendar-date").fill(day!);
+    await calendar.locator("#calendar-period").selectOption("day");
     if (process.env.BEAUTYHUB_E2E_INVENTORY === "1") {
       const inventory = await owner.newPage();
       await inventory.goto(`/unternehmen/${organizationId}?bereich=lager`);
@@ -232,9 +233,10 @@ test("customer books and reschedules multiple services and the business calendar
     }
     const appointment = calendar.getByRole("listitem").filter({ hasText: "QA Treatment" }).filter({ hasText: "QA Add-on" })
       .filter({ hasText: refundCase ? refundNote : "QA Add-on" });
-    await expect(appointment.filter({ hasText: "Bestätigt" })).toBeVisible();
+    await expect(appointment.filter({ hasText: "Bestätigt" }).first()).toBeVisible();
     if (process.env.BEAUTYHUB_E2E_APPOINTMENT_PAYMENTS === "1") {
-      const active = appointment.filter({ hasText: "Bestätigt" });
+      const active = appointment.filter({ hasText: "Bestätigt" }).first();
+      await active.getByText("Terminaktionen", { exact: true }).click();
       await active.getByText("Zahlungen", { exact: true }).click();
       await active.getByLabel("Anzahlung (EUR)").fill("20,00");
       await active.getByLabel("Zahlungsart").selectOption("simulated_card");
@@ -381,9 +383,11 @@ test("customer books and reschedules multiple services and the business calendar
 
     await calendar.reload();
     await calendar.locator("#calendar-date").fill(day!);
+    await calendar.locator("#calendar-period").selectOption("day");
     await expect(appointment.filter({ hasText: "Storniert" }).last()).toBeVisible();
     if (refundCase) {
       const cancelled = appointment.filter({ hasText: "Storniert" }).last();
+      await cancelled.getByText("Terminaktionen", { exact: true }).click();
       await cancelled.getByText("Zahlungen", { exact: true }).click();
       await cancelled.getByText("Erstattung erfassen", { exact: true }).click();
       await cancelled.getByLabel("Erstattung (EUR)").fill("8,50");

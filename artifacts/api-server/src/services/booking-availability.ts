@@ -8,16 +8,25 @@ import { quoteSelection, type BookingSelection, type BookingTransaction } from "
 import { priceForProfessional, summarizeQuote } from "./professional-pricing";
 import { dateNumber, localClock, localDayMinutes, minute } from "./booking-time";
 
-export async function bookingLocation(tx: BookingTransaction, slug: string, lock = false) {
+export function assertLocationAcceptsNewBookings(location: { newBookingsBlockedAt: Date | null }, now = new Date()) {
+  if (location.newBookingsBlockedAt && location.newBookingsBlockedAt <= now)
+    throw new HttpError(409, "Dieser Standort nimmt keine neuen Buchungen an.", "LOCATION_BOOKING_DISABLED");
+}
+
+export async function bookingLocation(tx: BookingTransaction, slug: string, lock = false, existingBooking = false) {
   const query = tx.select({ location: locations, suspended: organizations.suspendedAt, paymentPending: organizations.firstPaymentPending }).from(locations)
     .innerJoin(organizations, eq(organizations.id, locations.organizationId)).where(eq(locations.slug, slug));
   const [row] = await query;
   if (!row?.location.published || row.suspended || row.paymentPending) throw new HttpError(404, "Studio nicht gefunden.");
-  if (!lock) return row.location;
+  if (!lock) {
+    if (!existingBooking) assertLocationAcceptsNewBookings(row.location);
+    return row.location;
+  }
   const [business] = await tx.select({ suspendedAt: organizations.suspendedAt, paymentPending: organizations.firstPaymentPending }).from(organizations)
     .where(eq(organizations.id, row.location.organizationId)).for("share");
   const [current] = await tx.select().from(locations).where(eq(locations.id, row.location.id)).for("update");
   if (!business || business.suspendedAt || business.paymentPending || !current?.published) throw new HttpError(404, "Studio nicht gefunden.");
+  if (!existingBooking) assertLocationAcceptsNewBookings(current);
   return current;
 }
 
@@ -29,7 +38,7 @@ export async function availability(
   date: string, now: Date, excludeId?: string,
   options?: { internalMode?: "manual" | "walk_in"; firstOnly?: boolean; ignoreHiddenStarts?: boolean; professionalId?: string; fixedLines?: BookingLine[]; maxPriceCents?: number; dayMinutes?: () => ReturnType<typeof localDayMinutes> },
 ) {
-  const quote = await quoteSelection(tx, location.slug, items, !!options?.internalMode || !!options?.ignoreHiddenStarts);
+  const quote = await quoteSelection(tx, location.slug, items, !!options?.internalMode || !!options?.ignoreHiddenStarts, !!excludeId);
   const clock = localClock(location.timezone);
   const requestedDay = dateNumber(date);
   const today = dateNumber(clock(+now).date);

@@ -132,7 +132,7 @@ export default function WorkspacePage() {
         </nav>
         <div key={section} className="min-w-0 rise">
           {section === 'einrichtung' && <Onboarding ws={ws} perms={perms} onFinish={() => go('uebersicht')} />}
-          {section === 'uebersicht' && <div className="space-y-6">{perms.canEdit && <UpcomingAppointments organizationId={ws.id} />}<Overview ws={ws} perms={perms} go={go} /></div>}
+          {section === 'uebersicht' && <Overview ws={ws} perms={perms} go={go} />}
           {section === 'profil' && <ProfileSection ws={ws} perms={perms} />}
           {section === 'standorte' && <div className="space-y-6"><LocationsSection ws={ws} perms={perms} /><PublicationPanel ws={ws} perms={perms} />{perms.canEdit && <Link className="underline" href={`/unternehmen/${ws.id}?bereich=galerie`}>Galerie öffnen</Link>}</div>}
           {section === 'galerie' && perms.canEdit && <GalleryPanel ws={ws} />}
@@ -185,6 +185,7 @@ function Overview({ ws, perms, go }: { ws: BusinessWorkspace; perms: Perms; go: 
           </button>
         ))}
       </div>
+      {perms.canEdit && <UpcomingAppointments organizationId={ws.id} />}
       <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <Panel title="Profil" kicker="Öffentlicher Auftritt">
           <p className="text-muted-foreground">{ws.profile.description || 'Noch keine Beschreibung hinterlegt.'}</p>

@@ -206,6 +206,7 @@ export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel
             <Field id={`loc-${id}-city`} label="Stadt" className="sm:col-span-2"><input id={`loc-${id}-city`} value={f.city} maxLength={100} onChange={(e) => setF({ ...f, city: e.target.value })} placeholder="z. B. Essen" className={inputCls} data-testid="input-location-city" /></Field>
             <Field id={`loc-${id}-district`} label="Stadtteil" className="sm:col-span-2"><input id={`loc-${id}-district`} value={f.district} maxLength={100} onChange={(e) => setF({ ...f, district: e.target.value })} className={inputCls} data-testid="input-location-district" /></Field>
             {!!postalPlaces.data?.length && <Field id={`loc-${id}-postal-suggestions`} label="Ortsvorschläge aus dem BeautyHub-Katalog" className="sm:col-span-6">
+              <p className="mb-1 text-xs text-muted-foreground">Optional. Übernimmt Stadt und Stadtteil aus vorhandenen Katalogeinträgen. Du kannst beide Felder auch direkt eingeben.</p>
               <select id={`loc-${id}-postal-suggestions`} className={inputCls} value=""
                 onChange={(event) => {
                   const place = postalPlaces.data?.[Number(event.target.value)];
@@ -404,12 +405,12 @@ export function StaffSection({ ws, perms }: Props) {
 }
 
 /* ---------- Services ---------- */
-type VariantDraft = { id?: string; name: string; price: string; duration: string };
+type VariantDraft = { id?: string; isAddOn?: boolean; name: string; price: string; duration: string };
 type ServiceDraft = Omit<ServiceInput, 'priceCents' | 'variants'> & { price: string; variants: VariantDraft[] };
 const toDraft = (s?: ManagedService, locationId = ''): ServiceDraft => s ? {
   name: s.name, description: s.description, locationId: s.locationId, categoryId: s.categoryId ?? null, price: centsToEuro(s.priceCents), durationMinutes: s.durationMinutes,
   preparationMinutes: s.preparationMinutes, cleanupMinutes: s.cleanupMinutes, published: s.published, onlineBooking: s.onlineBooking, employeeIds: [...s.employeeIds],
-  variants: s.variants.map((v) => ({ id: v.id, name: v.name, price: centsToEuro(v.priceCents), duration: String(v.durationMinutes) })),
+  variants: s.variants.map((v) => ({ id: v.id, isAddOn: v.isAddOn, name: v.name, price: centsToEuro(v.priceCents), duration: String(v.durationMinutes) })),
 } : { name: '', description: '', locationId, categoryId: null, price: '', durationMinutes: 30, preparationMinutes: 0, cleanupMinutes: 0, published: true, onlineBooking: false, employeeIds: [], variants: [] };
 
 function ServiceForm({ ws, perms, service, onDone }: Props & { service?: ManagedService; onDone: () => void }) {
@@ -455,7 +456,7 @@ function ServiceForm({ ws, perms, service, onDone }: Props & { service?: Managed
       name: f.name.trim(), description: f.description, locationId: f.locationId, categoryId: f.categoryId || null, priceCents,
       durationMinutes: f.durationMinutes, preparationMinutes: f.preparationMinutes, cleanupMinutes: f.cleanupMinutes, published: f.published, onlineBooking: f.onlineBooking,
       employeeIds: f.employeeIds,
-      variants: f.variants.map((v) => ({ ...(v.id ? { id: v.id } : {}), name: v.name.trim(), priceCents: euroToCents(v.price), durationMinutes: Number(v.duration) })),
+      variants: f.variants.map((v) => ({ ...(v.id ? { id: v.id } : {}), name: v.name.trim(), isAddOn: v.isAddOn ?? false, priceCents: euroToCents(v.price), durationMinutes: Number(v.duration) })),
     };
     const h = { onSuccess: (w: BusinessWorkspace) => { sync(w); onDone(); }, onError: (e2: unknown) => setErr(errOf(e2)) };
     if (service) save.mutate({ organizationId: ws.id, serviceId: service.id, data }, h);
@@ -516,7 +517,7 @@ function ServiceForm({ ws, perms, service, onDone }: Props & { service?: Managed
       </fieldset>}
       <fieldset>
         <legend className="mb-2 text-sm font-medium">Leistungsvarianten (optional)</legend>
-        <p className="mb-2 text-sm text-muted-foreground">Varianten sind buchbare Optionen derselben Leistung, z. B. 45 oder 60 Minuten Massage zu unterschiedlichen Preisen.</p>
+        <p className="mb-2 text-sm text-muted-foreground">Eine Variante ersetzt Preis und Dauer. Bei einem Zusatz werden der eingegebene Aufpreis und die zusätzlichen Minuten zur Grundleistung addiert.</p>
         <div className="space-y-2">
           {f.variants.map((v, i) => (
             <div key={v.id ?? `n${i}`} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_6rem_6rem_auto]">
@@ -527,6 +528,8 @@ function ServiceForm({ ws, perms, service, onDone }: Props & { service?: Managed
               <label className="sr-only" htmlFor={`svc-${id}-v${i}-duration`}>Variante {i + 1} Dauer</label>
               <input id={`svc-${id}-v${i}-duration`} type="number" min={1} value={v.duration} onChange={(e) => setV(i, { duration: e.target.value })} placeholder="Min." className={inputCls} data-testid={`input-variant-duration-${i}`} />
               <button type="button" onClick={() => setF({ ...f, variants: f.variants.filter((_, j) => j !== i) })} className="rounded-full p-2 hover:bg-secondary" aria-label={`Variante ${i + 1} entfernen`} data-testid={`button-remove-variant-${i}`}><Trash2 className="h-4 w-4" /></button>
+              <label className="col-span-full flex items-center gap-2 text-sm"><input type="checkbox" checked={v.isAddOn ?? false}
+                onChange={(event) => setV(i, { isAddOn: event.target.checked })} /> Als Zusatz berechnen</label>
               {touched && variantErr[i] && <p className="col-span-full text-xs text-destructive">{variantErr[i]}</p>}
             </div>
           ))}

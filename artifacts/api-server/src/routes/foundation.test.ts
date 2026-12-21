@@ -80,7 +80,7 @@ describe("foundation API and real database persistence", () => {
     expect(res.body.services).toHaveLength(1);
     expect(res.body.services[0].priceCents).toBe(3200);
     expect(res.body.services[0].variants).toEqual([
-      { id: expect.any(String), name: "Langhaar", durationMinutes: 45, priceCents: 4200 },
+      { id: expect.any(String), name: "Langhaar", durationMinutes: 45, priceCents: 4200, isAddOn: false },
     ]);
     expect(res.body.openingHours).toEqual([]);
   });

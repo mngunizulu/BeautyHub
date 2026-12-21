@@ -5,7 +5,7 @@ import { auditEvents, db, locations, organizations, saasPlans, saasSubscriptions
 import { HttpError } from "../lib/http-error";
 import { input, uuid } from "../lib/input";
 
-import { effectiveSaasState, lockSaasOrganization, saasDay } from "../services/saas-subscriptions";
+import { applyDueSaasDowngrade, clearPendingSaasDowngrade, effectiveSaasState, lockSaasOrganization, saasDay } from "../services/saas-subscriptions";
 
 export const platformBusinessesRouter: IRouter = Router();
 // Foundation authentication and platform-role middleware protects this prefix.
@@ -50,14 +50,15 @@ platformBusinessesRouter.put(path + "/:id/plan-grants/:requestId", async (req, r
     }
     const [plan] = await tx.select({ code: saasPlans.code }).from(saasPlans).where(eq(saasPlans.code, planCode));
     if (!plan) throw new HttpError(404, "Tarif nicht gefunden.");
-    const [current] = await tx.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, orgId));
     const now = new Date();
+    const current = await applyDueSaasDowngrade(tx, orgId, now);
     const currentRank = planRank.findIndex((code) => code === current?.planCode);
     const active = current && ["active", "trial"].includes(effectiveSaasState(current, now));
     if (active && currentRank > planRank.indexOf(planCode)) throw new HttpError(409, "Ein höherer Tarif ist bereits aktiv.");
     const periodEndsAt = new Date(Math.max(+now + days * saasDay, active ? +current.periodEndsAt : 0));
+    await clearPendingSaasDowngrade(tx, current);
     await tx.insert(saasSubscriptions).values({ organizationId: orgId, planCode, state: "active", periodEndsAt })
-      .onConflictDoUpdate({ target: saasSubscriptions.organizationId, set: { planCode, state: "active", periodEndsAt } });
+      .onConflictDoUpdate({ target: saasSubscriptions.organizationId, set: { planCode, state: "active", periodEndsAt, cancelAtPeriodEnd: false, pendingPlanCode: null } });
     if (applyPlanRules) await tx.update(organizations).set({ keepsLegacyFeatures: false }).where(eq(organizations.id, orgId));
     await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id, targetId, action });
   });

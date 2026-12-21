@@ -36,7 +36,8 @@ export function SalonBooking({ business, bundle, removeBundle }: {
     if (!service) return [];
     const variant = service.variants?.find(({ id }) => id === variantId);
     return [{ name: service.name, variantName: variant?.name ?? null,
-      priceCents: variant?.priceCents ?? service.priceCents, durationMinutes: variant?.durationMinutes ?? service.durationMinutes }];
+      priceCents: variant?.isAddOn ? service.priceCents + variant.priceCents : variant?.priceCents ?? service.priceCents,
+      durationMinutes: variant?.isAddOn ? service.durationMinutes + variant.durationMinutes : variant?.durationMinutes ?? service.durationMinutes }];
   });
   if (domain.data?.domain === "business") return <p>{t("Für private Buchungen verwende bitte dein Privatkonto.", "Use your personal account to book appointments.")}</p>;
   if (auth.userId && !domain.data) return null;
@@ -65,7 +66,7 @@ export function SalonBooking({ business, bundle, removeBundle }: {
                 value={selected.variantId ?? ''} onChange={(e) => setItems(items.map((item) => item.serviceId === service.id
                   ? { serviceId: item.serviceId, variantId: e.target.value || undefined } : item))}>
                 <option value="">{t("Standard", "Standard")}</option>
-                {service.variants.map((variant) => <option key={variant.id} value={variant.id}>{variant.name} · {formatCents(variant.priceCents)}</option>)}
+                {service.variants.map((variant) => <option key={variant.id} value={variant.id}>{variant.name} · {variant.isAddOn ? '+' : ''}{formatCents(variant.priceCents)}</option>)}
               </select>
             )}
           </div>;

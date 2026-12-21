@@ -31,6 +31,7 @@ function businesses(query: z.infer<typeof filters>, limit: number, offset = 0) {
     id: organizations.id, name: organizations.name, firstPaymentPending: organizations.firstPaymentPending,
     demoAccessEndsAt: organizations.demoAccessEndsAt, demoActive: sql<boolean>`coalesce(${activeDemo}, false)`,
     plan: saasSubscriptions.planCode, subscriptionState: sql<string | null>`case
+      when ${saasSubscriptions.cancelAtPeriodEnd} and ${saasSubscriptions.periodEndsAt} <= now() then 'cancelled'
       when ${saasSubscriptions.state} <> 'cancelled' and ${saasSubscriptions.periodEndsAt} <= now() then 'expired'
       else ${saasSubscriptions.state} end`,
     invoiceId: oldest.id, dueOn: oldest.dueOn, invoiceReference: oldest.reference,

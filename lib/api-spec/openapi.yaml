@@ -3473,6 +3473,7 @@ components:
       type: object
       required: [id, name, priceCents, durationMinutes]
       properties:
+        isAddOn: { type: boolean }
         id: { type: string }
         name: { type: string }
         priceCents: { type: integer }
@@ -3766,6 +3767,7 @@ components:
       type: object
       required: [name, priceCents, durationMinutes]
       properties:
+        isAddOn: { type: boolean }
         id: { type: string, format: uuid }
         name: { type: string, minLength: 1, maxLength: 100 }
         priceCents: { type: integer, minimum: 0, maximum: 10000000 }

@@ -3,13 +3,14 @@ import type { RequestHandler } from "express";
 import { db, organizations, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { tenantId } from "../lib/input";
-import { effectiveSaasState } from "./saas-subscriptions";
+import { effectiveSaasState, effectiveSaasSubscription } from "./saas-subscriptions";
 
 const _featureNames = ["marketingCampaigns", "loyaltyProgram", "staffAnalytics", "advancedExports", "multiLocationAnalytics", "staffCrmDelegation", "advancedCrmFilters"] as const;
 type Feature = typeof _featureNames[number];
 type Subscription = typeof saasSubscriptions.$inferSelect;
 
 export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Subscription | null, demoAccessEndsAt?: Date | null) {
+  subscription = subscription ? effectiveSaasSubscription(subscription) : null;
   const state = subscription ? effectiveSaasState(subscription) : null;
   const included = Boolean(demoAccessEndsAt && demoAccessEndsAt > new Date()) || (state === "active" || state === "trial")
     && (subscription?.planCode === "professional" || subscription?.planCode === "enterprise");

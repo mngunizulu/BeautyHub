@@ -49,7 +49,7 @@ function hasPublicOffering(name?: string, maxPriceCents?: number) {
   const baseName = pattern === undefined ? sql`true` : sql`s.name ilike ${pattern}`;
   const variantName = pattern === undefined ? sql`true` : sql`(${baseName} or v.name ilike ${pattern})`;
   const basePrice = maxPriceCents === undefined ? sql`true` : sql`s.price_cents <= ${maxPriceCents}`;
-  const variantPrice = maxPriceCents === undefined ? sql`true` : sql`v.price_cents <= ${maxPriceCents}`;
+  const variantPrice = maxPriceCents === undefined ? sql`true` : sql`(v.price_cents + case when v.is_add_on then s.price_cents else 0 end) <= ${maxPriceCents}`;
   return sql`exists (
     select 1 from services s
     where s.location_id = ${locations.id} and s.published = true and s.archived = false
@@ -117,7 +117,8 @@ export async function findPublicBusiness(slug: string) {
   const [catalog, hours, variants, staff] = await Promise.all([
     db.select({
       id: services.id, name: services.name, description: services.description, groupName: serviceGroups.name,
-      durationMinutes: services.durationMinutes, priceCents: services.priceCents, onlineBooking: services.onlineBooking,
+      durationMinutes: services.durationMinutes, priceCents: services.priceCents,
+      onlineBooking: sql<boolean>`(${services.onlineBooking} and (${locations.newBookingsBlockedAt} is null or ${locations.newBookingsBlockedAt} > now()))`,
       photoId: galleryPhotos.id, photoAlt: galleryPhotos.alt,
     }).from(services).innerJoin(locations, eq(locations.id, services.locationId))
       .leftJoin(galleryPhotos, and(eq(services.photoId, galleryPhotos.id), eq(services.locationId, galleryPhotos.locationId)))
@@ -126,7 +127,7 @@ export async function findPublicBusiness(slug: string) {
       .from(openingHours).where(eq(openingHours.locationId, business.id)).orderBy(asc(openingHours.weekday)),
     db.select({
       serviceId: serviceVariants.serviceId, id: serviceVariants.id, name: serviceVariants.name,
-      priceCents: serviceVariants.priceCents, durationMinutes: serviceVariants.durationMinutes,
+      priceCents: serviceVariants.priceCents, durationMinutes: serviceVariants.durationMinutes, isAddOn: serviceVariants.isAddOn,
     }).from(serviceVariants).innerJoin(services, eq(serviceVariants.serviceId, services.id))
       .where(and(eq(services.locationId, business.id), eq(services.published, true),
         eq(services.archived, false), eq(serviceVariants.archived, false)))

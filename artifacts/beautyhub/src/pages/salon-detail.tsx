@@ -93,7 +93,7 @@ export default function SalonDetail() {
                           {!!s.variants?.length && <ul className="mt-3 space-y-1 text-sm">
                             {s.variants.map((variant) => (
                               <li key={variant.id}>
-                                {variant.name} · {formatDuration(variant.durationMinutes)} · {formatCents(variant.priceCents)}
+                                {variant.name} · {variant.isAddOn ? '+' : ''}{formatDuration(variant.durationMinutes)} · {variant.isAddOn ? '+' : ''}{formatCents(variant.priceCents)}
                               </li>
                             ))}
                           </ul>}
