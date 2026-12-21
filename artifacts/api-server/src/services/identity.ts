@@ -12,7 +12,7 @@ export async function lockProviderIdentity(tx: BookingTransaction, digest: strin
 }
 
 export async function synchronizeIdentity(trusted: {
-  externalIdentityId: string; email: string; emailVerified: boolean; displayName: string; managedBusinessMarker?: unknown;
+  externalIdentityId: string; email: string; emailVerified: boolean; displayName: string; managedBusinessMarker?: unknown; acceptedCustomerTermsVersion?: string;
 }): Promise<User | undefined> {
   return db.transaction(async (tx) => {
     const digest = providerIdentityDigest(trusted.externalIdentityId);
@@ -23,7 +23,7 @@ export async function synchronizeIdentity(trusted: {
     const [erased] = await tx.select({ digest: erasedTestIdentities.providerDigest }).from(erasedTestIdentities)
       .where(eq(erasedTestIdentities.providerDigest, digest));
     if (erased) return undefined;
-    const { managedBusinessMarker, ...profile } = trusted;
+    const { managedBusinessMarker, acceptedCustomerTermsVersion, ...profile } = trusted;
     const email = trusted.email.toLowerCase().trim();
     let accountDomain: "consumer" | "business" = "consumer";
     if (managedBusinessMarker !== undefined) {
@@ -43,6 +43,8 @@ export async function synchronizeIdentity(trusted: {
     }
     const [user] = await tx.insert(users).values({
       ...profile, accountDomain, email,
+      customerTermsVersion: acceptedCustomerTermsVersion,
+      customerTermsAcceptedAt: acceptedCustomerTermsVersion ? new Date() : undefined,
     }).onConflictDoNothing({ target: users.externalIdentityId }).returning();
     if (user) return user;
     const [existing] = await tx.select().from(users).where(eq(users.externalIdentityId, trusted.externalIdentityId));

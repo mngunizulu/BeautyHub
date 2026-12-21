@@ -4,7 +4,7 @@ import { useLanguage } from '@/lib/language';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'wouter';
 import { useClerk } from '@clerk/react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, Building2, CreditCard, Download, ExternalLink, ShieldAlert } from 'lucide-react';
 import {
   useGetMyProfile, getGetMyProfileQueryKey, useUpdateMyProfile, exportMyData,
@@ -19,7 +19,8 @@ import { LoyaltyBalances } from '@/components/loyalty';
 import { BusinessMarketingPreferences } from '@/components/marketing';
 import { AccountBookings } from '@/components/booking';
 import { FavoritesPanel } from '@/components/favorites';
-import { AuthSkeleton } from '@/lib/auth';
+import { AuthSkeleton, basePath } from '@/lib/auth';
+import { getBookingData, sendBookingData } from '@/lib/booking';
 import { errorText, roleLabel } from '@/lib/api';
 
 export default function AccountPage() {
@@ -31,16 +32,7 @@ export default function AccountPage() {
     const title = t("Konto konnte nicht geladen werden.", "Could not load your account.");
     const code = (profile.error as { data?: { code?: string } } | null)?.data?.code;
     if (code === "LEGAL_ACCEPTANCE_REQUIRED") {
-      return <div className="mx-auto max-w-3xl px-5 pt-12">
-        <div role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/5 p-8">
-          <h1 className="font-display text-2xl">{t("AGB-Zustimmung fehlt", "Terms acceptance required")}</h1>
-          <p className="mt-2">{t(
-            "Für dein Privatkonto wurde noch keine Zustimmung zu den AGB erfasst. Wenn dir bei der Registrierung keine Zustimmung angezeigt wurde, wende dich bitte an BeautyHub.",
-            "BeautyHub has no record that you accepted the customer terms. If you did not see a consent checkbox during sign-up, please contact BeautyHub.",
-          )}</p>
-          <button type="button" className="mt-4 underline" onClick={() => profile.refetch()}>{t("Erneut prüfen", "Check again")}</button>
-        </div>
-      </div>;
+      return <CustomerTermsRecovery onAccepted={async () => { await Promise.all([profile.refetch(), domain.refetch()]); }} />;
     }
     return <div className="mx-auto max-w-3xl px-5 pt-12"><ErrorState title={title} onRetry={() => profile.refetch()} /></div>;
   }
@@ -77,6 +69,48 @@ export default function AccountPage() {
       </div>
     </div>
   );
+}
+
+type CustomerTerms = { version: string; termsPath: string; privacyPath: string };
+
+function CustomerTermsRecovery({ onAccepted }: { onAccepted: () => Promise<void> }) {
+  const { t } = useLanguage();
+  const [acceptedVersion, setAcceptedVersion] = useState<string>();
+  const terms = useQuery({
+    queryKey: ['customer-terms'],
+    queryFn: ({ signal }) => getBookingData<{ documents: CustomerTerms | null }>('/api/customer-terms', signal),
+    retry: false,
+  });
+  const acceptance = useMutation({
+    mutationFn: (version: string) => sendBookingData<void>('/api/me/customer-terms', { version, accepted: true }),
+    onSuccess: onAccepted,
+  });
+  const documents = terms.data?.documents;
+  return <div className="mx-auto max-w-3xl px-5 pt-12">
+    <section className="space-y-4 rounded-2xl border border-border bg-card p-6 sm:p-8" aria-labelledby="customer-terms-heading">
+      <h1 id="customer-terms-heading" className="font-display text-2xl">{t('AGB-Zustimmung fehlt', 'Terms acceptance required')}</h1>
+      {terms.isPending && <p role="status">{t('Dokumente werden geladen …', 'Loading documents …')}</p>}
+      {terms.isError && <p role="alert">{t('Die Dokumente konnten nicht geladen werden.', 'Could not load the documents.')} <button type="button" className="underline" onClick={() => terms.refetch()}>{t('Erneut laden', 'Reload')}</button></p>}
+      {terms.isSuccess && !documents && <p>{t('Die Privatkunden-AGB sind noch nicht freigegeben. Die Zustimmung ist möglich, sobald BeautyHub sie veröffentlicht.', 'The customer terms are awaiting approval. You can accept them here once BeautyHub publishes them.')}</p>}
+      {documents && <form className="space-y-4" onSubmit={(event) => {
+        event.preventDefault();
+        if (acceptedVersion === documents.version && !acceptance.isPending) acceptance.mutate(documents.version);
+      }}>
+        <p>{t('Lies die Dokumente, um dein bestehendes Privatkonto weiter zu nutzen.', 'Review these documents to continue using your existing customer account.')}</p>
+        <div className="flex flex-wrap gap-4">
+          <a className="underline" href={basePath + documents.termsPath} target="_blank" rel="noopener">{t('Privatkunden-AGB', 'Customer terms')}</a>
+          <a className="underline" href={basePath + documents.privacyPath} target="_blank" rel="noopener">{t('Datenschutzerklärung', 'Privacy notice')}</a>
+        </div>
+        <Check id="accept-customer-terms" label={t('Ich akzeptiere die Privatkunden-AGB.', 'I accept the customer terms.')}
+          checked={acceptedVersion === documents.version} onChange={(checked) => setAcceptedVersion(checked ? documents.version : undefined)}
+          disabled={acceptance.isPending} />
+        <PrimaryButton testId="button-accept-customer-terms" disabled={acceptedVersion !== documents.version} pending={acceptance.isPending}>
+          {t('Zustimmen und weiter', 'Accept and continue')}
+        </PrimaryButton>
+        <FormStatus error={acceptance.error ? errorText(acceptance.error) : null} />
+      </form>}
+    </section>
+  </div>;
 }
 
 function ProfileForm() {

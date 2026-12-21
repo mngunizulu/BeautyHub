@@ -11,7 +11,11 @@ export function stripBase(path: string): string {
   return basePath && path.startsWith(basePath) ? path.slice(basePath.length) || '/' : path;
 }
 
+const clerkAuthCard = 'bg-card rounded-[1.5rem] w-[440px] max-w-full overflow-hidden border border-border shadow-[0_30px_60px_-35px_hsl(332_45%_26%/.55)]';
+
 export const clerkAppearance = {
+  signIn: { elements: { cardBox: clerkAuthCard } },
+  signUp: { elements: { cardBox: clerkAuthCard } },
   theme: shadcn,
   cssLayerName: 'clerk',
   options: {
@@ -33,7 +37,7 @@ export const clerkAppearance = {
   },
   elements: {
     rootBox: 'w-full flex justify-center',
-    cardBox: 'bg-card rounded-[1.5rem] w-[440px] max-w-full overflow-hidden border border-border shadow-[0_30px_60px_-35px_hsl(332_45%_26%/.55)]',
+    cardBox: 'bg-card rounded-[1.5rem] max-w-full border border-border shadow-[0_30px_60px_-35px_hsl(332_45%_26%/.55)]',
     card: '!shadow-none !border-0 !bg-transparent !rounded-none',
     footer: '!shadow-none !border-0 !bg-transparent !rounded-none',
     headerTitle: 'font-display text-3xl text-foreground',

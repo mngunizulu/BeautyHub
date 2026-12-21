@@ -22,6 +22,30 @@ router.get("/me", async (req, res) => {
   if (!user) throw new HttpError(401, "Bitte melde dich an.", "AUTHENTICATION_REQUIRED");
   res.json(GetMyProfileResponse.parse(publicProfile(user)));
 });
+const previewTerms = {
+  version: "preview-0.1",
+  termsPath: "/agb-preview-v0-1.html",
+  privacyPath: "/datenschutz-preview-v0-1.html",
+};
+
+router.get("/customer-terms", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ documents: process.env.BEAUTYHUB_APPROVED_PREVIEW_TERMS === previewTerms.version ? previewTerms : null });
+});
+
+router.post("/me/customer-terms", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (process.env.BEAUTYHUB_APPROVED_PREVIEW_TERMS !== previewTerms.version)
+    throw new HttpError(409, "Die Privatkunden-AGB sind noch nicht freigegeben.", "TERMS_UNAVAILABLE");
+  const { version } = input(z.strictObject({ version: z.string().max(40), accepted: z.literal(true) }), req.body);
+  if (version !== previewTerms.version)
+    throw new HttpError(409, "Die AGB haben sich geändert. Bitte lade die Seite neu.", "TERMS_VERSION_CHANGED");
+  const user = await loadIdentity(req, { acceptedCustomerTermsVersion: version });
+  if (!user || user.accountDomain !== "consumer")
+    throw new HttpError(403, "Ein verifiziertes Privatkonto ist erforderlich.", "ACCOUNT_DOMAIN_REQUIRED");
+  res.status(204).end();
+});
+
 router.use("/me", requireAuthentication);
 router.patch("/me", async (req, res): Promise<void> => {
   const data = input(UpdateMyProfileBody.strict(), req.body);

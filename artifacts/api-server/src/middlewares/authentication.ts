@@ -13,7 +13,7 @@ declare global {
   }
 }
 
-export async function loadIdentity(req: Request, { refreshProfile = false, provision = true } = {}): Promise<User | undefined> {
+export async function loadIdentity(req: Request, { refreshProfile = false, provision = true, acceptedCustomerTermsVersion }: { refreshProfile?: boolean; provision?: boolean; acceptedCustomerTermsVersion?: string } = {}): Promise<User | undefined> {
   if (req.identity && !refreshProfile) return req.identity;
   const auth = getAuth(req);
   const providerId = auth?.sessionClaims?.userId || auth?.userId;
@@ -38,14 +38,15 @@ export async function loadIdentity(req: Request, { refreshProfile = false, provi
     return req.identity;
   }
   if (!primaryEmail || primaryEmail.verification?.status !== "verified") return undefined;
-  if (providerUser.legalAcceptedAt == null && !providerUser.publicMetadata?.beautyhubBusinessInvitation) {
-    throw new HttpError(403, "Bitte bestätige die Privatkunden-AGB im Clerk-Registrierungsdialog.", "LEGAL_ACCEPTANCE_REQUIRED");
+  if (acceptedCustomerTermsVersion && providerUser.publicMetadata?.beautyhubBusinessInvitation) return undefined;
+  if (!acceptedCustomerTermsVersion && providerUser.legalAcceptedAt == null && !providerUser.publicMetadata?.beautyhubBusinessInvitation) {
+    throw new HttpError(403, "Bitte bestätige die Privatkunden-AGB unter Mein Konto.", "LEGAL_ACCEPTANCE_REQUIRED");
   }
   if (providerUser.publicMetadata?.beautyhubBusinessInvitation && !providerUser.passwordEnabled) {
     throw new HttpError(403, "Bitte richte das Passwort für dein Geschäftskonto in Clerk ein.", "BUSINESS_PASSWORD_REQUIRED");
   }
   req.identity = await synchronizeIdentity({
-    externalIdentityId: providerId,
+    externalIdentityId: providerId, acceptedCustomerTermsVersion,
     managedBusinessMarker: providerUser.publicMetadata?.beautyhubBusinessInvitation,
     email: primaryEmail?.emailAddress ?? "",
     emailVerified: primaryEmail?.verification?.status === "verified",

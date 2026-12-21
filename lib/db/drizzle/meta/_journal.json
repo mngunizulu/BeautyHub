@@ -547,6 +547,13 @@
       "when": 1797788752575,
       "tag": "0077_platform_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1797845320551,
+      "tag": "0078_customer_terms_acceptance",
+      "breakpoints": true
     }
   ]
 }

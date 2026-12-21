@@ -15,6 +15,8 @@ export const users = pgTable("users", {
   bookingEmailsEnabled: boolean("booking_emails_enabled").notNull().default(true),
   emailLanguage: text("email_language", { enum: ["de", "en"] }).notNull().default("de"),
   emailNotifications: boolean("email_notifications").notNull().default(true),
+  customerTermsVersion: text("customer_terms_version"),
+  customerTermsAcceptedAt: timestamp("customer_terms_accepted_at", { withTimezone: true }),
   marketingConsent: boolean("marketing_consent").notNull().default(false),
   deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
   isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),

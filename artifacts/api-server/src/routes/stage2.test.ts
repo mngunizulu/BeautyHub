@@ -123,6 +123,41 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       await db.delete(users).where(eq(users.externalIdentityId, providerId));
     }
   });
+  it("recovers a verified customer account through explicit approval of the preview terms", async () => {
+    const providerId = "qa-terms-recovery-" + suffix;
+    const endpoint = "/api/me/customer-terms";
+    const consent = { accepted: true, version: "preview-0.1" };
+    const previousVersion = process.env.BEAUTYHUB_APPROVED_PREVIEW_TERMS;
+    missingTerms.add(providerId);
+    try {
+      delete process.env.BEAUTYHUB_APPROVED_PREVIEW_TERMS;
+      expect((await request(app).get("/api/customer-terms")).body).toEqual({ documents: null });
+      expect((await authed("post", endpoint, providerId).send(consent)).status).toBe(409);
+      process.env.BEAUTYHUB_APPROVED_PREVIEW_TERMS = consent.version;
+      expect((await request(app).get("/api/customer-terms")).body.documents).toMatchObject({ version: consent.version });
+      expect((await request(app).post(endpoint).send(consent)).status).toBe(403);
+      expect((await authed("post", endpoint, providerId).send({ ...consent, accepted: false })).status).toBe(400);
+      expect((await authed("post", endpoint, providerId).send({ ...consent, version: "old" })).status).toBe(409);
+      expect(await db.select().from(users).where(eq(users.externalIdentityId, providerId))).toEqual([]);
+
+      const results = await Promise.all([1, 2].map(() => authed("post", endpoint, providerId).send(consent)));
+      expect(results.map(({ status }) => status)).toEqual([204, 204]);
+      const [customer] = await db.select().from(users).where(eq(users.externalIdentityId, providerId));
+      expect(customer).toMatchObject({
+        accountDomain: "consumer", emailVerified: true, customerTermsVersion: consent.version, customerTermsAcceptedAt: expect.any(Date),
+      });
+      expect((await authed("get", "/api/me", providerId)).body.id).toBe(customer!.id);
+      expect((await authed("post", "/api/businesses/terms-fixture/bookings", providerId).send({})).status).toBe(400);
+      expect((await authed("post", endpoint, providerId).send(consent)).status).toBe(204);
+      const [retried] = await db.select().from(users).where(eq(users.externalIdentityId, providerId));
+      expect(retried?.customerTermsAcceptedAt).toEqual(customer?.customerTermsAcceptedAt);
+    } finally {
+      if (previousVersion === undefined) delete process.env.BEAUTYHUB_APPROVED_PREVIEW_TERMS;
+      else process.env.BEAUTYHUB_APPROVED_PREVIEW_TERMS = previousVersion;
+      missingTerms.delete(providerId);
+      await db.delete(users).where(eq(users.externalIdentityId, providerId));
+    }
+  });
   it("provisions a stable database identity once across returning sessions", async () => {
     const first = await authed("get", "/api/me");
     const second = await authed("get", "/api/me");
