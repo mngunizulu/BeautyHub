@@ -2554,20 +2554,29 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await db.select().from(businessApplications).where(eq(businessApplications.id, id)))[0]!.status).toBe("received");
       const deliveries = await Promise.all([send("actions", invitation), send("actions", invitation)]);
       expect(deliveries.map((response) => response.status)).toEqual([200, 200]);
+      expect(deliveries.map((response) => response.body.invitationPath).filter(Boolean)).toHaveLength(1);
       expect(await readdir(directory)).toEqual([invitation.requestId + ".json"]);
       const mail = JSON.parse(readFileSync(join(directory, invitation.requestId + ".json"), "utf8"));
       expect(mail.text).toMatch(/vollantrag#[A-Za-z0-9_-]{43}/);
       expect(mail.subject).toBe(preview.body.subject);
       const followUp = { action: "reject", language: "de", note: "<Prüfvermerk>", requestId: randomUUID() };
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "resend");
-      expect((await send("actions", followUp)).status).toBe(503);
+      const manual = { ...invitation, requestId: randomUUID() };
+      const manualResult = await send("actions", manual);
+      expect(manualResult.status).toBe(200);
+      expect(manualResult.headers["cache-control"]).toContain("no-store");
+      expect(manualResult.body).toMatchObject({ status: "invited", delivery: "manual" });
+      expect(manualResult.body.invitationPath).toMatch(/^\/betriebsantrag\/vollantrag#[A-Za-z0-9_-]{43}$/);
+      expect(manualResult.body.invitationPath).not.toEqual(deliveries.find((response) => response.body.invitationPath)?.body.invitationPath);
+      expect((await send("actions", manual)).body).not.toHaveProperty("invitationPath");
+      expect(await readdir(directory)).toEqual([invitation.requestId + ".json"]);
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
       expect((await send("actions", followUp)).body).toMatchObject({ status: "rejected", delivery: "captured" });
       const second = JSON.parse(readFileSync(join(directory, followUp.requestId + ".json"), "utf8"));
       expect(second.subject).toBe("BeautyHub · Entscheidung zum Betriebsantrag");
       expect(second.html).toContain("&lt;Prüfvermerk&gt;");
       const detail = await authed("get", prefix + "/" + id, reviewer!.providerId);
-      expect(detail.body.timeline).toHaveLength(2);
+      expect(detail.body.timeline).toHaveLength(3);
       expect(detail.body.timeline).toEqual(expect.arrayContaining([expect.objectContaining({
         platformStaffId: reviewer!.id, id: invitation.requestId, mailTemplate: "invite:en:v1", mailDelivery: "captured",
       })]));

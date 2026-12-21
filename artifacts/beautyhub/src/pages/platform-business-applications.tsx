@@ -126,7 +126,7 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
     {payment && <p className="mb-3 break-words text-sm">Stripe-Testzahlung · {payment.planCode} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(payment.amountCents / 100)} · {payment.method === 'card' ? 'Karte' : 'SEPA'} · {payment.status}<br />{payment.providerIntentId ?? payment.id}</p>}
     {!!options.length && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!internal || preview.data) change.mutate(); }}>
       <Field id="intake-action" label="Nächster Schritt"><select id="intake-action" className={inputCls} value={action} onChange={(e) => { change.reset(); preview.reset(); setAction(e.target.value); }} required>
-        <option value="">Bitte wählen</option>{options.map((key) => <option key={key} value={key}>{internal && key === "invite" && row.status === "invited" ? "Einladung erneut senden" : actions[key]}</option>)}
+        <option value="">Bitte wählen</option>{options.map((key) => <option key={key} value={key}>{internal && key === "invite" && row.status === "invited" ? "Neuen Einladungslink erstellen" : actions[key]}</option>)}
       </select></Field>
       <Field id="intake-note" label={action === 'reject' || action === 'request_changes' ? 'Begründung (erforderlich)' : 'Vermerk (optional)'}>
         <textarea id="intake-note" className={inputCls} value={note} onChange={(e) => { setNote(e.target.value); preview.reset(); }} maxLength={1000}
@@ -153,11 +153,12 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
           <p className="whitespace-pre-wrap">{preview.data.text}</p>
         </div>}
       </>}
-      <PrimaryButton pending={change.isPending} disabled={!action || internal && !preview.data} testId="apply-business-application-action">{internal ? 'Aktion bestätigen und E-Mail aufzeichnen' : 'Aktion bestätigen'}</PrimaryButton>
+      <PrimaryButton pending={change.isPending} disabled={!action || internal && !preview.data} testId="apply-business-application-action">{action === 'invite' ? 'Einladungslink erstellen' : 'Aktion bestätigen'}</PrimaryButton>
     </form>}
     <FormStatus error={change.error ? errorText(change.error) : undefined} />
+    {internal && change.data?.delivery === 'manual' && !invitation && <p role="status">Aktion gespeichert. Es wurde keine E-Mail versendet.</p>}
     {invitation && <div className="mt-3 space-y-2" role="status">
-      <p>{change.data?.delivery === 'sent' ? 'Einladung per E-Mail versendet.' : change.data?.delivery === 'failed' ? 'E-Mail-Versand fehlgeschlagen. Link manuell weitergeben.' : 'Link manuell an die eingeladene Adresse weitergeben.'}</p>
+      <p>{change.data?.delivery === 'sent' ? 'Einladung per E-Mail versendet.' : change.data?.delivery === 'failed' ? 'E-Mail konnte nicht verarbeitet werden. Link manuell weitergeben.' : 'Link kopieren und nur an die eingeladene Adresse weitergeben.'}</p>
       <Field id="intake-link" label="Einmallink (72 Stunden gültig)"><input id="intake-link" className={inputCls} readOnly value={invitation}
         onFocus={(event) => event.currentTarget.select()} /></Field>
     </div>}

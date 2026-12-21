@@ -196,7 +196,7 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
   if (staffId && (!mailAction || !requestId))
     throw new HttpError(400, "Für diese Aktion sind eine E-Mail-Vorlage und eine Vorgangs-ID erforderlich.");
   const capture = staffId && process.env.BEAUTYHUB_BOOKING_EMAIL_MODE === "capture" ? configuredBookingEmailProvider() : undefined;
-  if (staffId && !capture) throw new HttpError(503, "Interner Versand ist nur im lokalen Aufzeichnungsmodus verfügbar.");
+  res.setHeader("Cache-Control", "no-store");
   let verified: { userId: string; email: string } | undefined;
   if (action === "approve") {
     const [candidate] = await db.select({ id: users.id, provider: users.externalIdentityId }).from(applications)
@@ -275,24 +275,29 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
       invitationHash: token ? digest(token) : null, invitationExpiresAt: token ? new Date(Date.now() + 72 * 3600000) : null }).where(eq(applications.id, id));
     if (staffId && requestId) {
       await tx.insert(events).values({ id: requestId, applicationId: id, platformStaffId: staffId, action,
-        fromStatus: row.status, toStatus: status, note, mailTemplate: template, mailDelivery: "pending" });
+        fromStatus: row.status, toStatus: status, note, mailTemplate: template, mailDelivery: capture ? "pending" : "manual" });
       return { status, organizationId, eventId: requestId, token, contactEmail, businessName: row.businessName };
     }
     const eventId = await append(tx, id, actorId, action, row.status, status, note);
     return { status, organizationId, token, eventId, contactEmail };
   });
-  if (staffId && mailAction && capture) {
+  if (staffId && mailAction) {
     if (!("businessName" in result) || !result.businessName || !result.eventId || !result.contactEmail) {
       res.json(result); return;
     }
     const { token, contactEmail, businessName, eventId, status, organizationId } = result;
+    const invitationPath = token ? "/betriebsantrag/vollantrag#" + token : undefined;
+    if (!capture) {
+      res.json({ status, organizationId, eventId, invitationPath, delivery: "manual" });
+      return;
+    }
     let delivery: "captured" | "failed" = "captured";
     try {
-      const link = token ? new URL("/betriebsantrag/vollantrag#" + token, process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL).href : undefined;
+      const link = invitationPath ? new URL(invitationPath, process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL).href : undefined;
       await capture(eventId, { to: contactEmail, calendar: "", ...renderApplicationMail(mailAction, mailLanguage, businessName, note, link) });
     } catch { delivery = "failed"; }
     await db.update(events).set({ mailDelivery: delivery }).where(eq(events.id, eventId));
-    res.json({ status, organizationId, eventId, delivery });
+    res.json({ status, organizationId, eventId, invitationPath, delivery });
     return;
   }
   const { token, contactEmail, ...outcome } = result;
