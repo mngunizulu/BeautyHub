@@ -21,6 +21,7 @@ import {
 } from "@workspace/db";
 import app from "../app";
 import { recordBookingEvent } from "../services/booking-notifications";
+import { formatBookingEmailRange } from "../services/booking-notifications";
 import { captureBookingEmails, configuredBookingEmailProvider, deliverNextBookingEmail } from "../services/booking-email-delivery";
 
 // Only the external identity boundary is mocked; real app authz/routes/DB are used.
@@ -483,6 +484,58 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           .set("Stripe-Signature", "t=" + replayTime + ",v1=" + replaySignature).send(replayBody)).status).toBe(204);
         expect(await runNextTestRenewal()).toBe(false);
         expect(requests).toBe(1);
+        if (method === "sepa_debit") {
+          const recovery = "/api/organizations/" + approvedId + "/saas/renewal";
+          const setupRequest = { requestId: randomUUID(), renewalId: renewal!.id, expectedAmountCents: 3999,
+            method: "card", authorizeRetryAndRenewals: true };
+          const failedIntent = renewalIntent!;
+          let oldCancelled = false;
+          let retryRequests = 0;
+          const checkout = { id: "cs_test_Recovery", livemode: false, mode: "setup", status: "complete", customer,
+            setup_intent: "seti_Recovery", url: "https://checkout.stripe.com/c/pay/cs_test_Recovery",
+            metadata: { renewal: renewal!.id, previous_intent: failedIntent.id, authorised_method: "card" } };
+          mock.mockImplementation(async (resource, options) => {
+            const endpoint = new URL(String(resource)).pathname;
+            if (endpoint === "/v1/checkout/sessions" || endpoint.endsWith("/" + checkout.id)) return Response.json(checkout);
+            if (endpoint.endsWith("/seti_Recovery")) return Response.json({ id: "seti_Recovery", livemode: false, customer,
+              status: "succeeded", payment_method: "pm_Recovery", usage: "off_session" });
+            if (endpoint.endsWith("/pm_Recovery")) return Response.json({ id: "pm_Recovery", livemode: false, customer, type: "card" });
+            if (endpoint.endsWith("/" + failedIntent.id + "/cancel")) {
+              oldCancelled = true;
+              return Response.json({ ...failedIntent, status: "canceled" });
+            }
+            if (endpoint.endsWith("/" + failedIntent.id)) return Response.json(oldCancelled ? { ...failedIntent, status: "canceled" } : failedIntent);
+            if (endpoint === "/v1/payment_intents") {
+              expect(oldCancelled).toBe(true);
+              const params = new URLSearchParams(String(options?.body));
+              expect(params.get("payment_method")).toBe("pm_Recovery");
+              const attempt = params.get("metadata[beautyhub_payment]")!;
+              expect(attempt).not.toBe(renewal!.id);
+              expect(new Headers(options?.headers).get("Idempotency-Key")).toBe("beautyhub-test-renewal-" + attempt);
+              retryRequests++;
+              return Response.json({ ...canonical(), id: "pi_Recovery", metadata: { beautyhub_payment: attempt } });
+            }
+            throw new Error("Unexpected recovery Stripe route");
+          });
+          expect((await authed("post", recovery + "/setup", outsider).set(ip).send(setupRequest)).status).toBe(403);
+          expect((await authed("post", recovery + "/setup", actor).set(ip).send({ ...setupRequest, expectedAmountCents: 1 })).status).toBe(409);
+          expect((await authed("post", recovery + "/setup", actor).set(ip).send(setupRequest)).body).toMatchObject({ url: checkout.url });
+          const complete = () => authed("post", recovery + "/complete", actor).set(ip).send({ sessionId: checkout.id });
+          expect((await Promise.all([complete(), complete()])).map(({ status }) => status)).toEqual([204, 204]);
+          const oldEvent = JSON.stringify({ livemode: false, type: "payment_intent.canceled", data: { object: failedIntent } });
+          const now = Math.floor(Date.now() / 1000);
+          const signature = createHmac("sha256", secret).update(now + "." + oldEvent).digest("hex");
+          expect((await request(app).post(webhook).set(ip).set("Content-Type", "application/json")
+            .set("Stripe-Signature", "t=" + now + ",v1=" + signature).send(oldEvent)).status).toBe(204);
+          expect((await Promise.all([runNextTestRenewal(), runNextTestRenewal()])).sort()).toEqual([false, true]);
+          expect((await complete()).status).toBe(204);
+          expect(await runNextTestRenewal()).toBe(false);
+          expect(retryRequests).toBe(1);
+          const [settled] = await db.select().from(businessTestRenewals).where(eq(businessTestRenewals.id, renewal!.id));
+          expect(settled).toMatchObject({ status: "paid", providerIntentId: "pi_Recovery" });
+          const [extended] = await db.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, approvedId));
+          expect(+extended!.periodEndsAt).toBeGreaterThan(+dueAt);
+        }
       }
       expect(await db.select().from(saasSubscriptions).where(inArray(saasSubscriptions.organizationId, [orgId, otherOrg]))).toEqual(snapshots);
       vi.stubEnv("BEAUTYHUB_STRIPE_TEST_SECRET_KEY", "sk_live_beautyhub_fixture");
@@ -645,8 +698,8 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const request = send.mock.calls[0]!;
       expect(request[0]).toBe("https://api.resend.com/emails");
       expect(JSON.parse(String(request[1].body))).toEqual({
-        from: "BeautyHub Test <onboarding@resend.dev>", to: ["delivered@resend.dev"],
-        subject: "BeautyHub Versandtest", text: "Synthetische Testnachricht aus BeautyHub.",
+        from: "Bookity Test <onboarding@resend.dev>", to: ["delivered@resend.dev"],
+        subject: "Bookity Versandtest", text: "Synthetische Testnachricht aus Bookity.",
       });
     } finally {
       vi.unstubAllEnvs();
@@ -1022,7 +1075,15 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const confirmation = notifications[0]!.notification;
       expect(confirmation.payload.subject).toContain("Termin bestätigt");
       expect(confirmation.payload.to).toBe(owner + "@example.com");
+      expect(confirmation.payload.text).toMatch(/^Bookity\n\nTermin bestätigt/);
+      expect(confirmation.payload.html).toContain("<strong>Bookity</strong>");
       expect(confirmation.payload.text).toContain("Second professional");
+      expect(formatBookingEmailRange(new Date("2026-12-24T15:30:00Z"), new Date("2026-12-24T16:15:00Z"), "de", "Europe/Berlin"))
+        .toBe("Donnerstag, 24. Dezember 2026 um 16:30 bis 17:15");
+      expect(formatBookingEmailRange(new Date("2026-12-24T22:30:00Z"), new Date("2026-12-24T23:15:00Z"), "de", "Europe/Berlin"))
+        .toBe("Donnerstag, 24. Dezember 2026 um 23:30 bis Freitag, 25. Dezember 2026 um 00:15");
+      const english = formatBookingEmailRange(new Date("2026-12-24T15:30:00Z"), new Date("2026-12-24T16:15:00Z"), "en", "Europe/Berlin");
+      expect(english).toMatch(/^Thursday, 24 December 2026.*16:30 to 17:15$/);
       expect(confirmation.payload.text).toContain("90,00");
       expect(confirmation.payload.html).toContain("http://localhost:18082/konto");
       expect(confirmation.payload.calendar).toContain("SEQUENCE:0");
@@ -2667,7 +2728,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const send = (route: string, payload: object) => authed("post", prefix + "/" + id + "/" + route, reviewer!.providerId).send(payload);
       const invitation = { action: "invite", language: "en", note: "Local preview", requestId: randomUUID() };
       const preview = await send("mail-preview", { action: invitation.action, language: invitation.language, note: invitation.note });
-      expect(preview.body).toMatchObject({ to: "ops-mail@example.invalid", version: "1", subject: "BeautyHub · Business application invitation" });
+      expect(preview.body).toMatchObject({ to: "ops-mail@example.invalid", version: "1", subject: "Bookity · Business application invitation" });
       expect(preview.body.text).toContain("[Invitation link]");
       expect(await readdir(directory)).toEqual([]);
       expect((await db.select().from(businessApplications).where(eq(businessApplications.id, id)))[0]!.status).toBe("received");
@@ -2692,7 +2753,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
       expect((await send("actions", followUp)).body).toMatchObject({ status: "rejected", delivery: "captured" });
       const second = JSON.parse(readFileSync(join(directory, followUp.requestId + ".json"), "utf8"));
-      expect(second.subject).toBe("BeautyHub · Entscheidung zum Betriebsantrag");
+      expect(second.subject).toBe("Bookity · Entscheidung zum Betriebsantrag");
       expect(second.html).toContain("&lt;Prüfvermerk&gt;");
       const detail = await authed("get", prefix + "/" + id, reviewer!.providerId);
       expect(detail.body.timeline).toHaveLength(3);

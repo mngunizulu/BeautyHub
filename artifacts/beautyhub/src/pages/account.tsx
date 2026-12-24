@@ -198,18 +198,54 @@ function OrganizationsTeaser() {
 function PaymentPanel() {
   const { t } = useLanguage();
   const pm = useListMyPaymentMethods({ query: { queryKey: getListMyPaymentMethodsQueryKey() } });
+  const path = '/api/me/payment-methods/stripe-test';
+  const config = useQuery({ queryKey: [path], queryFn: () => getBookingData<{ enabled: boolean }>(path) });
+  const sessionId = new URLSearchParams(location.search).get('card_setup');
+  const [accepted, setAccepted] = useState(false);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const complete = useQuery({ queryKey: [path, 'complete', sessionId], enabled: !!sessionId, retry: false,
+    queryFn: async () => { await sendBookingData(path + '/complete', { sessionId }); return true; } });
+  const start = useMutation({ mutationFn: () => sendBookingData<{ url: string }>(path + '/setup', { requestId, acceptCardSetup: true }),
+    onSuccess: ({ url }) => location.assign(url) });
+  const refresh = pm.refetch;
+  useEffect(() => {
+    if (!sessionId || !complete.data) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('card_setup');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    void refresh();
+  }, [sessionId, complete.data, refresh]);
+  const hasCard = pm.data?.some(({ provider, status }) => provider === 'stripe-test-customer-card' && status === 'active');
   return (
-    <Panel title={t("Zahlungsmethoden", "Payment methods")} kicker="Vorbereitet">
+    <Panel title={t("Zahlungsmethoden", "Payment methods")}>
       <div className="rounded-xl bg-secondary/70 p-4 text-sm demo-stripe">
-        <p className="flex items-center gap-2 font-semibold"><CreditCard className="h-4 w-4" />Noch keine Karten hinterlegbar</p>
-        <p className="mt-1 text-muted-foreground">Karten werden später ausschließlich über einen zertifizierten Zahlungsanbieter gespeichert. BeautyHub sieht oder speichert niemals Kartennummern oder Prüfziffern. Bis dahin gibt es hier bewusst kein Eingabefeld.</p>
+        <p className="flex items-center gap-2 font-semibold"><CreditCard className="h-4 w-4" />{config.data?.enabled
+          ? t('Stripe-Karte im Testmodus', 'Stripe card in test mode')
+          : t('Kartenhinterlegung ist hier nicht verfügbar', 'Card setup is unavailable here')}</p>
+        {config.data?.enabled && <p className="mt-1 text-muted-foreground">{t(
+          'Du gibst die Testkartendaten bei Stripe ein. Für eine mögliche Gebühr bei Nichterscheinen entscheidest du bei jeder Buchung separat.',
+          'Enter test card details on Stripe. You authorize any possible no-show fee separately for each booking.')}</p>}
       </div>
-      <div className="mt-4" data-testid="list-payment-methods">
+      <div id="zahlungsmethoden" className="mt-4 scroll-mt-24" data-testid="list-payment-methods">
         {pm.isLoading ? <div className="h-10 animate-pulse rounded-xl bg-muted" /> : pm.isError ? <p className="text-sm text-destructive">{errorText(pm.error)} <button className="underline" onClick={() => pm.refetch()}>Erneut</button></p> : pm.data?.length ? (
-          <ul className="space-y-2 text-sm">{pm.data.map((m) => <li key={m.id} className="rounded-xl border border-border px-3 py-2">{m.provider === 'beautyhub-simulated' ? 'Simulierte Zahlungsmethode' : `${m.provider} · ${m.status}`}</li>)}</ul>
+          <ul className="space-y-2 text-sm">{pm.data.map((m) => <li key={m.id} className="rounded-xl border border-border px-3 py-2">{m.provider === 'beautyhub-simulated' ? 'Simulierte Zahlungsmethode' : m.provider === 'stripe-test-customer-card' ? m.status === 'active' ? t('Stripe-Testkarte hinterlegt', 'Stripe test card saved') : t('Karteneinrichtung ausstehend', 'Card setup pending') : `${m.provider} · ${m.status}`}</li>)}</ul>
         ) : <p className="text-sm text-muted-foreground">Keine Zahlungsreferenzen vorhanden.</p>}
       </div>
-      <button disabled className="mt-4 w-full cursor-not-allowed rounded-full border border-border px-5 py-2.5 text-sm opacity-60" data-testid="button-add-card-disabled">Karte hinzufügen · folgt mit Zahlungsanbieter</button>
+      {complete.isFetching && <p role="status">{t('Stripe-Einrichtung wird geprüft …', 'Checking Stripe setup…')}</p>}
+      <FormStatus error={complete.error || start.error || config.error ? errorText(complete.error || start.error || config.error) : undefined} />
+      {config.data?.enabled && !pm.isPending && !hasCard && !complete.isFetching && <form className="mt-4 space-y-3" onSubmit={(event) => {
+        event.preventDefault();
+        if (accepted && !start.isPending) start.mutate();
+      }}>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={accepted}
+          onChange={(event) => setAccepted(event.target.checked)} />
+          {t('Ich möchte diese Karte im Stripe-Testmodus für mögliche Gebühren bei Nichterscheinen hinterlegen.',
+            'I want to save this card in Stripe test mode for possible no-show fees.')}
+        </label>
+        <PrimaryButton testId="add-stripe-test-card" disabled={!accepted} pending={start.isPending}>
+          {t('Testkarte bei Stripe hinterlegen', 'Save a test card with Stripe')}
+        </PrimaryButton>
+      </form>}
     </Panel>
   );
 }

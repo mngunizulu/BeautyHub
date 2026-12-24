@@ -19,7 +19,10 @@ export interface BookingPolicy {
 }
 export type BookingCartBundle = { id: string; name: string; priceCents: number; items: QuoteLine[] };
 
+export const noShowAuthorizationVersion = 'sandbox-no-show-v1';
+
 export interface Availability {
+  stripeCustomerCards?: boolean;
   bundle?: Pick<BookingCartBundle, 'id' | 'name' | 'priceCents'> & { version: string };
   quote: BookingQuote;
   professionalChoice?: { individual: boolean; any: boolean };

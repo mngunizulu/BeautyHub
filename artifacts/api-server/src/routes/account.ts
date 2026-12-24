@@ -1,3 +1,5 @@
+import { rateLimit } from "express-rate-limit";
+import { beginCustomerCardSetup, cardSetupSessionId, customerCardSetupEnabled, finishCustomerCardSetup } from "../services/stripe-customer-card";
 import { clerkBusinessInvitation } from "../services/business-enrollment";
 import { activateBusinessIdentity } from "../services/business-identity";
 import { Router, type IRouter } from "express";
@@ -79,6 +81,22 @@ router.post("/me/deletion-requests/withdraw", async (req, res) => {
 router.get("/me/payment-methods", requireAccountDomain("consumer"), async (req, res): Promise<void> => {
   res.json(await db.select({ id: paymentReferences.id, provider: paymentReferences.provider, status: paymentReferences.status })
     .from(paymentReferences).where(eq(paymentReferences.userId, req.identity!.id)));
+});
+const cardSetupPath = "/me/payment-methods/stripe-test";
+const limitCardSetup = rateLimit({ windowMs: 3600000, limit: 15, keyGenerator: (req) => req.identity!.id });
+router.get(cardSetupPath, requireAccountDomain("consumer"), (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ enabled: customerCardSetupEnabled() });
+});
+router.post(cardSetupPath + "/setup", requireAccountDomain("consumer"), limitCardSetup, async (req, res) => {
+  const { requestId } = input(z.strictObject({ requestId: z.uuid(), acceptCardSetup: z.literal(true) }), req.body);
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await beginCustomerCardSetup(req.identity!, requestId));
+});
+router.post(cardSetupPath + "/complete", requireAccountDomain("consumer"), limitCardSetup, async (req, res) => {
+  const { sessionId } = input(z.strictObject({ sessionId: cardSetupSessionId }), req.body);
+  await finishCustomerCardSetup(req.identity!, sessionId);
+  res.status(204).end();
 });
 router.post("/me/payment-methods/simulated", requireAccountDomain("consumer"), async (req, res) => {
   if (req.body !== undefined) throw new HttpError(400, "Für die Simulation werden keine Kartendaten benötigt.");

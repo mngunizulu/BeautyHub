@@ -26,6 +26,7 @@ export const reservations = pgTable("bookings", {
   appointmentNote: text("appointment_note"),
   source: text("source", { enum: ["online", "manual", "walk_in"] }).notNull().default("online"),
   paymentMethodId: uuid("payment_method_id").references(() => paymentReferences.id),
+  noShowAuthorization: jsonb("no_show_authorization").$type<{ acceptedAt: string; amountCents: number; version: string }>(),
   idempotencyKey: uuid("idempotency_key").notNull(),
   requestHash: text("request_hash").notNull(),
   startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),

@@ -13,6 +13,7 @@ import type { BookingSlot } from './bookingSlot';
 export interface BookingAvailability {
   quote: BookingQuote;
   slots: BookingSlot[];
+  stripeCustomerCards?: boolean;
   professionalChoice?: BookingAvailabilityProfessionalChoice;
   /** @nullable */
   policy: BookingAvailabilityPolicy;

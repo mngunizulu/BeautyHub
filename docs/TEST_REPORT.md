@@ -733,3 +733,23 @@ Migration 0084 ergänzt ein separates Verlängerungsjournal. Bei neuen Betriebsa
 - Pro Testperiode entstand trotz paralleler Worker-Aufrufe nur ein Stripe-Intent. Vor dem Opt-in und bei einer Wiederholung nach Abschluss wurde kein weiterer Intent erstellt. Die synthetischen Stripe-Kunden wurden gelöscht. Die isolierte Datenbank wurde entfernt.
 - Die lokale automatisierte Suite bestätigt zusätzlich die Verarbeitung wiederholter signierter Webhooks und den Erhalt der Bestandsabos. 101 Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
 - Eine endgültige Ablehnung führt zu keinem automatischen neuen Abbuchungsversuch. Eine erneute Autorisierung oder Aktualisierung der Zahlungsmethode nach einer Ablehnung ist im Verlängerungsablauf noch nicht enthalten.
+
+## Stripe Sandbox · Erneute Autorisierung einer fehlgeschlagenen Abo-Verlängerung
+
+Unter **Meine Betriebe → Organisation → BeautyHub-Geschäftstarif** kann der ursprünglich autorisierende Betriebsinhaber nach einer Testablehnung über **Bei Stripe neu autorisieren** eine andere Karte oder SEPA angeben. BeautyHub validiert beim lokalen Checkout-Rücksprung die erfolgreiche, für spätere Abbuchungen bestimmte Einrichtung sowie Sandbox-Kunde, Zahlart, Betrieb und offene Testperiode. Erst nach Stornierung des alten PaymentIntent wird derselbe offene Testbetrag mit neuer Versuch-ID erneut eingezogen. Die Laufzeit verlängert sich erst nach bestätigtem Zahlungseingang. Die erneute Einwilligung wird im Auditverlauf erfasst.
+
+Abnahme mit einer separaten lokalen PostgreSQL-Datenbank und echtem Stripe Sandbox Checkout in Chromium. Ein synthetischer Kunde erhielt eine Ablehnung beim ursprünglichen Einzug. Im Stripe-Formular wurde eine Mastercard-Testkarte neu autorisiert. Der lokale Test-Harness verarbeitete den Rücksprung zweimal parallel. Stripe stornierte den alten Versuch. Genau ein neuer PaymentIntent über 39,99 € Testbetrag war erfolgreich und BeautyHub verlängerte die Laufzeit genau einmal. Eine weitere Wiederholung löste keinen Einzug aus. Die Testsuite prüft zusätzlich verweigerten Zugriff durch ein fremdes Konto und alte signierte Webhooks. Der synthetische Stripe-Kunde und die lokale Testdatenbank wurden entfernt. Kein Render-Deployment.
+
+### Den Test auf diesem PC wiederholen
+
+Das lokale Skript `.local/clerk-qa/test-renewal-recovery.ps1` verwendet die bereits hinterlegten Stripe-Testschlüssel, Docker, Chromium und eine neue temporäre Datenbank. Starte es aus dem Projektordner mit `pwsh -NoProfile -File .local/clerk-qa/test-renewal-recovery.ps1`. Im Stripe-Sandbox-Dashboard findest du den abgelehnten und den erfolgreichen Testvorgang unter **Payments**. Das Skript benötigt keine neue Stripe-Sandbox und kein zusätzliches BeautyHub-Konto.
+
+Für einen manuellen App-Test müssen Stripe-Dashboard, CLI und die Testschlüssel in der lokalen ignorierten `.env` dieselbe Sandbox verwenden. `stripe login list` zeigt die aktive Sandbox, `stripe switch` wechselt sie bei Bedarf. Die App-URL muss auf den Port des lokalen Stacks zeigen. Aktiviere `BEAUTYHUB_STRIPE_TEST_RENEWALS=1` nur für den separaten Teststack. Für einen Webhook-Test den Stripe-CLI-Listener am vorhandenen Endpunkt `/api/webhooks/stripe-test-applications` starten und seinen Signaturschlüssel lokal hinterlegen.
+
+## Stripe Sandbox · Kundenkarte und gesonderte No-Show-Einwilligung
+
+Migration 0086 speichert die technische Stripe-Zahlungsmethodenreferenz sowie die buchungsbezogene Einwilligung mit Betrag, Zeitstempel und Textversion. Der Schalter BEAUTYHUB_STRIPE_TEST_CUSTOMER_CARDS=1 aktiviert die Funktion nur mit Stripe-Testschlüsseln und einer lokalen App-Adresse. Checkout läuft direkt bei Stripe. BeautyHub speichert keine Kartennummer oder Prüfnummer. Die Einwilligung zur konkreten Gebühr wird separat bei der Buchung eingeholt.
+
+- Lokaler Ende-zu-Ende-Test in Chromium mit temporären Clerk-Development-Konten, isoliertem PostgreSQL und echter Stripe Sandbox. Eine Mastercard-Testkarte wurde in **Mein Konto → Zahlungsmethoden** hinterlegt und nach dem Stripe-Rücksprung als aktiv angezeigt.
+- Bei einer möglichen Ausfallgebühr von 25,00 € blieb die Buchung ohne separates Häkchen gesperrt. Die API lehnte fehlende Zustimmung und einen abweichenden Betrag mit HTTP 412 ab. Die bestätigte Buchung enthielt 2.500 Cent, den Zeitpunkt und die Version der Zustimmung.
+- Nach Kartenhinterlegung, gültiger Buchung und Übernahme des Status **Nicht erschienen** gab es für den Testkunden keinen Stripe PaymentIntent. Der Testkunde bei Stripe, temporäre Clerk-Konten und die isolierte Testdatenbank wurden entfernt. Kein Render-Deployment.

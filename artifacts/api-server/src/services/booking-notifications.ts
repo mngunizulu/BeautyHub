@@ -26,6 +26,15 @@ const copy = {
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;")
   .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+export function formatBookingEmailRange(startsAt: Date, endsAt: Date, language: keyof typeof copy, timeZone: string) {
+  const { locale, until } = copy[language];
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeZone });
+  const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone });
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone });
+  const end = day.format(startsAt) === day.format(endsAt) ? time.format(endsAt) : dateTime.format(endsAt);
+  return dateTime.format(startsAt) + " " + until + " " + end + (timeZone === "Europe/Berlin" ? "" : " (" + timeZone + ")");
+}
+
 export async function recordBookingEvent(tx: BookingTransaction, booking: Booking, kind: Exclude<EventKind, "reminder" | "follow_up" | "no_show_charge_simulated">, estimatedFeeCentsValue?: number | null, voucherCreditCents = 0) {
   if (kind !== "confirmed") {
     const reminders = tx.select({ id: bookingEvents.id }).from(bookingEvents)
@@ -67,7 +76,7 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
   }
   const [revision] = await tx.select({ count: sql<number>`count(*)::int` }).from(bookingEvents)
     .where(and(eq(bookingEvents.bookingId, booking.id), inArray(bookingEvents.kind, ["rescheduled", "cancelled"])));
-  const formatter = new Intl.DateTimeFormat(words.locale, { dateStyle: "full", timeStyle: "short", timeZone: venue.timezone });
+
   const address = [venue.address, venue.addressExtra, [venue.postalCode, venue.city].filter(Boolean).join(" "), venue.country].filter(Boolean).join(", ");
   const services = booking.items.map((line) => [line.name, line.variantName, line.professionalName, line.durationMinutes + " min", booking.bundleCheckout ? undefined : euro(line.priceCents)]
     .filter(Boolean).join(" · "));
@@ -78,7 +87,7 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
   const details = [
     words.greeting + " " + profile.name + ",",
     words.booking + " " + booking.id,
-    formatter.format(booking.startsAt) + " " + words.until + " " + formatter.format(booking.endsAt) + " (" + venue.timezone + ")",
+    formatBookingEmailRange(booking.startsAt, booking.endsAt, language, venue.timezone),
     ...(booking.bundleCheckout ? [(language === "de" ? "Leistungspaket: " : "Service bundle: ") + booking.bundleCheckout.bundleName] : []),
     ...services,
     words.total + " " + euro(booking.priceCents),
@@ -102,8 +111,8 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
   const logo = /^https:\/\//i.test(business.logoUrl) ? `<img src="${escapeHtml(business.logoUrl)}" width="64" alt="" />` : "";
   const payload = {
     to: profile.email, subject,
-    text: ["BeautyHub", subject, ...details, words.manage + ": " + manage.href, words.calendar].join("\n\n"),
-    html: `<!doctype html><html lang="${language}"><meta charset="utf-8"><body style="font-family:system-ui,sans-serif"><main style="max-width:38rem;margin:auto;padding:1rem"><p><strong>BeautyHub</strong></p>${logo}<h1>${escapeHtml(subject)}</h1>${details.map((line) => "<p>" + escapeHtml(line) + "</p>").join("")}<p><a href="${escapeHtml(manage.href)}">${words.manage}</a></p><p>${words.calendar}</p></main></body></html>`,
+    text: ["Bookity", subject, ...details, words.manage + ": " + manage.href, words.calendar].join("\n\n"),
+    html: `<!doctype html><html lang="${language}"><meta charset="utf-8"><body style="font-family:system-ui,sans-serif"><main style="max-width:38rem;margin:auto;padding:1rem"><p><strong>Bookity</strong></p>${logo}<h1>${escapeHtml(subject)}</h1>${details.map((line) => "<p>" + escapeHtml(line) + "</p>").join("")}<p><a href="${escapeHtml(manage.href)}">${words.manage}</a></p><p>${words.calendar}</p></main></body></html>`,
     calendar: bookingCalendarFile({ id: booking.id, salon: venue.name, address, services,
       startsAt: booking.startsAt, endsAt: booking.endsAt, sequence: revision!.count, stamp: event.createdAt, cancelled: kind === "cancelled" }),
   };

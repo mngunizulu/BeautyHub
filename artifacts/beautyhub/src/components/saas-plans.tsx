@@ -1,5 +1,5 @@
-import { Link } from 'wouter';
-import { useState } from 'react';
+import { Link, useLocation, useSearch } from 'wouter';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
 import { errorText } from '@/lib/api';
@@ -12,7 +12,8 @@ type Change = { action: 'activate'; planCode: Plan['code']; expectedCents: numbe
 type View = {
   plans: Plan[]; current: { state: State; cancelAtPeriodEnd?: boolean; pendingPlanCode?: Plan['code'] | null; planCode: Plan['code']; periodEndsAt: string } | null; locationCount: number;
   activeLocations: { id: string; name: string; city: string; newBookingsBlockedAt: string | null }[];
-  renewal?: { status: 'queued' | 'processing' | 'paid' | 'failed' | 'review'; amountCents: number; dueAt: string };
+  renewalRecoveryEnabled?: boolean;
+  renewal?: { id: string; status: 'queued' | 'processing' | 'paid' | 'failed' | 'review'; amountCents: number; dueAt: string };
   locationLimit: number | null; canAddLocation: boolean; firstPaymentPending?: boolean; demoAccessEndsAt?: string | null;
   entitlements?: { marketingCampaigns: FeatureAccess; loyaltyProgram: FeatureAccess; staffAnalytics?: FeatureAccess;
     advancedExports?: FeatureAccess; multiLocationAnalytics?: FeatureAccess;
@@ -30,7 +31,8 @@ const date = (value: string) => new Intl.DateTimeFormat('de-DE', { dateStyle: 'm
 
 export function BusinessSaasPlan({ organizationId }: { organizationId: string }) {
   const path = '/api/organizations/' + organizationId + '/saas';
-  const query = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<View>(path, signal) });
+  const query = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<View>(path, signal),
+    refetchInterval: (entry) => ['queued', 'processing'].includes(entry.state.data?.renewal?.status ?? '') ? 3000 : false });
   const [selection, setSelection] = useState<{ change: Change; requestId: string }>();
   const save = useMutation({
     mutationFn: (request: NonNullable<typeof selection>) =>
@@ -65,6 +67,8 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
             failed: 'fehlgeschlagen. Die Laufzeit wurde nicht verlängert.', review: 'muss geprüft werden' }[view.renewal.status]
         }
       </p>}
+      {view.renewalRecoveryEnabled && view.renewal &&
+        <RenewalRecovery key={view.renewal.id} path={path} renewal={view.renewal} refresh={query.refetch} />}
       <p className="text-sm">{view.locationLimit == null
         ? `${view.locationCount} Standorte eingerichtet`
         : `${view.locationCount} von ${view.locationLimit} Standorten belegt`}</p>
@@ -154,6 +158,56 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
 }
 
 const adminPath = '/api/admin/saas-plans';
+
+function RenewalRecovery({ path, renewal, refresh }: {
+  path: string; renewal: NonNullable<View['renewal']>; refresh: () => void;
+}) {
+  const [location, navigate] = useLocation();
+  const search = useSearch();
+  const sessionId = new URLSearchParams(search).get('renewal_session');
+  const [accepted, setAccepted] = useState(false);
+  const [method, setMethod] = useState<'card' | 'sepa_debit'>('card');
+  const completion = useQuery({ queryKey: [path, 'renewal-recovery', sessionId], enabled: !!sessionId, retry: false,
+    queryFn: async () => {
+      await sendBookingData(path + '/renewal/complete', { sessionId });
+      return true;
+    },
+  });
+  const start = useMutation({ mutationFn: () => sendBookingData<{ url: string }>(path + '/renewal/setup', {
+    renewalId: renewal.id, requestId: crypto.randomUUID(), method, expectedAmountCents: renewal.amountCents,
+    authorizeRetryAndRenewals: true,
+  }), onSuccess: ({ url }) => window.location.assign(url) });
+  useEffect(() => {
+    if (!sessionId || !completion.data) return;
+    const params = new URLSearchParams(search);
+    params.delete('renewal_session');
+    navigate(location + (params.size ? '?' + params : ''), { replace: true });
+    refresh();
+  }, [sessionId, completion.data, location, navigate, search, refresh]);
+  if (sessionId) return completion.isError
+    ? <FormStatus error={errorText(completion.error)} />
+    : <p role="status">Die neue Test-Zahlungsmethode wird geprüft …</p>;
+  if (renewal.status !== 'failed') return null;
+  return <form className="space-y-3 rounded-xl border p-3" onSubmit={(event) => {
+    event.preventDefault();
+    if (accepted && !start.isPending) start.mutate();
+  }}>
+    <h3 className="font-semibold">Test-Zahlungsmethode aktualisieren</h3>
+    <Field id="renewal-method" label="Neue Zahlungsmethode">
+      <select id="renewal-method" className={inputCls} value={method} onChange={(event) => {
+        setMethod(event.target.value === 'sepa_debit' ? 'sepa_debit' : 'card'); setAccepted(false);
+      }}>
+        <option value="card">Karte</option><option value="sepa_debit">SEPA-Lastschrift</option>
+      </select>
+    </Field>
+    <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={accepted}
+      onChange={(event) => setAccepted(event.target.checked)} />
+      Ich autorisiere die offene Testzahlung über {formatCents(renewal.amountCents)} und weitere monatliche Testverlängerungen mit dieser Zahlungsmethode.
+    </label>
+    <PrimaryButton testId="reauthorize-test-renewal" disabled={!accepted} pending={start.isPending}>Bei Stripe neu autorisieren</PrimaryButton>
+    <FormStatus error={start.error ? errorText(start.error) : undefined} />
+  </form>;
+}
 
 export function PlatformPlanSettings() {
   const plans = useQuery({ queryKey: [adminPath], queryFn: ({ signal }) => getBookingData<Plan[]>(adminPath, signal) });

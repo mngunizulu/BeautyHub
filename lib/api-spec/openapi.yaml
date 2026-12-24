@@ -685,7 +685,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [items, employeeId, startsAt, idempotencyKey, policyVersion, expectedPriceCents, acceptPolicy], properties: { items: { type: array, items: { type: object, required: [serviceId], properties: { serviceId: { type: string, format: uuid }, variantId: { type: string, format: uuid } } } }, employeeId: { type: string, format: uuid }, autoAssign: { type: boolean, enum: [true], description: "Assign an eligible professional at the confirmed price and end time." }, startsAt: { type: string, format: date-time }, idempotencyKey: { type: string, format: uuid }, policyVersion: { type: integer }, expectedPriceCents: { type: integer }, paymentMethodId: { type: string, format: uuid }, acceptPolicy: { type: boolean, enum: [true] }, appointmentNote: { type: string, maxLength: 500 }, expectedEndsAt: { type: string, format: date-time }, expectedProfessionals: { type: array, minItems: 1, maxItems: 12, items: { type: string, format: uuid } } } }
+            schema: { type: object, required: [items, employeeId, startsAt, idempotencyKey, policyVersion, expectedPriceCents, acceptPolicy], properties: { items: { type: array, items: { type: object, required: [serviceId], properties: { serviceId: { type: string, format: uuid }, variantId: { type: string, format: uuid } } } }, employeeId: { type: string, format: uuid }, autoAssign: { type: boolean, enum: [true], description: "Assign an eligible professional at the confirmed price and end time." }, startsAt: { type: string, format: date-time }, idempotencyKey: { type: string, format: uuid }, policyVersion: { type: integer }, expectedPriceCents: { type: integer }, paymentMethodId: { type: string, format: uuid }, noShowConsent: { type: object, required: [amountCents, version], properties: { amountCents: { type: integer, minimum: 1 }, version: { type: string, enum: [sandbox-no-show-v1] } } }, acceptPolicy: { type: boolean, enum: [true] }, appointmentNote: { type: string, maxLength: 500 }, expectedEndsAt: { type: string, format: date-time }, expectedProfessionals: { type: array, minItems: 1, maxItems: 12, items: { type: string, format: uuid } } } }
       responses:
         "201":
           description: Booking confirmed
@@ -2615,6 +2615,7 @@ components:
       properties:
         quote: { $ref: "#/components/schemas/BookingQuote" }
         slots: { type: array, items: { $ref: "#/components/schemas/BookingSlot" } }
+        stripeCustomerCards: { type: boolean }
         professionalChoice:
           type: object
           required: [individual, any]

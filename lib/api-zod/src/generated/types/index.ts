@@ -69,6 +69,8 @@ export * from './checkBookingAvailabilityBodyItemsItem';
 export * from './checkRescheduleAvailabilityBody';
 export * from './createAppointmentBody';
 export * from './createAppointmentBodyItemsItem';
+export * from './createAppointmentBodyNoShowConsent';
+export * from './createAppointmentBodyNoShowConsentVersion';
 export * from './createBookingBlock201';
 export * from './createBookingBlockBody';
 export * from './createBookingResource201';

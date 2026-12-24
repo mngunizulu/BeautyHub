@@ -33,6 +33,8 @@ export const businessTestRenewals = pgTable("business_test_renewals", {
   amountCents: integer("amount_cents").notNull(),
   status: text("status", { enum: ["queued", "processing", "paid", "failed", "review"] }).notNull(),
   providerIntentId: text("provider_intent_id").unique(),
+  retryToken: uuid("retry_token").unique(),
+  recoverySessionId: text("recovery_session_id").unique(),
   claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
   nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [

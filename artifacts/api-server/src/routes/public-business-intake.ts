@@ -44,7 +44,7 @@ publicBusinessIntakeRouter.post(path, rateLimit({ windowMs: 3600000, limit: 12 }
       const provider = configuredBookingEmailProvider();
       if (provider) {
         const url = new URL("/betriebsantrag/status#" + token, onboardingOrigin()).href;
-        await provider(event.id, { to: contactEmail, calendar: "", subject: "BeautyHub · Betriebsantrag eingegangen",
+        await provider(event.id, { to: contactEmail, calendar: "", subject: "Bookity · Betriebsantrag eingegangen",
           text: "Dein Betriebsantrag ist eingegangen. Vorgangsnummer " + requestId + "\nStatus abrufen: " + url,
           html: '<p>Dein Betriebsantrag ist eingegangen. Vorgangsnummer ' + requestId + '</p><p><a href="' + url + '">Status abrufen</a></p>' });
         emailSent = true;

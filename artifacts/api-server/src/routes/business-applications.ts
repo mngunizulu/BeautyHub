@@ -309,7 +309,7 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
     const provider = configuredBookingEmailProvider();
     if (provider && contactEmail) {
       const url = new URL(invitationPath, process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL).href;
-      await provider(outcome.eventId!, { to: contactEmail, calendar: "", subject: "BeautyHub · Einladung zum Betriebsantrag",
+      await provider(outcome.eventId!, { to: contactEmail, calendar: "", subject: "Bookity · Einladung zum Betriebsantrag",
         text: "Melde dich mit der eingeladenen Adresse an und vervollständige den Antrag. Der Link gilt 72 Stunden.\n" + url,
         html: '<p>Vervollständige deinen Betriebsantrag innerhalb von 72 Stunden.</p><p><a href="' + url.replaceAll("&", "&amp;").replaceAll('"', "&quot;") + '">Vollantrag öffnen</a></p>' });
       delivery = "sent";

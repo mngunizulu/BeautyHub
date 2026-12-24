@@ -4275,6 +4275,7 @@ export const CheckBookingAvailabilityResponse = zod.object({
   "startsAt": zod.coerce.date(),
   "endsAt": zod.coerce.date()
 })),
+  "stripeCustomerCards": zod.boolean().optional(),
   "professionalChoice": zod.object({
   "individual": zod.boolean(),
   "any": zod.boolean()
@@ -4286,6 +4287,7 @@ export const CheckBookingAvailabilityResponse = zod.object({
 export const CreateAppointmentParams = zod.object({
   "slug": zod.coerce.string()
 })
+
 
 export const createAppointmentBodyAppointmentNoteMax = 500;
 
@@ -4305,6 +4307,10 @@ export const CreateAppointmentBody = zod.object({
   "policyVersion": zod.int(),
   "expectedPriceCents": zod.int(),
   "paymentMethodId": zod.uuid().optional(),
+  "noShowConsent": zod.object({
+  "amountCents": zod.int().min(1),
+  "version": zod.enum(['sandbox-no-show-v1'])
+}).optional(),
   "acceptPolicy": zod.literal(true),
   "appointmentNote": zod.string().max(createAppointmentBodyAppointmentNoteMax).optional(),
   "expectedEndsAt": zod.coerce.date().optional(),
@@ -5521,6 +5527,7 @@ export const CheckRescheduleAvailabilityResponse = zod.object({
   "startsAt": zod.coerce.date(),
   "endsAt": zod.coerce.date()
 })),
+  "stripeCustomerCards": zod.boolean().optional(),
   "professionalChoice": zod.object({
   "individual": zod.boolean(),
   "any": zod.boolean()
@@ -5711,6 +5718,7 @@ export const CheckCalendarAppointmentAvailabilityResponse = zod.object({
   "startsAt": zod.coerce.date(),
   "endsAt": zod.coerce.date()
 })),
+  "stripeCustomerCards": zod.boolean().optional(),
   "professionalChoice": zod.object({
   "individual": zod.boolean(),
   "any": zod.boolean()

@@ -21,7 +21,7 @@ export async function deliverBusinessActivation() {
   if (!claimed?.organizationId) return;
   const url = new URL("/unternehmen/" + claimed.organizationId, origin).href;
   await provider("business-activated-" + claimed.id, {
-    to: claimed.initial.businessEmail ?? claimed.contactEmail, calendar: "", subject: "BeautyHub · Geschäftskonto freigegeben",
+    to: claimed.initial.businessEmail ?? claimed.contactEmail, calendar: "", subject: "Bookity · Geschäftskonto freigegeben",
     text: "Dein Geschäftskonto wurde freigegeben. Du kannst dein Dashboard öffnen: " + url +
       "\nDer Stand deiner Erstzahlung und der Veröffentlichung ist im Dashboard ersichtlich.",
     html: '<p>Dein Geschäftskonto wurde freigegeben.</p><p><a href="' + url + '">Betriebsdashboard öffnen</a></p>',

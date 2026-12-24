@@ -20,6 +20,6 @@ export function renderApplicationMail(action: ApplicationMailAction, language: k
   const [title, description] = templates[language][action];
   const text = [business, description, note, link].filter(Boolean).join("\n\n");
   const escaped = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  return { subject: "BeautyHub · " + title, text, html: "<p>" + escaped.replaceAll("\n", "<br>") + "</p>" };
+  return { subject: "Bookity · " + title, text, html: "<p>" + escaped.replaceAll("\n", "<br>") + "</p>" };
 }
 

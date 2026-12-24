@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { rateLimit } from "express-rate-limit";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod/v4";
 import { db, locations, organizations, saasChanges, saasPlans, saasSubscriptions } from "@workspace/db";
@@ -7,7 +8,8 @@ import { input, tenantId } from "../lib/input";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { applyDueSaasDowngrade, canAddSaasLocation, clearPendingSaasDowngrade, effectiveSaasState, effectiveSaasSubscription, locationWithinSaasPlan, lockSaasOrganization, saasDay, saasPlanRank } from "../services/saas-subscriptions";
 
-import { stopLocalTestRenewals } from "../services/business-test-renewal";
+import { beginTestRenewalRecovery, finishTestRenewalRecovery, recoverySessionId } from "../services/business-test-renewal-recovery";
+import { localTestRenewalsEnabled, stopLocalTestRenewals } from "../services/business-test-renewal";
 import { businessTestRenewals } from "@workspace/db";
 import { featureAccess, saasEntitlements } from "../services/saas-entitlements";
 
@@ -42,7 +44,7 @@ saasRouter.get(business, async (req, res) => {
     const history = await tx.select().from(saasChanges).where(eq(saasChanges.organizationId, organizationId))
       .orderBy(desc(saasChanges.createdAt), desc(saasChanges.requestId)).limit(4);
     const plans = await tx.select().from(saasPlans).orderBy(asc(saasPlans.monthlyCents), asc(saasPlans.code));
-    const [renewal] = current ? await tx.select({ status: businessTestRenewals.status, amountCents: businessTestRenewals.amountCents,
+    const [renewal] = current ? await tx.select({ id: businessTestRenewals.id, status: businessTestRenewals.status, amountCents: businessTestRenewals.amountCents,
       dueAt: businessTestRenewals.dueAt }).from(businessTestRenewals).where(eq(businessTestRenewals.organizationId, organizationId))
       .orderBy(desc(businessTestRenewals.dueAt)).limit(1) : [];
     const subscription = current ? { ...current, state: effectiveSaasState(current) } : null;
@@ -52,9 +54,23 @@ saasRouter.get(business, async (req, res) => {
       ? canAddSaasLocation(subscription.state, locationCount, locationLimit) && (!current?.pendingPlanCode ||
           activeLocations.filter(({ newBookingsBlockedAt }) => !newBookingsBlockedAt).length < (plans.find(({ code }) => code === current.pendingPlanCode)?.locationLimit ?? 0))
       : true;
-    return { current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans, renewal };
+    return { renewalRecoveryEnabled: localTestRenewalsEnabled(), current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans, renewal };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json({ ...view, currency: "EUR" });
+});
+
+const recoveryLimit = rateLimit({ windowMs: 3600000, limit: 20, keyGenerator: (req) => req.identity!.id });
+saasRouter.post(business + "/renewal/setup", recoveryLimit, async (req, res) => {
+  const data = input(z.strictObject({ requestId: z.uuid(), renewalId: z.uuid(), expectedAmountCents: z.number().int().positive(),
+    method: z.enum(["card", "sepa_debit"]), authorizeRetryAndRenewals: z.literal(true) }), req.body);
+  res.setHeader("Cache-Control", "no-store");
+  res.json(await beginTestRenewalRecovery(tenantId(req), data.renewalId, req.identity!.id, data));
+});
+
+saasRouter.post(business + "/renewal/complete", recoveryLimit, async (req, res) => {
+  const { sessionId } = input(z.strictObject({ sessionId: recoverySessionId }), req.body);
+  await finishTestRenewalRecovery(tenantId(req), req.identity!.id, sessionId);
+  res.status(204).end();
 });
 
 saasRouter.post(business + "/changes", async (req, res) => {

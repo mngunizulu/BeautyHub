@@ -46,8 +46,8 @@ export function configuredBookingEmailProvider(): BookingEmailProvider | undefin
     return async (key) => {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
-        body: JSON.stringify({ from: "BeautyHub Test <onboarding@resend.dev>", to: ["delivered@resend.dev"],
-          subject: "BeautyHub Versandtest", text: "Synthetische Testnachricht aus BeautyHub." }),
+        body: JSON.stringify({ from: "Bookity Test <onboarding@resend.dev>", to: ["delivered@resend.dev"],
+          subject: "Bookity Versandtest", text: "Synthetische Testnachricht aus Bookity." }),
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "Idempotency-Key": "beautyhub-test-" + key },
         signal: AbortSignal.timeout(8000), redirect: "error",
       });

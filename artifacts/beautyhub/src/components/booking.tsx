@@ -12,7 +12,7 @@ import { errorText, statusOf } from '@/lib/api';
 import { formatCents } from '@/lib/format';
 import {
   appointmentLabel, dateInZone, getBookingData, myBookingsKey, sendBookingData, statusLabel,
-  type Availability, type Booking, type BookingCartBundle, type QuoteLine, type SelectionItem, type Slot,
+  noShowAuthorizationVersion, type Availability, type Booking, type BookingCartBundle, type QuoteLine, type SelectionItem, type Slot,
 } from '@/lib/booking';
 
 export function SalonBooking({ business, bundle, removeBundle }: {
@@ -157,6 +157,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
   const [selected, setSelected] = useState('');
   const [accepted, setAccepted] = useState(false);
   const [appointmentNote, setAppointmentNote] = useState('');
+  const [feeConsent, setFeeConsent] = useState('');
   const [professionalId, setProfessionalId] = useState('');
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [voucher, setVoucher] = useState<{ scope: string; code: string; dueCents: number }>();
@@ -164,7 +165,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
   const base = `/api/businesses/${business.slug}`;
   const methodsKey = getListMyPaymentMethodsQueryKey();
   const methods = useListMyPaymentMethods({ query: { queryKey: methodsKey, enabled: signedIn } });
-  const paymentMethod = methods.data?.find(({ provider, status }) => provider === 'beautyhub-simulated' && status === 'active');
+
   const setupPayment = useMutation({
     mutationFn: () => sendBookingData('/api/me/payment-methods/simulated'),
     onSuccess: () => qc.invalidateQueries({ queryKey: methodsKey }),
@@ -179,6 +180,8 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
         voucherCode: appliedVoucher?.code, expectedDueCents: appliedVoucher?.dueCents ?? result.bundle.priceCents } : { items }),
       policyVersion: result.policy?.version, expectedPriceCents: result.bundle?.priceCents ?? slot.quote?.priceCents ?? result.quote.priceCents,
       paymentMethodId: needsNoShowMethod ? paymentMethod?.id : undefined, acceptPolicy: accepted, expectedEndsAt: slot.endsAt, appointmentNote: appointmentNote.trim() || undefined,
+      noShowConsent: stripeCards && needsNoShowMethod && feeConsent === feeConsentKey
+        ? { amountCents: noShowFeeCents, version: noShowAuthorizationVersion } : undefined,
       expectedProfessionals: slot.mixed ? slot.quote?.items.map((line) => line.employeeId) : undefined,
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: myBookingsKey }),
@@ -210,6 +213,10 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
   const noShowFeeCents = result?.policy ? result.policy.noShowFeeType === 'fixed' ? result.policy.noShowFeeValue
     : Math.round(total * result.policy.noShowFeeValue / 100) : 0;
   const needsNoShowMethod = noShowFeeCents > 0;
+  const stripeCards = !!result?.stripeCustomerCards;
+  const paymentMethod = methods.data?.find(({ provider, status }) =>
+    provider === (stripeCards ? 'stripe-test-customer-card' : 'beautyhub-simulated') && status === 'active');
+  const feeConsentKey = JSON.stringify([selected, result?.policy?.version, noShowFeeCents]);
   const voucherScope =`${result?.bundle?.version}/${selected}/${total}`;
   const appliedVoucher = voucher?.scope === voucherScope ? voucher : undefined;
   const treatmentMinutes = lines.reduce((sum, line) => sum + line.durationMinutes, 0);
@@ -257,7 +264,9 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
             disabled={waitlist.isSuccess} onClick={() => waitlist.mutate()}>{waitlist.isSuccess ? t("Auf der Warteliste", "On the waiting list") : t("Auf die Warteliste setzen", "Join the waiting list")}</PrimaryButton>)
           : result.policy && <>
             <p>{t("Du bezahlst die Behandlung vor Ort.", "You pay for the treatment at the venue.")}</p>
-            {needsNoShowMethod && (paymentMethod ? <p>{t("Simulierte Zahlungsmethode hinterlegt.", "Simulated payment method saved.")}</p>
+            {needsNoShowMethod && (paymentMethod ? <p>{stripeCards ? t('Stripe-Testkarte hinterlegt.', 'Stripe test card saved.')
+              : t("Simulierte Zahlungsmethode hinterlegt.", "Simulated payment method saved.")}</p>
+              : stripeCards ? <Link className="underline" href="/konto#zahlungsmethoden">{t('Testkarte im Konto hinterlegen', 'Save a test card in your account')}</Link>
               : methods.isError ? <button type="button" className="underline" onClick={() => methods.refetch()}>{t("Zahlungsmethoden erneut laden", "Reload payment methods")}</button>
               : <PrimaryButton type="button" testId="setup-simulated-payment" pending={setupPayment.isPending} disabled={methods.isPending}
                 onClick={() => setupPayment.mutate()}>{t("Simulierte Zahlungsmethode hinterlegen", "Add a simulated payment method")}</PrimaryButton>)}
@@ -266,6 +275,12 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
               <textarea id="appointment-note" className={inputCls} maxLength={500} value={appointmentNote}
                 onChange={(event) => { setAppointmentNote(event.target.value); setKey(crypto.randomUUID()); }} />
             </Field>
+            {stripeCards && needsNoShowMethod && !!slot && <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" data-testid="accept-no-show-fee" checked={feeConsent === feeConsentKey}
+                onChange={(event) => { setFeeConsent(event.target.checked ? feeConsentKey : ''); setKey(crypto.randomUUID()); }} />
+              <span>{t('Ich autorisiere im Testmodus für diesen Termin eine Gebühr von', 'I authorize a test-mode fee of')}
+                {' '}{formatCents(noShowFeeCents, language)}{' '}{t('bei Nichterscheinen.', 'for missing this appointment.')}</span>
+            </label>}
             <label className="flex items-start gap-2">
               <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
               <span>{t("Ich akzeptiere die Stornierungsbedingungen. Frist:", "I accept the cancellation terms. Notice:")} {result.policy.noticeHours} {t("Stunden.", "hours.")}
@@ -299,7 +314,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
         {signedIn && result?.slots.length && result.policy ? <div className="space-y-2 border-t border-border pt-3">
           {bundle && <p>{t('Zahlung vor Ort', 'Pay in person')} · {formatCents(appliedVoucher?.dueCents ?? total, language)}</p>}
           <PrimaryButton type="button" testId="booking-confirm" pending={confirm.isPending}
-              disabled={!slot || !accepted || (needsNoShowMethod && !paymentMethod) || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
+              disabled={!slot || !accepted || (needsNoShowMethod && (!paymentMethod || (stripeCards && feeConsent !== feeConsentKey))) || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
               onClick={() => { if (slot) confirm.mutate({ slot, result }); }}>
             {bundle ? t('Paket verbindlich buchen', 'Confirm bundle booking') : t("Termin bestätigen", "Confirm appointment")}
           </PrimaryButton>

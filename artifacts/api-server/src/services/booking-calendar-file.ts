@@ -32,7 +32,7 @@ export function bookingCalendarFile(appointment: CalendarAppointment) {
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//BeautyHub//Appointments//DE",
+    "PRODID:-//Bookity//Appointments//DE",
     "BEGIN:VEVENT",
     "UID:" + appointment.id + "@appointments.beautyhub",
     "DTSTAMP:" + timestamp(appointment.stamp),
@@ -40,7 +40,7 @@ export function bookingCalendarFile(appointment: CalendarAppointment) {
     "DTEND:" + timestamp(appointment.endsAt),
     "SEQUENCE:" + appointment.sequence,
     "STATUS:" + (appointment.cancelled ? "CANCELLED" : "CONFIRMED"),
-    "SUMMARY:" + escapeText("BeautyHub - " + appointment.salon),
+    "SUMMARY:" + escapeText("Bookity - " + appointment.salon),
     "LOCATION:" + escapeText(appointment.address),
     "DESCRIPTION:" + escapeText(appointment.services.join("\n")),
     "END:VEVENT",

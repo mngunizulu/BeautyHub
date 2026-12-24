@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, lte, ne } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 import { businessApplications, businessApplicationPayments, businessTestRenewals, db, organizations, saasChanges, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import type { BookingTransaction } from "./booking-quote";
@@ -78,13 +78,14 @@ export async function runNextTestRenewal(now = new Date()) {
     await db.update(renewals).set({ status: "review" }).where(and(eq(renewals.id, job.id), ne(renewals.status, "paid")));
     return false;
   }
+  const attempt = job.retryToken ?? job.id;
   const intent = job.providerIntentId
     ? await stripeRequest("payment_intents/" + job.providerIntentId, paymentIntent)
     : await stripeRequest("payment_intents", paymentIntent, {
       amount: String(job.amountCents), currency: "eur", customer: payment.providerCustomerId,
       payment_method: payment.providerMethodId, "payment_method_types[0]": payment.method, confirm: "true",
-      off_session: "true", "metadata[beautyhub_payment]": job.id,
-    }, "beautyhub-test-renewal-" + job.id);
+      off_session: "true", "metadata[beautyhub_payment]": attempt,
+    }, "beautyhub-test-renewal-" + attempt);
   await reconcileTestRenewal(intent, now);
   return true;
 }
@@ -92,11 +93,12 @@ export async function runNextTestRenewal(now = new Date()) {
 export async function reconcileTestRenewal(intent: TestPaymentIntent, now = new Date()) {
   const id = intent.metadata.beautyhub_payment;
   return db.transaction(async (tx) => {
-    const [lookup] = await tx.select({ organizationId: renewals.organizationId }).from(renewals).where(eq(renewals.id, id));
+    const [lookup] = await tx.select({ id: renewals.id, organizationId: renewals.organizationId }).from(renewals)
+      .where(or(eq(renewals.id, id), eq(renewals.retryToken, id)));
     if (!lookup) return false;
     await lockSaasOrganization(tx, lookup.organizationId);
-    const [job] = await tx.select().from(renewals).where(eq(renewals.id, id)).for("update");
-    if (!job || job.status === "paid" || job.status === "failed") return true;
+    const [job] = await tx.select().from(renewals).where(eq(renewals.id, lookup.id)).for("update");
+    if (!job || (job.retryToken ?? job.id) !== id || job.status === "paid" || job.status === "failed") return true;
     const [payment] = await tx.select().from(payments).where(eq(payments.id, job.paymentId));
     if (!payment || intent.customer !== payment.providerCustomerId || intent.amount !== job.amountCents ||
         (job.providerIntentId && job.providerIntentId !== intent.id)) {
@@ -118,7 +120,7 @@ export async function reconcileTestRenewal(intent: TestPaymentIntent, now = new 
         status = "paid";
       }
     }
-    await tx.update(renewals).set({ status, providerIntentId: intent.id, nextCheckAt: new Date(+now + 60000) }).where(eq(renewals.id, id));
+    await tx.update(renewals).set({ status, providerIntentId: intent.id, nextCheckAt: new Date(+now + 60000) }).where(eq(renewals.id, job.id));
     return true;
   });
 }

@@ -3,7 +3,7 @@ import { assertCustomerCanBook } from "./customer-booking-blocks";
 import { publicLocation } from "../services/marketplace-visibility";
 import { createHash } from "node:crypto";
 import { Router, type IRouter } from "express";
-import { and, asc, desc, eq, gt, inArray, isNull, lt, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, sql, type SQL } from "drizzle-orm";
 import { z } from "zod/v4";
 import {
   db, ancillaryReceipts, appointmentPayments, auditEvents, bookingReviews, bookingBlocks, bookingEvents, bookingResources, bookingResourceReservations,
@@ -11,6 +11,7 @@ import {
 } from "@workspace/db";
 import { input, tenantId, uuid } from "../lib/input";
 import { HttpError } from "../lib/http-error";
+import { customerCardSetupEnabled, noShowAuthorizationVersion, stripeCustomerCardProvider } from "../services/stripe-customer-card";
 import { simulatedPaymentProvider } from "../lib/payments";
 import { delegatedLocations, requireStaffPermission } from "./staff-access";
 import { requireAccountDomain, allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
@@ -91,7 +92,7 @@ bookingRouter.post("/businesses/:slug/availability", async (req, res) => {
     const [policy] = await tx.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, location.organizationId))
       .orderBy(desc(cancellationPolicies.version)).limit(1);
     return {
-      quote, slots: shownSlots,
+      quote, slots: shownSlots, stripeCustomerCards: customerCardSetupEnabled(),
       ...(bundle ? { bundle: { id: bundle.id, name: bundle.name, priceCents: bundle.priceCents, version: bundle.version } } : {}),
       professionalChoice: { individual: location.allowProfessionalChoice, any: location.allowAnyProfessional }, policy: policy ? {
       version: policy.version, noticeHours: policy.noticeHours, rescheduleNoticeHours: policy.rescheduleNoticeHours, lateFeeType: policy.lateFeeType, lateFeeValue: policy.lateFeeValue,
@@ -106,6 +107,7 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
   const data = input(z.strictObject({
     items: selection.optional(), employeeId: z.uuid(), autoAssign: z.literal(true).optional(), startsAt: instant, idempotencyKey: z.uuid(),
     policyVersion: z.number().int().positive(), expectedPriceCents: z.number().int().nonnegative(),
+    noShowConsent: z.strictObject({ amountCents: z.number().int().positive(), version: z.literal(noShowAuthorizationVersion) }).optional(),
     appointmentNote: z.string().trim().max(500).optional(), paymentMethodId: z.uuid().optional(), acceptPolicy: z.literal(true), expectedEndsAt: instant.optional(), expectedProfessionals: z.array(z.uuid()).min(1).max(12).optional(),
     bundleId: z.uuid().optional(), bundleVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     voucherCode: voucherCodeInput.optional(), expectedDueCents: z.number().int().nonnegative().optional(),
@@ -155,9 +157,15 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
         throw new HttpError(409, "Preis, Dauer oder Buchungsbedingungen wurden geändert. Bitte prüfe den aktuellen Stand.");
       }
       const fee = estimatedFeeCents(priceCents, { kind: policy.noShowFeeType, value: policy.noShowFeeValue });
+      const stripeCards = customerCardSetupEnabled();
+      if (stripeCards && fee > 0 && data.noShowConsent?.amountCents !== fee) {
+        throw new HttpError(412, "Bitte bestätige die angezeigte Ausfallgebühr.", "NO_SHOW_CONSENT_REQUIRED");
+      }
+      if (data.noShowConsent && (!stripeCards || !fee)) throw conflict();
       const [method] = data.paymentMethodId ? await tx.select({ id: paymentReferences.id }).from(paymentReferences).where(and(
         eq(paymentReferences.id, data.paymentMethodId), eq(paymentReferences.userId, userId),
-        eq(paymentReferences.provider, simulatedPaymentProvider), eq(paymentReferences.status, "active"),
+        eq(paymentReferences.provider, stripeCards ? stripeCustomerCardProvider : simulatedPaymentProvider),
+        stripeCards ? isNotNull(paymentReferences.providerMethodId) : undefined, eq(paymentReferences.status, "active"),
       )) : [];
       if ((data.paymentMethodId || fee > 0) && !method) {
         throw new HttpError(412, "Für diese mögliche Ausfallgebühr ist eine Test-Zahlungsmethode erforderlich.");
@@ -183,7 +191,9 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
         bundleId: bundle.id, bundleName: bundle.name, priceCents, dueCents, voucher: voucherSnapshot,
       } : null;
       const created = await persistBooking(tx, {
-        userId, paymentMethodId: method?.id ?? null, locationId: location.id, employeeId: slot.employeeId, idempotencyKey: data.idempotencyKey, requestHash,
+        userId, paymentMethodId: method?.id ?? null,
+        noShowAuthorization: stripeCards && fee > 0 ? { amountCents: fee, acceptedAt: now.toISOString(), version: noShowAuthorizationVersion } : null,
+        locationId: location.id, employeeId: slot.employeeId, idempotencyKey: data.idempotencyKey, requestHash,
         startsAt: data.startsAt, endsAt, items: quote.items, appointmentNote: data.appointmentNote || null, priceCents, bundleCheckout, durationMinutes: quote.durationMinutes,
         policyVersion: policy.version, policyNoticeHours: policy.noticeHours, policySnapshot: policy,
       }, resourceIds);

@@ -90,5 +90,6 @@ export const paymentReferences = pgTable("payment_provider_references", {
   userId: uuid("user_id").notNull().references(() => users.id),
   provider: text("provider").notNull(),
   providerCustomerId: text("provider_customer_id").notNull(),
+  providerMethodId: text("provider_method_id"),
   status: text("status").notNull().default("pending"),
 }, (t) => [uniqueIndex("payment_user_provider_unique").on(t.userId, t.provider)]);

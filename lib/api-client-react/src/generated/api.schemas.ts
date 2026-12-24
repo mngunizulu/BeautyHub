@@ -485,6 +485,7 @@ export type BookingAvailabilityPolicy = { [key: string]: unknown } | null;
 export interface BookingAvailability {
   quote: BookingQuote;
   slots: BookingSlot[];
+  stripeCustomerCards?: boolean;
   professionalChoice?: BookingAvailabilityProfessionalChoice;
   /** @nullable */
   policy: BookingAvailabilityPolicy;
@@ -2370,6 +2371,19 @@ export type CreateAppointmentBodyItemsItem = {
   variantId?: string;
 };
 
+export type CreateAppointmentBodyNoShowConsentVersion = typeof CreateAppointmentBodyNoShowConsentVersion[keyof typeof CreateAppointmentBodyNoShowConsentVersion];
+
+
+export const CreateAppointmentBodyNoShowConsentVersion = {
+  'sandbox-no-show-v1': 'sandbox-no-show-v1',
+} as const;
+
+export type CreateAppointmentBodyNoShowConsent = {
+  /** @minimum 1 */
+  amountCents: number;
+  version: CreateAppointmentBodyNoShowConsentVersion;
+};
+
 export type CreateAppointmentBody = {
   items: CreateAppointmentBodyItemsItem[];
   employeeId: string;
@@ -2380,6 +2394,7 @@ export type CreateAppointmentBody = {
   policyVersion: number;
   expectedPriceCents: number;
   paymentMethodId?: string;
+  noShowConsent?: CreateAppointmentBodyNoShowConsent;
   acceptPolicy: true;
   /** @maxLength 500 */
   appointmentNote?: string;

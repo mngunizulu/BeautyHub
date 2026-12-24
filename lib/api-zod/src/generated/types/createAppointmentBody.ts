@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { CreateAppointmentBodyItemsItem } from './createAppointmentBodyItemsItem';
+import type { CreateAppointmentBodyNoShowConsent } from './createAppointmentBodyNoShowConsent';
 
 export type CreateAppointmentBody = {
   items: CreateAppointmentBodyItemsItem[];
@@ -17,6 +18,7 @@ export type CreateAppointmentBody = {
   policyVersion: number;
   expectedPriceCents: number;
   paymentMethodId?: string;
+  noShowConsent?: CreateAppointmentBodyNoShowConsent;
   acceptPolicy: true;
   /** @maxLength 500 */
   appointmentNote?: string;
