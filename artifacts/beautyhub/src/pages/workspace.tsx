@@ -45,7 +45,7 @@ const SECTIONS = [
   { key: 'fachkraftpreise', label: 'Fachkraftpreise', english: 'Staff pricing', icon: Settings2, edit: true },
   { key: 'zeiten', label: 'Öffnungszeiten', english: 'Opening hours', icon: Clock },
   { key: 'lager', label: 'Lager', english: 'Inventory', icon: Package, edit: true },
-  { key: 'kalender', label: 'Kalender', english: 'Calendar', icon: CalendarClock, edit: true },
+  { key: 'kalender', label: 'Terminkalender', english: 'Calendar', icon: CalendarClock, edit: true },
   { key: 'buchung', label: 'Buchungseinstellungen', english: 'Booking settings', icon: CalendarClock },
   { key: 'storno', label: 'Stornierung', english: 'Cancellation', icon: ShieldCheck },
   { key: 'organisation', label: 'Organisation', english: 'Organization', icon: Settings2 },
@@ -227,7 +227,10 @@ function Onboarding({ ws, perms, onFinish }: { ws: BusinessWorkspace; perms: Per
 
   return (
     <div className="space-y-6">
-      <ol className="grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label="Fortschritt der Einrichtung">
+      <Panel title="Erste Schritte im Betrieb">
+        <p className="text-sm">Dieser Assistent richtet Profil, Standort, Team und Leistungen ein. Danach findest du freie Online-Zeiten unter <strong>Buchungseinstellungen</strong>, Fotos unter <strong>Galerie</strong> und Termine und Zahlungen unter <strong>Terminkalender</strong>.</p>
+      </Panel>
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-6" aria-label="Fortschritt der Einrichtung">
         {STEPS.map((label, i) => {
           const n = i + 1; const done = n < ws.profile.onboardingStep || (n < step); const cur = n === step;
           const reachable = n <= Math.max(ws.profile.onboardingStep, step);

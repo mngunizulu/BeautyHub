@@ -12,4 +12,5 @@ export type AppointmentPaymentMethod = typeof AppointmentPaymentMethod[keyof typ
 export const AppointmentPaymentMethod = {
   cash: 'cash',
   simulated_card: 'simulated_card',
+  external_card: 'external_card',
 } as const;

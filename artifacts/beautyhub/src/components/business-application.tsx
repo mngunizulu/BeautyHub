@@ -16,7 +16,7 @@ const statuses: Record<string, [string, string]> = {
   withdrawn: ['Zurückgezogen', 'Withdrawn'], rejected: ['Abgelehnt', 'Rejected'], approved: ['Freigegeben', 'Approved'],
 };
 type Application = { id: string; businessName: string; status: string; organizationId?: string | null; canWithdraw?: boolean; canSetUpPayment?: boolean; feedback?: string | null };
-type FormInfo = { id: string; businessName: string; ownerName: string; postalCode: string; city: string; details?: Record<string, string> | null };
+type FormInfo = { id: string; businessName: string; ownerName: string; postalCode: string; city: string; street?: string; houseNumber?: string; phone?: string; details?: Record<string, string> | null };
 
 export function MyBusinessApplications() {
   const { t } = useLanguage();
@@ -82,10 +82,14 @@ export function BusinessApplicationForm() {
         <Field id="apply-message" label={t('Nachricht (optional)', 'Message (optional)')}>
           <textarea name="message" id="apply-message" className={inputCls} maxLength={1000} />
         </Field>
-        <Field id="apply-plan" label={t('Gewünschter Tarif (optional)', 'Preferred plan (optional)')}>
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+            <label htmlFor="apply-plan" className="font-medium">{t('Gewünschter Tarif (optional)', 'Preferred plan (optional)')}</label>
+            <Link href="/preise" target="_blank" rel="noopener" className="underline">{t('Preise', 'Pricing')}</Link>
+          </div>
           <select name="plan" id="apply-plan" className={inputCls}><option value="">{t('Noch unentschieden', 'Undecided')}</option>
             <option value="starter">Starter</option><option value="professional">Professional</option><option value="enterprise">Enterprise</option></select>
-        </Field>
+        </div>
         <Field id="apply-source" label={t('Wie hast du von uns erfahren? (optional)', 'How did you hear about us? (optional)')}>
           <input name="source" id="apply-source" className={inputCls} maxLength={120} />
         </Field>
@@ -127,7 +131,7 @@ export function FullBusinessApplication() {
     ['businessTaxId', t('Wirtschafts-Identifikationsnummer (falls vorhanden)', 'Business identification number (if available)'), false],
   ] as const;
   const defaults: Record<string, string> = form.data?.details ?? { legalName: form.data?.businessName ?? '',
-    representative: form.data?.ownerName ?? '', postalCode: form.data?.postalCode ?? '', city: form.data?.city ?? '' };
+    representative: form.data?.ownerName ?? '', postalCode: form.data?.postalCode ?? '', city: form.data?.city ?? '', street: form.data?.street ?? '', houseNumber: form.data?.houseNumber ?? '', phone: form.data?.phone ?? '' };
   return <main className="mx-auto max-w-3xl px-5 py-10"><Panel title={t('Betriebsantrag vervollständigen', 'Complete business application')}>
     {!token ? <p>{t('Bitte öffne den Einladungslink.', 'Open the invitation link to continue.')}</p>
       : !isSignedIn ? <p><Link className="underline" href={'/sign-in?redirect_url=' + encodeURIComponent(destination)}>{t('Mit der eingeladenen E-Mail anmelden', 'Sign in with the invited email')}</Link>
@@ -137,6 +141,7 @@ export function FullBusinessApplication() {
       : form.data ? <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => {
         event.preventDefault(); submit.mutate(Object.fromEntries([...new FormData(event.currentTarget).entries()].filter(([name]) => name !== 'confirmBusinessAccount' && name !== 'previewTerms')));
       }}>
+        <p className="text-sm text-muted-foreground sm:col-span-2">{t('Angaben aus dem Erstantrag sind vorausgefüllt. Ergänze fehlende Daten und korrigiere Abweichungen.', 'Details from the initial application are filled in. Complete missing details and correct any differences.')}</p>
         {fields.map(([name, label, required]) => <Field key={name} id={'full-' + name} label={label}>
           <input className={inputCls} id={'full-' + name} name={name} defaultValue={defaults[name]} required={required}
             maxLength={({ billingAddress: 300, register: 200, vatId: 30, businessTaxId: 30, houseNumber: 20, postalCode: 5 } as Record<string, number>)[name] ?? 120}

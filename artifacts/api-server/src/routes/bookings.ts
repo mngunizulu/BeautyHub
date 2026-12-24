@@ -104,12 +104,12 @@ bookingRouter.post("/businesses/:slug/availability", async (req, res) => {
 bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireAccountDomain("consumer"), async (req, res) => {
   const slug = input(slugSchema, req.params.slug);
   const data = input(z.strictObject({
-    items: selection.optional(), employeeId: z.uuid(), startsAt: instant, idempotencyKey: z.uuid(),
+    items: selection.optional(), employeeId: z.uuid(), autoAssign: z.literal(true).optional(), startsAt: instant, idempotencyKey: z.uuid(),
     policyVersion: z.number().int().positive(), expectedPriceCents: z.number().int().nonnegative(),
-    appointmentNote: z.string().trim().max(500).optional(), paymentMethodId: z.uuid(), acceptPolicy: z.literal(true), expectedEndsAt: instant.optional(), expectedProfessionals: z.array(z.uuid()).min(1).max(12).optional(),
+    appointmentNote: z.string().trim().max(500).optional(), paymentMethodId: z.uuid().optional(), acceptPolicy: z.literal(true), expectedEndsAt: instant.optional(), expectedProfessionals: z.array(z.uuid()).min(1).max(12).optional(),
     bundleId: z.uuid().optional(), bundleVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     voucherCode: voucherCodeInput.optional(), expectedDueCents: z.number().int().nonnegative().optional(),
-  }).refine((value) => hasSelection(value) && (value.bundleId
+  }).refine((value) => hasSelection(value) && (!value.autoAssign || (!!value.expectedEndsAt && !value.expectedProfessionals)) && (value.bundleId
     ? !!value.bundleVersion && !!value.expectedEndsAt && value.expectedDueCents != null
     : !value.bundleVersion && !value.voucherCode && value.expectedDueCents == null)), req.body);
   const userId = req.identity!.id;
@@ -127,11 +127,7 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
       const [existing] = await tx.select().from(reservations).where(key);
       if (existing) return { created: false, value: replay(existing) };
       await assertCustomerCanBook(tx, location.organizationId, userId);
-      const [method] = await tx.select({ id: paymentReferences.id }).from(paymentReferences).where(and(
-        eq(paymentReferences.id, data.paymentMethodId), eq(paymentReferences.userId, userId),
-        eq(paymentReferences.provider, simulatedPaymentProvider), eq(paymentReferences.status, "active"),
-      ));
-      if (!method) throw new HttpError(412, "Speichere zuerst eine simulierte Zahlungsmethode.");
+
       const now = new Date();
       const date = localClock(location.timezone)(+data.startsAt).date;
       const bundle = data.bundleId ? await loadPublicBookingBundle(tx, slug, data.bundleId, true) : undefined;
@@ -140,8 +136,14 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
       }
       const { slots, resourceIds } = await availability(tx, location, bundle?.items ?? data.items!, date, now);
       const atTime = slots.filter((candidate) => candidate.startsAt === data.startsAt.toISOString());
-      const slot = location.allowProfessionalChoice ? atTime.find((candidate) => candidate.employeeId === data.employeeId) : atTime[0];
-      if (!slot || slot.employeeId !== data.employeeId || (slot.mixed && !data.expectedProfessionals)) throw conflict();
+      if (data.autoAssign && !location.allowAnyProfessional) throw conflict();
+      const slot = data.autoAssign
+        ? atTime.find((candidate) => !candidate.mixed &&
+          (bundle?.priceCents ?? candidate.quote.priceCents) === data.expectedPriceCents &&
+          candidate.endsAt === data.expectedEndsAt?.toISOString())
+        : atTime.find((candidate) => candidate.employeeId === data.employeeId);
+      if (!slot || (!data.autoAssign && !location.allowProfessionalChoice && atTime[0] !== slot) ||
+        (slot.mixed && !data.expectedProfessionals)) throw conflict();
       if (data.expectedProfessionals && (data.expectedProfessionals.length !== slot.quote.items.length ||
         slot.quote.items.some((line, position) => line.employeeId !== data.expectedProfessionals?.[position]))) throw conflict();
       const quote = slot.quote;
@@ -151,6 +153,14 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
       if (!policy || policy.version !== data.policyVersion || priceCents !== data.expectedPriceCents ||
         (data.expectedEndsAt && data.expectedEndsAt.toISOString() !== slot.endsAt)) {
         throw new HttpError(409, "Preis, Dauer oder Buchungsbedingungen wurden geändert. Bitte prüfe den aktuellen Stand.");
+      }
+      const fee = estimatedFeeCents(priceCents, { kind: policy.noShowFeeType, value: policy.noShowFeeValue });
+      const [method] = data.paymentMethodId ? await tx.select({ id: paymentReferences.id }).from(paymentReferences).where(and(
+        eq(paymentReferences.id, data.paymentMethodId), eq(paymentReferences.userId, userId),
+        eq(paymentReferences.provider, simulatedPaymentProvider), eq(paymentReferences.status, "active"),
+      )) : [];
+      if ((data.paymentMethodId || fee > 0) && !method) {
+        throw new HttpError(412, "Für diese mögliche Ausfallgebühr ist eine Test-Zahlungsmethode erforderlich.");
       }
       let voucherSnapshot: NonNullable<typeof reservations.$inferSelect.bundleCheckout>["voucher"] = null;
       if (bundle && data.voucherCode) {
@@ -173,7 +183,7 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
         bundleId: bundle.id, bundleName: bundle.name, priceCents, dueCents, voucher: voucherSnapshot,
       } : null;
       const created = await persistBooking(tx, {
-        userId, paymentMethodId: method.id, locationId: location.id, employeeId: data.employeeId, idempotencyKey: data.idempotencyKey, requestHash,
+        userId, paymentMethodId: method?.id ?? null, locationId: location.id, employeeId: slot.employeeId, idempotencyKey: data.idempotencyKey, requestHash,
         startsAt: data.startsAt, endsAt, items: quote.items, appointmentNote: data.appointmentNote || null, priceCents, bundleCheckout, durationMinutes: quote.durationMinutes,
         policyVersion: policy.version, policyNoticeHours: policy.noticeHours, policySnapshot: policy,
       }, resourceIds);
@@ -595,6 +605,15 @@ bookingRouter.post(`${calendar}/:id/status`, async (req, res) => {
     const estimate = status === "no_show" && row.booking.source === "online" ? estimatedFeeCents(row.booking.priceCents, { kind: policy.noShowFeeType, value: policy.noShowFeeValue }) : null;
     const credited = status === "cancelled" ? await creditCancelledBookingVoucher(tx, row.booking, 0) : 0;
     await recordBookingEvent(tx, row.booking, status, estimate, credited);
+    if (estimate && row.booking.paymentMethodId && process.env.BEAUTYHUB_SIMULATE_NO_SHOW_CHARGES === "1") {
+      const [method] = await tx.select({ id: paymentReferences.id }).from(paymentReferences).where(and(
+        eq(paymentReferences.id, row.booking.paymentMethodId), eq(paymentReferences.provider, simulatedPaymentProvider),
+        eq(paymentReferences.status, "active"),
+      ));
+      if (method) {
+        await tx.insert(bookingEvents).values({ bookingId: id, kind: "no_show_charge_simulated", estimatedFeeCents: estimate });
+      }
+    }
     if (status !== "completed") await notifyWaitlist(tx, row.booking.locationId, row.booking.startsAt);
     if (status === "completed" && row.booking.userId) {
       const [program] = await tx.select({ points: loyaltyPrograms.pointsPerVisit }).from(loyaltyPrograms)

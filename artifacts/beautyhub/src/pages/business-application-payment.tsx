@@ -13,8 +13,8 @@ const labels: Record<string, string> = {
   paid: 'Testzahlung bestätigt. Der Betriebszugang ist freigeschaltet.', review: 'Testzahlung muss geprüft werden.',
 };
 type Plan = { code: string; name: string; amountCents: number; locationLimit: number };
-type Payment = { planCode: string; amountCents: number; method: 'card' | 'sepa_debit'; status: string };
-type Reply = { enabled: boolean; plans: Plan[]; payment?: Payment; applicationStatus: string };
+type Payment = { planCode: string; amountCents: number; method: 'card' | 'sepa_debit'; status: string; renewalConsentAt?: string | null };
+type Reply = { enabled: boolean; renewalAvailable?: boolean; plans: Plan[]; payment?: Payment; applicationStatus: string };
 type StripeActionResult = Promise<{ error?: { message?: string } }>;
 type StripeFactory = (key: string) => {
   handleNextAction: (args: { clientSecret: string }) => StripeActionResult;
@@ -41,7 +41,8 @@ export default function BusinessApplicationPayment() {
   const [planCode, setPlanCode] = useState('');
   const [method, setMethod] = useState<'card' | 'sepa_debit'>('card');
   const [accepted, setAccepted] = useState(false);
-  const generate = useState(() => crypto.randomUUID())[0];
+  const [renewals, setRenewals] = useState(false);
+  const generate =useState(() => crypto.randomUUID())[0];
   const info = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<Reply>(path, signal),
     refetchInterval: (query) => ['queued', 'processing', 'action_required'].includes(query.state.data?.payment?.status ?? '') ? 5000 : false });
   const confirmation = useQuery({ queryKey: [path, 'confirm', sessionId], enabled: !!sessionId, retry: false,
@@ -57,7 +58,8 @@ export default function BusinessApplicationPayment() {
   }, [confirmation.data, info.refetch]);
   const start = useMutation({ mutationFn: (plan: Pick<Plan, 'code' | 'amountCents'>) => sendBookingData<{ url: string }>(
     path + '/setup', { planCode: plan.code, expectedAmountCents: plan.amountCents,
-      method: info.data?.payment?.method ?? method, requestId: generate, acceptFirstPaymentAfterApproval: true }),
+      method: info.data?.payment?.method ?? method, requestId: generate, acceptFirstPaymentAfterApproval: true,
+      acceptTestRenewals: (info.data?.payment ? !!info.data.payment.renewalConsentAt : renewals) ? true : undefined }),
     onSuccess: ({ url }) => location.assign(url),
   });
   const confirm = useMutation({ mutationFn: async () => {
@@ -106,6 +108,11 @@ export default function BusinessApplicationPayment() {
           checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
           Ich autorisiere nach der Admin-Freigabe eine einmalige Stripe-Testzahlung über {formatCents(plan.amountCents)} für den ersten Tarifmonat.
         </label>}
+        {plan && !payment && info.data?.renewalAvailable && <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={renewals} onChange={(event) => setRenewals(event.target.checked)} />
+          Ich erlaube zusätzlich automatische Stripe-Testzahlungen in Höhe von {formatCents(plan.amountCents)} monatlich zum Periodenende bis zur Kündigung oder Tarifänderung.
+        </label>}
+        {payment?.renewalConsentAt && <p className="text-sm">Automatische Testverlängerung wurde bei der Einrichtung autorisiert.</p>}
         <PrimaryButton pending={start.isPending} disabled={!plan || !accepted} testId="stripe-test-setup">Test-Zahlungsmethode bei Stripe hinterlegen</PrimaryButton>
       </form>}
       {payment?.status === 'action_required' && <PrimaryButton type="button" onClick={() => confirm.mutate()}

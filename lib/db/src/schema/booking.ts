@@ -101,7 +101,7 @@ export const bookingResourceReservations = pgTable("booking_resource_reservation
 export const bookingEvents = pgTable("booking_events", {
   id: uuid("id").defaultRandom().primaryKey(),
   bookingId: uuid("booking_id").notNull().references(() => reservations.id, { onDelete: "cascade" }),
-  kind: text("kind", { enum: ["confirmed", "cancelled", "rescheduled", "completed", "no_show", "reminder", "follow_up"] }).notNull(),
+  kind: text("kind", { enum: ["confirmed", "cancelled", "rescheduled", "completed", "no_show", "reminder", "follow_up", "no_show_charge_simulated"] }).notNull(),
   estimatedFeeCents: integer("estimated_fee_cents"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [index("booking_events_booking_idx").on(t.bookingId, t.createdAt)]);

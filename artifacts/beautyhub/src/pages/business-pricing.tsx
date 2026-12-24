@@ -1,0 +1,46 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'wouter';
+import { ErrorState } from '@/components/site';
+import { getBookingData } from '@/lib/booking';
+import { formatCents } from '@/lib/format';
+import { useLanguage } from '@/lib/language';
+
+const features = [
+  ['marketingCampaigns', 'Marketingkampagnen', 'Marketing campaigns'],
+  ['loyaltyProgram', 'Treueprogramm', 'Loyalty program'],
+  ['staffAnalytics', 'Mitarbeitendenauswertung', 'Staff analytics'],
+  ['multiLocationAnalytics', 'Filialvergleich', 'Branch comparison'],
+  ['advancedCrmFilters', 'Erweiterte Kundenfilter', 'Advanced customer filters'],
+  ['staffCrmDelegation', 'Delegierter Kundenkartei-Zugriff', 'Delegated CRM access'],
+  ['advancedExports', 'Erweiterte Berichts-Exporte', 'Advanced report exports'],
+] as const;
+
+type Plan = {
+  code: string; name: string; monthlyCents: number | null; locationLimit: number | null; trialDays: number;
+  features: Record<typeof features[number][0], 'included' | 'upgrade' | 'legacy'>;
+};
+
+export default function BusinessPricing() {
+  const { t, language } = useLanguage();
+  const plans = useQuery({ queryKey: ['public-business-plans'], queryFn: ({ signal }) => getBookingData<Plan[]>('/api/business-plans', signal) });
+  return <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <h1 className="font-display text-4xl">{t('Preise und Pakete', 'Pricing and plans')}</h1>
+    <p className="mt-3">{t('Alle Tarife umfassen Betriebsprofil, Leistungsübersicht, Team und Terminkalender.', 'All plans include a business profile, service catalogue, team and appointment calendar.')}</p>
+    {plans.isPending && <p role="status">{t('Tarife werden geladen …', 'Loading plans…')}</p>}
+    {plans.isError && <ErrorState title={t('Tarife konnten nicht geladen werden.', 'Could not load plans.')} onRetry={() => plans.refetch()} />}
+    <div className="mt-6 grid gap-4 md:grid-cols-3">
+      {plans.data?.map((plan) => <section key={plan.code} className="min-w-0 rounded-2xl border border-border p-5">
+        <h2 className="font-display text-2xl">{plan.name}</h2>
+        <p className="mt-2 font-semibold">{plan.monthlyCents === null ? t('Individuelles Angebot', 'Custom quote')
+          : formatCents(plan.monthlyCents, language) + ' / ' + t('30 Tage', '30 days')}</p>
+        <p>{plan.locationLimit === null ? t('Standortzahl nach Vereinbarung', 'Location count by agreement')
+          : t('Standortlimit', 'Location limit') + ' ' + plan.locationLimit}</p>
+        {plan.trialDays > 0 && <p>{plan.trialDays} {t('Tage Testphase bei Berechtigung', 'trial days if eligible')}</p>}
+        <ul className="mt-4 list-disc space-y-1 pl-5 text-sm">
+          {features.filter(([key]) => plan.features[key] === 'included').map(([key, de, en]) => <li key={key}>{t(de, en)}</li>)}
+        </ul>
+      </section>)}
+    </div>
+    <Link href="/fuer-unternehmen" className="mt-6 inline-block underline">{t('Betriebsantrag stellen', 'Apply for a business account')}</Link>
+  </main>;
+}

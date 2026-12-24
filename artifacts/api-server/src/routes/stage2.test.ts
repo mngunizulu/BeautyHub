@@ -2,6 +2,7 @@ import { applyDueSaasDowngrades } from "../services/saas-subscriptions";
 import { loadSaasEntitlements } from "../services/saas-entitlements";
 import { assertCompanyTrialAvailable } from "../services/company-trials";
 import { deliverBusinessActivation } from "../services/business-activation-email";
+import { runNextTestRenewal } from "../services/business-test-renewal";
 import { runNextTestApplicationPayment } from "../services/business-application-payment";
 import { provisionBusiness } from "./organizations";
 import { workspace } from "../services/workspace";
@@ -14,7 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  db, pool, users, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+  db, pool, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, platformStaff, platformStaffAudit, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
@@ -316,6 +317,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     vi.stubEnv("BEAUTYHUB_STRIPE_TEST_WEBHOOK_SECRET", secret);
     vi.stubEnv("BEAUTYHUB_STRIPE_TEST_PUBLISHABLE_KEY", "pk_test_beautyhub_fixture");
     vi.stubEnv("BEAUTYHUB_STRIPE_TEST_APP_URL", "http://localhost:18082");
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_RENEWALS", "1");
     vi.stubEnv("BEAUTYHUB_ONBOARDING_APP_URL", "http://localhost:18082");
     const ip = { "X-Forwarded-For": "192.0.2.221" };
     const cleanup: string[] = [];
@@ -391,7 +393,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           if (endpoint.endsWith("/" + intentId)) return Response.json(canonical());
           throw new Error("Unexpected Stripe route");
         });
-        const setup = { requestId: randomUUID(), planCode: "starter", method, expectedAmountCents: 3999, acceptFirstPaymentAfterApproval: true };
+        const setup = { requestId: randomUUID(), planCode: "starter", method, expectedAmountCents: 3999, acceptFirstPaymentAfterApproval: true, acceptTestRenewals: true };
         expect((await authed("post", path + "/setup", actor).set(ip).send({ ...setup, expectedAmountCents: 1 })).status).toBe(409);
         expect((await authed("post", path + "/setup", actor).set(ip).send(setup)).body.url).toMatch(/^https:\/\/checkout\.stripe\.com/);
         expect((await authed("post", path + "/complete", outsider).set(ip).send({ sessionId })).status).toBe(404);
@@ -449,6 +451,38 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           .toEqual([expect.objectContaining({ action: "activate", amountCents: 3999, planCode: "starter" })]);
         expect((await db.select().from(memberships).where(eq(memberships.userId, user.id)))).toHaveLength(1);
         expect(chargeCount).toBe(1);
+        expect(await runNextTestRenewal()).toBe(false);
+        const dueAt = new Date(Date.now() - 60000);
+        await db.update(saasSubscriptions).set({ periodEndsAt: dueAt }).where(eq(saasSubscriptions.organizationId, approvedId));
+        let renewalIntent: ReturnType<typeof canonical> | undefined;
+        let requests = 0;
+        mock.mockImplementation(async (resource, options) => {
+          if (options?.method === "GET" && renewalIntent && String(resource).endsWith("/" + renewalIntent.id)) return Response.json(renewalIntent);
+          expect(String(resource)).toBe("https://api.stripe.com/v1/payment_intents");
+          const params = new URLSearchParams(String(options?.body));
+          expect(params.get("amount")).toBe("3999");
+          expect(params.get("off_session")).toBe("true");
+          expect(params.get("payment_method")).toBe(methodId);
+          const renewalId = params.get("metadata[beautyhub_payment]")!;
+          expect(new Headers(options?.headers).get("Idempotency-Key")).toBe("beautyhub-test-renewal-" + renewalId);
+          requests++;
+          renewalIntent = { ...canonical(), id: "pi_Renewal" + label, metadata: { beautyhub_payment: renewalId }, amount_received: method === "card" ? 3999 : 0,
+            status: method === "card" ? "succeeded" : "requires_payment_method" };
+          return method === "card" ? Response.json(renewalIntent) : Response.json({ error: { payment_intent: renewalIntent } }, { status: 402 });
+        });
+        expect((await Promise.all([runNextTestRenewal(), runNextTestRenewal()])).sort()).toEqual([false, true]);
+        const [renewal] = await db.select().from(businessTestRenewals).where(eq(businessTestRenewals.organizationId, approvedId));
+        expect(renewal).toMatchObject({ status: method === "card" ? "paid" : "failed", amountCents: 3999 });
+        const [after] = await db.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, approvedId));
+        if (method === "card") expect(+after!.periodEndsAt).toBeGreaterThan(+dueAt);
+        else expect(after!.periodEndsAt).toEqual(dueAt);
+        const replayBody = JSON.stringify({ livemode: false, type: method === "card" ? "payment_intent.succeeded" : "payment_intent.payment_failed", data: { object: renewalIntent } });
+        const replayTime = Math.floor(Date.now() / 1000);
+        const replaySignature = createHmac("sha256", secret).update(replayTime + "." + replayBody).digest("hex");
+        expect((await request(app).post(webhook).set(ip).set("Content-Type", "application/json")
+          .set("Stripe-Signature", "t=" + replayTime + ",v1=" + replaySignature).send(replayBody)).status).toBe(204);
+        expect(await runNextTestRenewal()).toBe(false);
+        expect(requests).toBe(1);
       }
       expect(await db.select().from(saasSubscriptions).where(inArray(saasSubscriptions.organizationId, [orgId, otherOrg]))).toEqual(snapshots);
       vi.stubEnv("BEAUTYHUB_STRIPE_TEST_SECRET_KEY", "sk_live_beautyhub_fixture");
@@ -597,6 +631,80 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     }
   });
 
+  it("keeps Resend test delivery synthetic even when provided a real message", async () => {
+    const send = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 200 }));
+    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "resend-test");
+    vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "http://localhost:18115/");
+    vi.stubEnv("RESEND_API_KEY", "fake-test-token");
+    vi.stubGlobal("fetch", send);
+    try {
+      const provider = configuredBookingEmailProvider();
+      await provider!("fixture-transaction", { to: "customer@example.com", subject: "Private subject",
+        text: "Private body", html: "<p>Private body</p>", calendar: "Private calendar" });
+      expect(send).toHaveBeenCalledOnce();
+      const request = send.mock.calls[0]!;
+      expect(request[0]).toBe("https://api.resend.com/emails");
+      expect(JSON.parse(String(request[1].body))).toEqual({
+        from: "BeautyHub Test <onboarding@resend.dev>", to: ["delivered@resend.dev"],
+        subject: "BeautyHub Versandtest", text: "Synthetische Testnachricht aus BeautyHub.",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("allocates simultaneous automatic bookings across qualified staff and offers exact follow-on times", async () => {
+    const [location] = await db.select().from(locations).where(eq(locations.id, locationId));
+    const [employee] = await db.select().from(employees).where(eq(employees.id, employeeId));
+    const [service] = await db.select().from(services).where(eq(services.id, serviceId));
+    const day = new Date(Date.now() + 7 * 86400000);
+    day.setUTCDate(day.getUTCDate() + (8 - day.getUTCDay()) % 7);
+    const date = day.toISOString().slice(0, 10);
+    const path = "/api/businesses/" + location!.slug;
+    const items = [{ serviceId }];
+    const workingHours = [{ weekday: 1, opens: "09:00", closes: "18:00" }];
+    const extra = await db.insert(employees).values(Array.from({ length: 4 }, (_, index) => ({
+      organizationId: orgId, locationId, displayName: "Parallel staff " + index, workingHours,
+    }))).returning();
+    const ids = extra.map(({ id }) => id);
+    try {
+      await db.insert(employeeServices).values(ids.map((id) => ({ employeeId: id, serviceId })));
+      await db.update(employees).set({ workingHours }).where(eq(employees.id, employeeId));
+      await db.update(services).set({ onlineBooking: true, durationMinutes: 45, preparationMinutes: 0, cleanupMinutes: 5 }).where(eq(services.id, serviceId));
+      const slots = (professionalId?: string) => request(app).post(path + "/availability").send({ date, items, professionalId });
+      const preview = await slots();
+      expect(preview.status).toBe(200);
+      const first = preview.body.slots[0];
+      expect(preview.body.slots.filter((slot: { startsAt: string }) => slot.startsAt === first.startsAt)).toHaveLength(5);
+      const actors = [owner, outsider];
+      const methods = await Promise.all(actors.map((actor) => authed("post", "/api/me/payment-methods/simulated", actor)));
+      const booked = await Promise.all(actors.map((actor, index) => authed("post", path + "/bookings", actor).send({
+        items, employeeId: first.employeeId, autoAssign: true, startsAt: first.startsAt, expectedEndsAt: first.endsAt,
+        expectedPriceCents: first.quote.priceCents, policyVersion: preview.body.policy.version,
+        idempotencyKey: randomUUID(), paymentMethodId: methods[index]!.body.id, acceptPolicy: true,
+      })));
+      expect(booked.map(({ status }) => status)).toEqual([201, 201]);
+      expect(booked[0]!.body.employeeId).not.toBe(booked[1]!.body.employeeId);
+      const assigned = booked[0]!.body.employeeId;
+      const specific = await slots(assigned);
+      expect(specific.status).toBe(200);
+      expect(specific.body.slots[0]).toMatchObject({ employeeId: assigned, startsAt: first.endsAt });
+      expect(new Set(specific.body.slots.map((slot: { employeeId: string }) => slot.employeeId))).toEqual(new Set([assigned]));
+      expect((await slots()).body.slots.filter((slot: { startsAt: string }) => slot.startsAt === first.startsAt)).toHaveLength(3);
+    } finally {
+      await db.delete(reservations).where(eq(reservations.locationId, locationId));
+      await db.delete(employeeServices).where(inArray(employeeServices.employeeId, ids));
+      await db.delete(employees).where(inArray(employees.id, ids));
+      await db.update(employees).set({ workingHours: employee!.workingHours }).where(eq(employees.id, employeeId));
+      await db.update(services).set({
+        onlineBooking: service!.onlineBooking, durationMinutes: service!.durationMinutes,
+        preparationMinutes: service!.preparationMinutes, cleanupMinutes: service!.cleanupMinutes,
+      }).where(eq(services.id, serviceId));
+    }
+  });
+
+
   it("books, reschedules and cancels the same appointment shown to customer and business", async () => {
     const [location] = await db.select().from(locations).where(eq(locations.id, locationId));
     const [employee] = await db.select().from(employees).where(eq(employees.id, employeeId));
@@ -730,7 +838,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       }
       expect((await blockCall("post", reschedulePath + "/available-dates").send({ from: day })).body)
         .toContainEqual({ date: day, available: true });
-      const alternative = (await slots()).slots.find((slot: { startsAt: string; employeeId: string }) =>
+      const alternative = (await blockCall("post", reschedulePath + "/availability").send({ date: day })).body.slots.find((slot: { startsAt: string; employeeId: string }) =>
         slot.employeeId === employeeId && slot.startsAt >= first.endsAt);
       await db.update(reservations).set({ policyNoticeHours: 720 }).where(eq(reservations.id, id));
       try {
@@ -1775,7 +1883,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       ]);
       const movePath = `${calendar}/${created.body.id}`;
       const paymentPath = movePath + "/payments";
-      const deposit = { idempotencyKey: randomUUID(), amountCents: 4000, method: "cash", kind: "deposit" };
+      const deposit = { idempotencyKey: randomUUID(), amountCents: 4000, method: "external_card", kind: "deposit" };
       expect((await authed("get", paymentPath, outsider)).status).toBe(403);
       expect((await authed("get", `/api/organizations/${otherOrg}/booking-calendar/${created.body.id}/payments`, outsider)).status).toBe(404);
       expect((await authed("post", paymentPath).send({ ...deposit, amountCents: 4000.5 })).status).toBe(400);
@@ -1853,7 +1961,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await postCheckout().send({ ...settlement, idempotencyKey: randomUUID() })).status).toBe(409);
       expect((await authed("get", paymentPath)).body).toMatchObject({
         currency: "EUR", paidCents: created.body.priceCents - 500, discountCents: 500, outstandingCents: 0,
-        entries: expect.arrayContaining([expect.objectContaining({ kind: "deposit", providerReference: null }),
+        entries: expect.arrayContaining([expect.objectContaining({ kind: "deposit", method: "external_card", providerReference: null }),
           expect.objectContaining({ kind: "settlement", method: "simulated_card" })]),
       });
       const receiptPath = paymentPath + "/" + settled.body.id + "/receipt";
@@ -2876,7 +2984,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     };
     const createLocation = () => subscriptionRequest("post", orgPath("/locations")).send(location);
     expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
-    const starter = { action: "activate", planCode: "starter", expectedCents: 2900, requestId: randomUUID() };
+    const starter = { action: "activate", planCode: "starter", expectedCents: 3999, requestId: randomUUID() };
     expect((await change({ ...starter, expectedCents: 1 })).status).toBe(409);
     expect((await Promise.all([change(starter), change(starter)])).map(({ status }) => status)).toEqual([204, 204]);
     expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
@@ -3025,7 +3133,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(final).toMatchObject({
         locationCount: initial.body.locationCount, locationLimit: initial.body.locationCount, canAddLocation: false,
       });
-      expect(final.history.map((event: { amountCents: number }) => event.amountCents)).toEqual([0, 2900, professional!.monthlyCents, 12345, 2900, 0]);
+      expect(final.history.map((event: { amountCents: number }) => event.amountCents)).toEqual([0, 3999, professional!.monthlyCents, 12345]);
     } finally {
       await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
       const { code: _code, ...terms } = original!;
@@ -3450,8 +3558,17 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         berlinTime.format(new Date(slot.endsAt)) <= "15:00")).toBe(true);
       await db.update(reservations).set({ startsAt: new Date(Date.now() - 3 * 3600000), endsAt: new Date(Date.now() - 2 * 3600000) })
         .where(eq(reservations.id, due.body.id));
-      const noShow = await Promise.all([1, 2].map(() => change("post", statusPath, { status: "no_show" })));
-      expect(noShow.map(({ status }) => status)).toEqual([204, 204]);
+      const previousSimulation = process.env.BEAUTYHUB_SIMULATE_NO_SHOW_CHARGES;
+      process.env.BEAUTYHUB_SIMULATE_NO_SHOW_CHARGES = "1";
+      try {
+        const noShow = await Promise.all([1, 2].map(() => change("post", statusPath, { status: "no_show" })));
+        expect(noShow.map(({ status }) => status)).toEqual([204, 204]);
+        expect(await db.select().from(bookingEvents).where(and(eq(bookingEvents.bookingId, due.body.id),
+          eq(bookingEvents.kind, "no_show_charge_simulated")))).toEqual([expect.objectContaining({ estimatedFeeCents: 10000 })]);
+      } finally {
+        if (previousSimulation === undefined) delete process.env.BEAUTYHUB_SIMULATE_NO_SHOW_CHARGES;
+        else process.env.BEAUTYHUB_SIMULATE_NO_SHOW_CHARGES = previousSimulation;
+      }
       const events = await db.select().from(bookingEvents).where(and(eq(bookingEvents.bookingId, due.body.id), eq(bookingEvents.kind, "no_show")));
       expect(events).toEqual([expect.objectContaining({ estimatedFeeCents: 10000 })]);
       const reportDates = {

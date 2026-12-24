@@ -103,6 +103,7 @@ export async function availability(
     eligible: Set<string>;
     canWork: (index: number, length: number) => boolean;
   }[] = [];
+  const adjacentSlots = new Set<(typeof slots)[number]>();
   const startingMinute = ({ instant, time }: { instant: number; time: string }) =>
     instant >= earliest && (options?.internalMode === "walk_in" || Number(time.slice(-2)) % 15 === 0);
   let hasWorkingHours = false;
@@ -125,6 +126,7 @@ export async function availability(
     hasWorkingHours = true;
     const blocked = [...occupiedResources, ...blocks.filter((entry) => !entry.employeeId || entry.employeeId === employee.id),
       ...busy.filter((entry) => entry.employeeId === employee.id)];
+    const blockedEnds = new Set(blocked.map(({ endsAt }) => +endsAt));
     const employeeBreaks = breaks.filter((entry) => entry.employeeId === employee.id);
     const open = dayMinutes.map(({ time }) => time >= opens && time < closes &&
       time >= schedule.opens && time < schedule.closes && !employeeBreaks.some((entry) => time >= entry.begins && time < entry.ends));
@@ -144,10 +146,11 @@ export async function availability(
     if (eligible.size !== serviceIds.length || exact.occupiedMinutes > 1500 ||
       (options?.maxPriceCents !== undefined && exact.priceCents > options.maxPriceCents)) continue;
     for (const [index, start] of dayMinutes.entries()) {
+      const adjacent = index === 0 || !open[index - 1] || blockedEnds.has(start.instant);
       if ((contiguous[index] ?? 0) < exact.occupiedMinutes ||
-        (options?.internalMode !== "walk_in" && Number(start.time.slice(-2)) % 15 !== 0)) continue;
+        (!adjacent && options?.internalMode !== "walk_in" && Number(start.time.slice(-2)) % 15 !== 0)) continue;
       fitsSchedule = true;
-      if (!startingMinute(start)) continue;
+      if (start.instant < earliest) continue;
       fitsLeadTime = true;
       if (!canWork(index, exact.occupiedMinutes)) continue;
       let offset = 0;
@@ -157,8 +160,10 @@ export async function availability(
         return result;
       });
       if (!visible) continue;
-      slots.push({ ...professional, startsAt: new Date(start.instant).toISOString(),
-        endsAt: new Date(start.instant + exact.occupiedMinutes * minute).toISOString(), quote: exact });
+      const slot = { ...professional, startsAt: new Date(start.instant).toISOString(),
+        endsAt: new Date(start.instant + exact.occupiedMinutes * minute).toISOString(), quote: exact };
+      slots.push(slot);
+      if (adjacent) adjacentSlots.add(slot);
       if (options?.firstOnly) return result;
     }
   }
@@ -205,7 +210,7 @@ export async function availability(
       if (options?.firstOnly) return result;
     }
   }
-  slots.sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.employeeId.localeCompare(b.employeeId));
+  slots.sort((a, b) => a.startsAt.localeCompare(b.startsAt) || Number(adjacentSlots.has(b)) - Number(adjacentSlots.has(a)) || a.employeeId.localeCompare(b.employeeId));
   if (slots.length) return result;
   return empty(!hasWorkingHours ? "no_working_hours" : !fitsSchedule ? "no_contiguous_time"
     : !fitsLeadTime ? "lead_time" : "occupied");

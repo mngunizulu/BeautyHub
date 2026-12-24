@@ -174,10 +174,11 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
   const confirm = useMutation({
     mutationFn: ({ slot, result }: { slot: Slot; result: Availability }) => sendBookingData<Booking>(`${base}/bookings`, {
       employeeId: slot.employeeId, startsAt: slot.startsAt, idempotencyKey: key,
+      autoAssign: !professionalId && result.professionalChoice?.any && !slot.mixed ? true : undefined,
       ...(result.bundle ? { bundleId: result.bundle.id, bundleVersion: result.bundle.version,
         voucherCode: appliedVoucher?.code, expectedDueCents: appliedVoucher?.dueCents ?? result.bundle.priceCents } : { items }),
       policyVersion: result.policy?.version, expectedPriceCents: result.bundle?.priceCents ?? slot.quote?.priceCents ?? result.quote.priceCents,
-      paymentMethodId: paymentMethod?.id, acceptPolicy: accepted, expectedEndsAt: slot.endsAt, appointmentNote: appointmentNote.trim() || undefined,
+      paymentMethodId: needsNoShowMethod ? paymentMethod?.id : undefined, acceptPolicy: accepted, expectedEndsAt: slot.endsAt, appointmentNote: appointmentNote.trim() || undefined,
       expectedProfessionals: slot.mixed ? slot.quote?.items.map((line) => line.employeeId) : undefined,
     }),
     onSuccess: () => qc.invalidateQueries({ queryKey: myBookingsKey }),
@@ -197,12 +198,19 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
   const result = search.data;
   const professionals = [...new Map(result?.slots.filter((entry) => !entry.mixed).map((entry) => [entry.employeeId, entry])).values()];
   const eligibleSlots = result?.slots.filter((entry) => !professionalId || (!entry.mixed && entry.employeeId === professionalId)) ?? [];
-  const shownSlots = professionalId || !result?.professionalChoice?.any ? eligibleSlots
-    : eligibleSlots.filter((entry, index) => !index || eligibleSlots[index - 1]?.startsAt !== entry.startsAt);
+  const automatic = !professionalId && !!result?.professionalChoice?.any;
+  const uniqueSlots = new Map<string, Slot>();
+  if (automatic) for (const entry of eligibleSlots) {
+    if (!uniqueSlots.has(entry.startsAt)) uniqueSlots.set(entry.startsAt, entry);
+  }
+  const shownSlots = automatic ? [...uniqueSlots.values()] : eligibleSlots;
   const slot = shownSlots.find((entry) => slotKey(entry) === selected);
   const lines = slot?.quote?.items ?? selectedServices;
   const total = result?.bundle?.priceCents ?? bundle?.priceCents ?? slot?.quote?.priceCents ?? lines.reduce((sum, line) => sum + line.priceCents, 0);
-  const voucherScope = `${result?.bundle?.version}/${selected}/${total}`;
+  const noShowFeeCents = result?.policy ? result.policy.noShowFeeType === 'fixed' ? result.policy.noShowFeeValue
+    : Math.round(total * result.policy.noShowFeeValue / 100) : 0;
+  const needsNoShowMethod = noShowFeeCents > 0;
+  const voucherScope =`${result?.bundle?.version}/${selected}/${total}`;
   const appliedVoucher = voucher?.scope === voucherScope ? voucher : undefined;
   const treatmentMinutes = lines.reduce((sum, line) => sum + line.durationMinutes, 0);
   if (confirm.isSuccess) return <div className="mt-4 space-y-2" role="status">
@@ -235,7 +243,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
             {professionals.map((entry) => <option key={entry.employeeId} value={entry.employeeId}>{entry.employeeName}{entry.professionalTitle ? ` · ${entry.professionalTitle}` : ''}</option>)}
           </select>
         </Field>}
-        {slot?.professionalPhotoUrl && !slot.mixed && <img src={slot.professionalPhotoUrl} alt={slot.employeeName} referrerPolicy="no-referrer"
+        {!automatic && slot?.professionalPhotoUrl && !slot.mixed && <img src={slot.professionalPhotoUrl} alt={slot.employeeName} referrerPolicy="no-referrer"
           className="h-16 w-16 rounded-full object-cover" />}
         {shownSlots.length ? <SlotPicker slots={shownSlots} zone={business.timezone} selected={selected}
           onChange={(value) => {
@@ -248,10 +256,11 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
           : !result.slots.length ? (!bundle && <PrimaryButton type="button" testId="booking-waitlist" pending={waitlist.isPending}
             disabled={waitlist.isSuccess} onClick={() => waitlist.mutate()}>{waitlist.isSuccess ? t("Auf der Warteliste", "On the waiting list") : t("Auf die Warteliste setzen", "Join the waiting list")}</PrimaryButton>)
           : result.policy && <>
-            {paymentMethod ? <p>{t("Simulierte Zahlungsmethode hinterlegt.", "Simulated payment method saved.")}</p>
+            <p>{t("Du bezahlst die Behandlung vor Ort.", "You pay for the treatment at the venue.")}</p>
+            {needsNoShowMethod && (paymentMethod ? <p>{t("Simulierte Zahlungsmethode hinterlegt.", "Simulated payment method saved.")}</p>
               : methods.isError ? <button type="button" className="underline" onClick={() => methods.refetch()}>{t("Zahlungsmethoden erneut laden", "Reload payment methods")}</button>
               : <PrimaryButton type="button" testId="setup-simulated-payment" pending={setupPayment.isPending} disabled={methods.isPending}
-                onClick={() => setupPayment.mutate()}>{t("Simulierte Zahlungsmethode hinterlegen", "Add a simulated payment method")}</PrimaryButton>}
+                onClick={() => setupPayment.mutate()}>{t("Simulierte Zahlungsmethode hinterlegen", "Add a simulated payment method")}</PrimaryButton>)}
             <FormStatus error={setupPayment.error ? errorText(setupPayment.error) : null} />
             <Field id="appointment-note" label={t("Hinweis zum Termin (optional)", "Note for the appointment (optional)")}>
               <textarea id="appointment-note" className={inputCls} maxLength={500} value={appointmentNote}
@@ -273,7 +282,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
       <section aria-label={t("Warenkorb", "Cart")} className="market-detail-card space-y-3 rounded-2xl p-5">
         <p className="font-medium">{lines.length === 1 ? t('1 ausgewählte Leistung', '1 selected service') : t(`${lines.length} ausgewählte Leistungen`, `${lines.length} selected services`)}</p>
         <ul className="space-y-1 text-sm">{lines.map((line, index) =>
-          <li key={index}>{[line.name, line.variantName, line.professionalName, `${line.durationMinutes} Min.`, (bundle ? undefined : formatCents(line.priceCents, language))].filter(Boolean).join(' · ')}</li>)}</ul>
+          <li key={index}>{[line.name, line.variantName, automatic && !slot?.mixed ? undefined : line.professionalName, `${line.durationMinutes} Min.`, (bundle ? undefined : formatCents(line.priceCents, language))].filter(Boolean).join(' · ')}</li>)}</ul>
         <p>{bundle ? t('Paketpreis', 'Bundle price') : slot ? t('Endbetrag', 'Total') : t('Standardpreis', 'Standard price')} · {formatCents(total, language)} · {treatmentMinutes} {t("Min. Behandlung", "min treatment")}
           {slot?.quote && ` · ${slot.quote.occupiedMinutes} ${t("Min. inkl. Puffer", "min incl. buffers")}`}</p>
         {slot && <div className="text-sm">
@@ -290,7 +299,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
         {signedIn && result?.slots.length && result.policy ? <div className="space-y-2 border-t border-border pt-3">
           {bundle && <p>{t('Zahlung vor Ort', 'Pay in person')} · {formatCents(appliedVoucher?.dueCents ?? total, language)}</p>}
           <PrimaryButton type="button" testId="booking-confirm" pending={confirm.isPending}
-              disabled={!slot || !accepted || !paymentMethod || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
+              disabled={!slot || !accepted || (needsNoShowMethod && !paymentMethod) || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
               onClick={() => { if (slot) confirm.mutate({ slot, result }); }}>
             {bundle ? t('Paket verbindlich buchen', 'Confirm bundle booking') : t("Termin bestätigen", "Confirm appointment")}
           </PrimaryButton>
@@ -424,7 +433,7 @@ function PaymentHistoryPanel({ booking }: { booking: Booking }) {
     {history.data?.payments.length === 0 && !history.data.packageCoveredCents && !history.data.payment && <p>Keine Zahlungen erfasst.</p>}
     {!!history.data?.payments.length && <ul className="space-y-1">{history.data.payments.map((payment) => <li key={payment.id}>
       <p>{payment.kind === 'deposit' ? 'Anzahlung' : 'Restzahlung'} · {formatCents(payment.amountCents, language)} ·
-        {payment.method === 'cash' ? ' Bar' : ' Simulierte Kartenzahlung'} · {appointmentLabel(payment.createdAt, booking.timezone, language)}</p>
+        {payment.method === 'cash' ? ' Bar' : payment.method === 'external_card' ? ' Kartenzahlung' : ' Simulierte Kartenzahlung'} · {appointmentLabel(payment.createdAt, booking.timezone, language)}</p>
       {payment.discountCents > 0 && <p>Rabatt {formatCents(payment.discountCents, language)}</p>}
       {history.data?.refunds.filter(({ paymentId }) => paymentId === payment.id).map((refund) => <p key={refund.id}>
         Erstattung {formatCents(refund.amountCents, language)} · {appointmentLabel(refund.createdAt, booking.timezone, language)}
@@ -564,7 +573,7 @@ function BookingHistory({ booking, path }: { booking: Booking; path: string }) {
   const [open, setOpen] = useState(false);
   const history = useQuery({
     queryKey: [...myBookingsKey, booking.id, 'events', booking.status, booking.startsAt],
-    queryFn: ({ signal }) => getBookingData<{ kind: keyof typeof statusLabel | 'rescheduled'; createdAt: string; estimatedFeeCents: number | null }[]>(`${path}/events`, signal),
+    queryFn: ({ signal }) => getBookingData<{ kind: keyof typeof statusLabel | 'rescheduled' | 'no_show_charge_simulated'; createdAt: string; estimatedFeeCents: number | null }[]>(`${path}/events`, signal),
     enabled: open,
   });
   return <div className="text-sm">
@@ -572,8 +581,12 @@ function BookingHistory({ booking, path }: { booking: Booking; path: string }) {
     {open && (history.isPending ? <p role="status">{t("Verlauf wird geladen …", "Loading history…")}</p>
       : history.isError ? <button type="button" className="ml-3 underline" onClick={() => history.refetch()}>{t("Verlauf erneut laden", "Reload history")}</button>
       : <ul className="mt-2 space-y-1">{history.data.map((event, index) => <li key={`${event.kind}/${event.createdAt}/${index}`}>
-        {appointmentLabel(event.createdAt, booking.timezone, language)} · {event.kind === 'rescheduled' ? t("Umgebucht", "Rescheduled") : (language === 'en' ? englishStatus : statusLabel)[event.kind]}
-        {!!event.estimatedFeeCents && ` · Mögliche Gebühr: ${formatCents(event.estimatedFeeCents, language)}`}
+        {appointmentLabel(event.createdAt, booking.timezone, language)} · {event.kind === 'rescheduled' ? t("Umgebucht", "Rescheduled")
+          : event.kind === 'no_show_charge_simulated' ? t('Test: Ausfallgebühr simuliert', 'Test: no-show fee simulated')
+          : (language === 'en' ? englishStatus : statusLabel)[event.kind]}
+        {!!event.estimatedFeeCents && (event.kind === 'no_show_charge_simulated'
+          ? ' · ' + formatCents(event.estimatedFeeCents, language)
+          : ' · ' + t('Mögliche Gebühr', 'Possible fee') + ' ' + formatCents(event.estimatedFeeCents, language))}
       </li>)}</ul>)}
   </div>;
 }

@@ -1,0 +1,3 @@
+ALTER TABLE "appointment_payments" DROP CONSTRAINT "appointment_payment_method";--> statement-breakpoint
+ALTER TABLE "appointment_payments" ADD CONSTRAINT "appointment_payment_method" CHECK (("appointment_payments"."method" in ('cash', 'external_card') and "appointment_payments"."provider_reference" is null)
+    or ("appointment_payments"."method" = 'simulated_card' and "appointment_payments"."provider_reference" is not null));

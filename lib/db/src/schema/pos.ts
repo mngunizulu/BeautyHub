@@ -51,7 +51,7 @@ export const appointmentPayments = pgTable("appointment_payments", {
   actorId: uuid("actor_id").notNull().references(() => users.id),
   idempotencyKey: uuid("idempotency_key").notNull(),
   kind: text("kind", { enum: ["deposit", "settlement"] }).notNull(),
-  method: text("method", { enum: ["cash", "simulated_card"] }).notNull(),
+  method: text("method", { enum: ["cash", "external_card", "simulated_card"] }).notNull(),
   voucherCode: text("voucher_code"),
   voucherId: uuid("voucher_id").unique().references(() => posVouchers.id),
   amountCents: integer("amount_cents").notNull(),
@@ -66,7 +66,7 @@ export const appointmentPayments = pgTable("appointment_payments", {
     or (${table.kind} = 'settlement' and ${table.discountCents} > 0
       and ${table.discountReason} is not null and length(trim(${table.discountReason})) between 1 and 240)`),
   check("appointment_payment_kind", sql`${table.kind} in ('deposit', 'settlement')`),
-  check("appointment_payment_method", sql`(${table.method} = 'cash' and ${table.providerReference} is null)
+  check("appointment_payment_method", sql`(${table.method} in ('cash', 'external_card') and ${table.providerReference} is null)
     or (${table.method} = 'simulated_card' and ${table.providerReference} is not null)`),
 ]);
 

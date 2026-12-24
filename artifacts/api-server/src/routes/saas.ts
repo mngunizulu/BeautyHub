@@ -7,13 +7,24 @@ import { input, tenantId } from "../lib/input";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { applyDueSaasDowngrade, canAddSaasLocation, clearPendingSaasDowngrade, effectiveSaasState, effectiveSaasSubscription, locationWithinSaasPlan, lockSaasOrganization, saasDay, saasPlanRank } from "../services/saas-subscriptions";
 
-import { saasEntitlements } from "../services/saas-entitlements";
+import { stopLocalTestRenewals } from "../services/business-test-renewal";
+import { businessTestRenewals } from "@workspace/db";
+import { featureAccess, saasEntitlements } from "../services/saas-entitlements";
 
 export const saasRouter: IRouter = Router();
 const business = "/organizations/:organizationId/saas";
 const admin = "/admin/saas-plans";
 const code = z.enum(["starter", "professional", "enterprise"]);
 const listPlans = () => db.select().from(saasPlans).orderBy(asc(saasPlans.monthlyCents), asc(saasPlans.code));
+
+saasRouter.get("/business-plans", async (_req, res) => {
+  const plans = await listPlans();
+  res.json(plans.map(({ code, name, monthlyCents, locationLimit, trialDays }) => ({
+    code, name, monthlyCents: code === "enterprise" ? null : monthlyCents,
+    locationLimit: code === "enterprise" ? null : locationLimit, trialDays,
+    features: featureAccess(code !== "starter"),
+  })));
+});
 
 saasRouter.use(business, requireAuthentication, requireOrganization, allowRoles("owner"));
 saasRouter.get(business, async (req, res) => {
@@ -29,8 +40,11 @@ saasRouter.get(business, async (req, res) => {
     const activeLocations = await tx.select({ id: locations.id, name: locations.name, city: locations.city, newBookingsBlockedAt: locations.newBookingsBlockedAt }).from(locations)
       .where(and(eq(locations.organizationId, organizationId), locationWithinSaasPlan())).orderBy(asc(locations.name), asc(locations.id));
     const history = await tx.select().from(saasChanges).where(eq(saasChanges.organizationId, organizationId))
-      .orderBy(desc(saasChanges.createdAt), desc(saasChanges.requestId)).limit(50);
+      .orderBy(desc(saasChanges.createdAt), desc(saasChanges.requestId)).limit(4);
     const plans = await tx.select().from(saasPlans).orderBy(asc(saasPlans.monthlyCents), asc(saasPlans.code));
+    const [renewal] = current ? await tx.select({ status: businessTestRenewals.status, amountCents: businessTestRenewals.amountCents,
+      dueAt: businessTestRenewals.dueAt }).from(businessTestRenewals).where(eq(businessTestRenewals.organizationId, organizationId))
+      .orderBy(desc(businessTestRenewals.dueAt)).limit(1) : [];
     const subscription = current ? { ...current, state: effectiveSaasState(current) } : null;
     const locationCount = activeLocations.length;
     const locationLimit = (current?.planCode === entry?.current?.planCode ? entry?.contractLocationLimit : null) ?? plans.find((plan) => plan.code === subscription?.planCode)?.locationLimit ?? null;
@@ -38,7 +52,7 @@ saasRouter.get(business, async (req, res) => {
       ? canAddSaasLocation(subscription.state, locationCount, locationLimit) && (!current?.pendingPlanCode ||
           activeLocations.filter(({ newBookingsBlockedAt }) => !newBookingsBlockedAt).length < (plans.find(({ code }) => code === current.pendingPlanCode)?.locationLimit ?? 0))
       : true;
-    return { current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans };
+    return { current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans, renewal };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json({ ...view, currency: "EUR" });
 });
@@ -63,6 +77,7 @@ saasRouter.post(business + "/changes", async (req, res) => {
       throw new HttpError(409, "Dieser Schlüssel wurde bereits für eine andere Tarifänderung verwendet.");
     }
     const now = new Date();
+    await stopLocalTestRenewals(tx, organizationId, now);
     const current = await applyDueSaasDowngrade(tx, organizationId, now);
     if (change.action === "activate" && current && ["active", "trial"].includes(effectiveSaasState(current, now))
         && saasPlanRank.indexOf(change.planCode) < saasPlanRank.findIndex((planCode) => planCode === current.planCode)) {

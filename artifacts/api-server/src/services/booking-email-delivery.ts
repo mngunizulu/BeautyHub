@@ -40,6 +40,21 @@ export function configuredBookingEmailProvider(): BookingEmailProvider | undefin
     if (!directory) throw new Error("Booking email capture directory is required");
     return captureBookingEmails(directory);
   }
+  if (mode === "resend-test") {
+    const token = process.env.RESEND_API_KEY?.trim();
+    if (!token) throw new Error("Resend API key is required for test delivery");
+    return async (key) => {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        body: JSON.stringify({ from: "BeautyHub Test <onboarding@resend.dev>", to: ["delivered@resend.dev"],
+          subject: "BeautyHub Versandtest", text: "Synthetische Testnachricht aus BeautyHub." }),
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "Idempotency-Key": "beautyhub-test-" + key },
+        signal: AbortSignal.timeout(8000), redirect: "error",
+      });
+      await response.body?.cancel();
+      if (!response.ok) throw new Error("Resend rejected test delivery");
+    };
+  }
   httpsUrl(appUrl.href, "Booking app URL");
   if (mode === "resend") {
     const from = process.env.BEAUTYHUB_BOOKING_EMAIL_FROM?.trim();

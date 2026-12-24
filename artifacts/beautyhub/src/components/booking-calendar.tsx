@@ -34,6 +34,7 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
   const delegate = workspace.role === 'employee';
   const [date, setDate] = useState(dateInZone(workspace.locations[0]?.timezone ?? 'Europe/Berlin'));
   const [period, setPeriod] = useState('week');
+  const [statusFilter, setStatusFilter] = useState('');
   const [selectedLocation, setSelectedLocation] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [dragged, setDragged] = useState<Booking>();
@@ -57,7 +58,7 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
     getBookingData<{ locationId: string; date: string; salon: string; createdAt: string }[]>(`${path}/waitlist`, signal) });
   const filtered = list.data?.filter((booking) => {
     const day = dayAt(booking.startsAt, booking.timezone);
-    return day >= startDay && day < endDay && (!selectedLocation || booking.locationId === selectedLocation) && (!employeeId || booking.employeeId === employeeId || booking.items.some((item) => item.employeeId === employeeId));
+    return day >= startDay && day < endDay && (period !== 'day' || !statusFilter || booking.status === statusFilter) && (!selectedLocation || booking.locationId === selectedLocation) && (!employeeId || booking.employeeId === employeeId || booking.items.some((item) => item.employeeId === employeeId));
   });
   const days = Array.from({ length: (+end - +start) / 86400000 }, (_, index) =>
     new Date(+start + index * 86400000).toISOString().slice(0, 10));
@@ -83,7 +84,7 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
     && (!selectedLocation || employee.locationId === selectedLocation));
   return <div className="space-y-6">
     {!delegate && <ManualAppointment workspace={workspace} onCreated={(value, locationId) => { setDate(value); setSelectedLocation(locationId); setEmployeeId(''); }} />}
-    <Panel title="Kalender">
+    <Panel title="Terminkalender">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Field id="calendar-date" label="Datum"><input id="calendar-date" type="date" className={inputCls} value={date}
           onChange={(event) => { if (event.target.value) setDate(event.target.value); }} /></Field>
@@ -102,6 +103,12 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
           </select>
         </Field>
       </div>
+      {period === 'day' && <Field id="calendar-status" label="Status" className="mt-3 max-w-xs">
+        <select id="calendar-status" className={inputCls} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <option value="">Alle</option>
+          {Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </Field>}
       {!delegate && (rulesLocation ? <CalendarOpeningRules key={rulesLocation.id + date}
         path={`/api/organizations/${workspace.id}/locations/${rulesLocation.id}/calendar-rules`}
         date={date} days={days} timezone={rulesLocation.timezone} />

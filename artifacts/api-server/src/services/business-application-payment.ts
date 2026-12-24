@@ -2,6 +2,7 @@ import { and, eq, inArray, lte, or, isNull } from "drizzle-orm";
 import { businessApplications as applications, businessApplicationEvents as events, businessApplicationPayments as payments, db, organizations, users } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { activateFirstBusinessPlan, provisionBusiness } from "../routes/organizations";
+import { reconcileTestRenewal } from "./business-test-renewal";
 import { paymentIntent, stripeRequest, stripeTestConfig, type TestPaymentIntent } from "./stripe-test";
 
 const retryWindow = 20 * 3600000;
@@ -48,7 +49,8 @@ export async function reconcileTestPayment(intent: TestPaymentIntent) {
 
 export async function refreshTestPayment(id: string) {
   if (!validIntentId.test(id)) throw new HttpError(400, "Ungültige Zahlungsreferenz.");
-  await reconcileTestPayment(await stripeRequest("payment_intents/" + id, paymentIntent));
+  const intent = await stripeRequest("payment_intents/" + id, paymentIntent);
+  if (!(await reconcileTestRenewal(intent))) await reconcileTestPayment(intent);
 }
 
 export async function runNextTestApplicationPayment(now = new Date()) {

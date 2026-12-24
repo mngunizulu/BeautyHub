@@ -712,3 +712,24 @@ Lokalen Plattform-Owner auf die korrigierte, verifizierte Clerk-Development-Iden
 ### Customer registration diagnostics · 21 December 2026
 
 The account page now explains missing terms acceptance in German and English. An integration test with the Clerk identity boundary mocked verifies that missing acceptance blocks profile creation and booking, writes no customer record, and allows the same verified identity to initialize a consumer profile after Clerk reports acceptance. API and frontend type checks passed. The full suite passed 98 tests across six files on isolated PostgreSQL 17 with the synthetic seed and local Clerk Development configuration. This checks the application guard. Live Clerk registration and the colleague's preview booking failure remain unverified. No Render deployment or settings changes.
+
+## Lokale Browser-Abnahme zur kompakten Terminvergabe
+
+Der Desktop-Chromium-Test lief mit zwei echten Clerk-Development-Kundensitzungen, einem synthetischen Betrieb mit fünf qualifizierten Fachkräften und einer separaten PostgreSQL-Datenbank. Ohne Präferenz erschien jede Uhrzeit einmal. Zwei Kunden bestätigten denselben Start parallel und erhielten unterschiedliche Fachkräfte. 09:00 blieb für freie Fachkräfte buchbar. Die gezielte Auswahl zeigte ausschließlich Zeiten der ausgewählten Fachkraft. Der Folgetermin um 09:50 Uhr nach 45 Minuten Behandlung und fünf Minuten Nachbereitung ließ sich bei derselben Fachkraft erfolgreich buchen. Der Teststack und die temporären Clerk-Konten wurden entfernt. Kein Render-Deployment.
+
+## Buchung und Betriebseinrichtung
+
+Lokale Chromium-Abnahme mit temporären Clerk-Development-Konten und isolierter PostgreSQL-Datenbank. Geprüft wurden das Anmeldeziel von Kund:innen und Betriebsinhaber:innen, identische Starter- und Professional-Preise auf öffentlicher Preisseite und im Betriebsbereich, der Statusfilter in der Tagesansicht, FAQ, mobile Ansichten bei 360 Pixeln sowie der Cookie-Hinweis in einem neuen Tab. Die vier vorhandenen Cookie-Browsertests bestanden auf Desktop und Mobilgeräten. 101 automatisierte Tests bestanden einschließlich Tarifmigration, externer Terminalzahlung und Ausschluss echter Empfänger- und Nachrichtendaten im Resend-Simulationsmodus. Der Resend-HTTP-Aufruf wurde dabei simuliert. Kein Render-Deployment.
+
+Für die lokale No-Show-Simulation `BEAUTYHUB_SIMULATE_NO_SHOW_CHARGES=1` setzen. Beim Markieren eines berechtigten Online-Termins mit hinterlegter Test-Zahlungsmethode als **Nicht erschienen** wird die Testgebühr einmal im Buchungsverlauf erfasst. Der Regressionstest bestätigt auch bei zwei gleichzeitigen Statusanfragen genau ein Testereignis. Die Simulation erzeugt keinen Zahlungseingang. Reguläre Terminzahlungen werden vor Ort angenommen und im Termin über **Zahlungen → Kartenzahlung → Zahlung erfassen** verbucht.
+
+Für einen Resend-Provider-Test lokal `BEAUTYHUB_BOOKING_EMAIL_MODE=resend-test` und `RESEND_API_KEY` in der ignorierten `.env` setzen. Compose reicht diese Werte an die API weiter. Der Modus ersetzt Empfänger und gesamten Nachrichteninhalt durch feste Testdaten. Ein Resend-Schlüssel ist lokal derzeit nicht eingetragen. Der reguläre lokale Aufzeichnungsmodus bleibt `capture`. Abschlussprüfung mit 101 erfolgreichen Tests, TypeScript und ESLint.
+
+## Lokale Abnahme der automatischen Stripe-Testverlängerung
+
+Migration 0084 ergänzt ein separates Verlängerungsjournal. Bei neuen Betriebsanträgen kann die monatliche Testverlängerung während der ersten Zahlungseinrichtung ausdrücklich autorisiert werden. Bestehende Zahlungseinrichtungen erhalten keine Zustimmung durch die Migration. Preis und Zahlungsmethode stammen aus der bestätigten Einrichtung. Änderungen oder Kündigung des Tarifs beenden diese Autorisierung. Der lokale Schalter BEAUTYHUB_STRIPE_TEST_RENEWALS=1 setzt Stripe-Testschlüssel und eine Loopback-Adresse voraus. Der Schalter ist standardmäßig aus.
+
+- Isoliertes PostgreSQL und echte Stripe Sandbox mit zwei synthetischen Testkunden. Ein erfolgreicher Stripe-Intent über 39,99 € Testbetrag verlängerte die Laufzeit. Ein Stripe-Intent mit absichtlich abgelehnter Testkarte blieb fehlgeschlagen und ließ das Periodenende unverändert.
+- Pro Testperiode entstand trotz paralleler Worker-Aufrufe nur ein Stripe-Intent. Vor dem Opt-in und bei einer Wiederholung nach Abschluss wurde kein weiterer Intent erstellt. Die synthetischen Stripe-Kunden wurden gelöscht. Die isolierte Datenbank wurde entfernt.
+- Die lokale automatisierte Suite bestätigt zusätzlich die Verarbeitung wiederholter signierter Webhooks und den Erhalt der Bestandsabos. 101 Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+- Eine endgültige Ablehnung führt zu keinem automatischen neuen Abbuchungsversuch. Eine erneute Autorisierung oder Aktualisierung der Zahlungsmethode nach einer Ablehnung ist im Verlängerungsablauf noch nicht enthalten.

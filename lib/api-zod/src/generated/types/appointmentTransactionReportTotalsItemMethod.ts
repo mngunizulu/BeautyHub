@@ -12,4 +12,5 @@ export type AppointmentTransactionReportTotalsItemMethod = typeof AppointmentTra
 export const AppointmentTransactionReportTotalsItemMethod = {
   cash: 'cash',
   simulated_card: 'simulated_card',
+  external_card: 'external_card',
 } as const;

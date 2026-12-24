@@ -1,8 +1,8 @@
 import { platformStaff } from "./platform-staff";
-import { index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { businessApplications } from "./business-applications";
 import { saasPlans } from "./subscriptions";
-import { users } from "./identity";
+import { organizations, users } from "./identity";
 
 export const businessApplicationPayments = pgTable("business_application_payments", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -18,7 +18,24 @@ export const businessApplicationPayments = pgTable("business_application_payment
   providerCustomerId: text("provider_customer_id"),
   providerMethodId: text("provider_method_id"),
   providerIntentId: text("provider_intent_id").unique(),
+  renewalStoppedAt: timestamp("renewal_stopped_at", { withTimezone: true }),
+  renewalConsentAt: timestamp("renewal_consent_at", { withTimezone: true }),
   acceptedAt: timestamp("accepted_at", { withTimezone: true }).notNull().defaultNow(),
   firstAttemptAt: timestamp("first_attempt_at", { withTimezone: true }),
   nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
 }, (table) => [index("business_application_payments_jobs_idx").on(table.status, table.nextAttemptAt)]);
+
+export const businessTestRenewals = pgTable("business_test_renewals", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  paymentId: uuid("payment_id").notNull().references(() => businessApplicationPayments.id, { onDelete: "cascade" }),
+  dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  status: text("status", { enum: ["queued", "processing", "paid", "failed", "review"] }).notNull(),
+  providerIntentId: text("provider_intent_id").unique(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique("business_test_renewal_period_unique").on(table.organizationId, table.dueAt),
+  index("business_test_renewal_due_idx").on(table.status, table.nextCheckAt),
+]);

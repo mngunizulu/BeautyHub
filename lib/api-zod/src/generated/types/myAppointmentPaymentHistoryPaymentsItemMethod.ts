@@ -12,4 +12,5 @@ export type MyAppointmentPaymentHistoryPaymentsItemMethod = typeof MyAppointment
 export const MyAppointmentPaymentHistoryPaymentsItemMethod = {
   cash: 'cash',
   simulated_card: 'simulated_card',
+  external_card: 'external_card',
 } as const;

@@ -1,8 +1,11 @@
-export type OnboardingOffer = { code: "starter" | "professional" | "enterprise"; name: string; amountCents: number; locationLimit: number };
-export const standardOnboardingOffers: OnboardingOffer[] = [
-  { code: "starter", name: "Starter", amountCents: 3999, locationLimit: 1 },
-  { code: "professional", name: "Professional", amountCents: 8999, locationLimit: 3 },
-];
-export function onboardingOffers(enterprise: { amountCents: number; locationLimit: number } | null) {
-  return enterprise ? [...standardOnboardingOffers, { code: "enterprise" as const, name: "Enterprise", ...enterprise }] : standardOnboardingOffers;
+import { asc, ne } from "drizzle-orm";
+import { db, saasPlans } from "@workspace/db";
+import type { BookingTransaction } from "./booking-quote";
+
+export async function onboardingOffers(enterprise: { amountCents: number; locationLimit: number } | null,
+  database: typeof db | BookingTransaction = db) {
+  const standard = await database.select({ code: saasPlans.code, name: saasPlans.name,
+    amountCents: saasPlans.monthlyCents, locationLimit: saasPlans.locationLimit })
+    .from(saasPlans).where(ne(saasPlans.code, "enterprise")).orderBy(asc(saasPlans.monthlyCents));
+  return enterprise ? [...standard, { code: "enterprise" as const, name: "Enterprise", ...enterprise }] : standard;
 }

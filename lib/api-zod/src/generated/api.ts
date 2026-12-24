@@ -4299,11 +4299,12 @@ export const CreateAppointmentBody = zod.object({
   "variantId": zod.uuid().optional()
 })),
   "employeeId": zod.uuid(),
+  "autoAssign": zod.literal(true).optional().describe('Assign an eligible professional at the confirmed price and end time.'),
   "startsAt": zod.coerce.date(),
   "idempotencyKey": zod.uuid(),
   "policyVersion": zod.int(),
   "expectedPriceCents": zod.int(),
-  "paymentMethodId": zod.uuid(),
+  "paymentMethodId": zod.uuid().optional(),
   "acceptPolicy": zod.literal(true),
   "appointmentNote": zod.string().max(createAppointmentBodyAppointmentNoteMax).optional(),
   "expectedEndsAt": zod.coerce.date().optional(),
@@ -5447,7 +5448,7 @@ export const GetMyAppointmentPaymentHistoryResponse = zod.object({
   "payments": zod.array(zod.object({
   "id": zod.uuid(),
   "kind": zod.enum(['deposit', 'settlement']),
-  "method": zod.enum(['cash', 'simulated_card']),
+  "method": zod.enum(['cash', 'simulated_card', 'external_card']),
   "amountCents": zod.int(),
   "discountCents": zod.int(),
   "createdAt": zod.coerce.date()
@@ -6079,7 +6080,7 @@ export const GetAppointmentTransactionsResponse = zod.object({
   "timezone": zod.string(),
   "currency": zod.enum(['EUR']),
   "totals": zod.array(zod.object({
-  "method": zod.enum(['cash', 'simulated_card']),
+  "method": zod.enum(['cash', 'simulated_card', 'external_card']),
   "receivedCents": zod.int(),
   "discountCents": zod.int(),
   "refundedCents": zod.int()
@@ -6090,7 +6091,7 @@ export const GetAppointmentTransactionsResponse = zod.object({
   "paymentId": zod.uuid(),
   "recordedAt": zod.coerce.date(),
   "discountCents": zod.int(),
-  "method": zod.enum(['cash', 'simulated_card']),
+  "method": zod.enum(['cash', 'simulated_card', 'external_card']),
   "kind": zod.enum(['deposit', 'settlement', 'refund', 'retail', 'retail_refund']),
   "amountCents": zod.int()
 }))
@@ -6121,7 +6122,7 @@ export const GetAppointmentPaymentBalanceResponse = zod.object({
   "idempotencyKey": zod.uuid(),
   "amountCents": zod.int(),
   "kind": zod.enum(['deposit', 'settlement']),
-  "method": zod.enum(['cash', 'simulated_card']),
+  "method": zod.enum(['cash', 'simulated_card', 'external_card']),
   "discountCents": zod.int(),
   "voucherCode": zod.string().nullish(),
   "discountReason": zod.string().nullable(),
@@ -6168,14 +6169,14 @@ export const RecordAppointmentPaymentBody = zod.object({
   "discountCents": zod.int().min(recordAppointmentPaymentBodyDiscountCentsMin).max(recordAppointmentPaymentBodyDiscountCentsMax).optional(),
   "discountReason": zod.string().min(1).max(recordAppointmentPaymentBodyDiscountReasonMax).optional(),
   "kind": zod.enum(['deposit', 'settlement']),
-  "method": zod.enum(['cash', 'simulated_card'])
+  "method": zod.enum(['cash', 'simulated_card', 'external_card'])
 })
 
 export const RecordAppointmentPaymentResponse = zod.object({
   "idempotencyKey": zod.uuid(),
   "amountCents": zod.int(),
   "kind": zod.enum(['deposit', 'settlement']),
-  "method": zod.enum(['cash', 'simulated_card']),
+  "method": zod.enum(['cash', 'simulated_card', 'external_card']),
   "discountCents": zod.int(),
   "voucherCode": zod.string().nullish(),
   "discountReason": zod.string().nullable(),

@@ -575,6 +575,27 @@
       "when": 1797853333702,
       "tag": "0081_scheduled_saas_downgrade",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1797853333703,
+      "tag": "0082_saas_catalog_prices",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798114120837,
+      "tag": "0083_external_appointment_card",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1798117796061,
+      "tag": "0084_local_stripe_test_renewals",
+      "breakpoints": true
     }
   ]
 }

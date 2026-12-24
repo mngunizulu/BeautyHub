@@ -629,6 +629,7 @@ export type AppointmentTransactionReportTotalsItemMethod = typeof AppointmentTra
 export const AppointmentTransactionReportTotalsItemMethod = {
   cash: 'cash',
   simulated_card: 'simulated_card',
+  external_card: 'external_card',
 } as const;
 
 export type AppointmentTransactionReportTotalsItem = {
@@ -644,6 +645,7 @@ export type AppointmentTransactionReportEntriesItemMethod = typeof AppointmentTr
 export const AppointmentTransactionReportEntriesItemMethod = {
   cash: 'cash',
   simulated_card: 'simulated_card',
+  external_card: 'external_card',
 } as const;
 
 export type AppointmentTransactionReportEntriesItemKind = typeof AppointmentTransactionReportEntriesItemKind[keyof typeof AppointmentTransactionReportEntriesItemKind];
@@ -692,6 +694,7 @@ export type AppointmentPaymentInputMethod = typeof AppointmentPaymentInputMethod
 export const AppointmentPaymentInputMethod = {
   cash: 'cash',
   simulated_card: 'simulated_card',
+  external_card: 'external_card',
 } as const;
 
 export interface AppointmentPaymentInput {
@@ -734,6 +737,7 @@ export type AppointmentPaymentMethod = typeof AppointmentPaymentMethod[keyof typ
 export const AppointmentPaymentMethod = {
   cash: 'cash',
   simulated_card: 'simulated_card',
+  external_card: 'external_card',
 } as const;
 
 export interface AppointmentPayment {
@@ -782,6 +786,7 @@ export type MyAppointmentPaymentHistoryPaymentsItemMethod = typeof MyAppointment
 export const MyAppointmentPaymentHistoryPaymentsItemMethod = {
   cash: 'cash',
   simulated_card: 'simulated_card',
+  external_card: 'external_card',
 } as const;
 
 export type MyAppointmentPaymentHistoryPaymentsItem = {
@@ -2368,11 +2373,13 @@ export type CreateAppointmentBodyItemsItem = {
 export type CreateAppointmentBody = {
   items: CreateAppointmentBodyItemsItem[];
   employeeId: string;
+  /** Assign an eligible professional at the confirmed price and end time. */
+  autoAssign?: true;
   startsAt: string;
   idempotencyKey: string;
   policyVersion: number;
   expectedPriceCents: number;
-  paymentMethodId: string;
+  paymentMethodId?: string;
   acceptPolicy: true;
   /** @maxLength 500 */
   appointmentNote?: string;

@@ -685,7 +685,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [items, employeeId, startsAt, idempotencyKey, policyVersion, expectedPriceCents, paymentMethodId, acceptPolicy], properties: { items: { type: array, items: { type: object, required: [serviceId], properties: { serviceId: { type: string, format: uuid }, variantId: { type: string, format: uuid } } } }, employeeId: { type: string, format: uuid }, startsAt: { type: string, format: date-time }, idempotencyKey: { type: string, format: uuid }, policyVersion: { type: integer }, expectedPriceCents: { type: integer }, paymentMethodId: { type: string, format: uuid }, acceptPolicy: { type: boolean, enum: [true] }, appointmentNote: { type: string, maxLength: 500 }, expectedEndsAt: { type: string, format: date-time }, expectedProfessionals: { type: array, minItems: 1, maxItems: 12, items: { type: string, format: uuid } } } }
+            schema: { type: object, required: [items, employeeId, startsAt, idempotencyKey, policyVersion, expectedPriceCents, acceptPolicy], properties: { items: { type: array, items: { type: object, required: [serviceId], properties: { serviceId: { type: string, format: uuid }, variantId: { type: string, format: uuid } } } }, employeeId: { type: string, format: uuid }, autoAssign: { type: boolean, enum: [true], description: "Assign an eligible professional at the confirmed price and end time." }, startsAt: { type: string, format: date-time }, idempotencyKey: { type: string, format: uuid }, policyVersion: { type: integer }, expectedPriceCents: { type: integer }, paymentMethodId: { type: string, format: uuid }, acceptPolicy: { type: boolean, enum: [true] }, appointmentNote: { type: string, maxLength: 500 }, expectedEndsAt: { type: string, format: date-time }, expectedProfessionals: { type: array, minItems: 1, maxItems: 12, items: { type: string, format: uuid } } } }
       responses:
         "201":
           description: Booking confirmed
@@ -2714,7 +2714,7 @@ components:
             type: object
             required: [method, receivedCents, refundedCents, discountCents]
             properties:
-              method: { type: string, enum: [cash, simulated_card] }
+              method: { type: string, enum: [cash, simulated_card, external_card] }
               receivedCents: { type: integer }
               discountCents: { type: integer }
               refundedCents: { type: integer }
@@ -2729,7 +2729,7 @@ components:
               paymentId: { type: string, format: uuid }
               recordedAt: { type: string, format: date-time }
               discountCents: { type: integer }
-              method: { type: string, enum: [cash, simulated_card] }
+              method: { type: string, enum: [cash, simulated_card, external_card] }
               kind: { type: string, enum: [deposit, settlement, refund, retail, retail_refund] }
               amountCents: { type: integer }
     AppointmentPaymentInput:
@@ -2742,7 +2742,7 @@ components:
         discountCents: { type: integer, minimum: 0, maximum: 2147483647 }
         discountReason: { type: string, minLength: 1, maxLength: 240 }
         kind: { type: string, enum: [deposit, settlement] }
-        method: { type: string, enum: [cash, simulated_card] }
+        method: { type: string, enum: [cash, simulated_card, external_card] }
     AppointmentPayment:
       type: object
       required: [id, bookingId, actorId, providerReference, createdAt, idempotencyKey, amountCents, kind, method, discountCents, discountReason]
@@ -2750,7 +2750,7 @@ components:
         idempotencyKey: { type: string, format: uuid }
         amountCents: { type: integer }
         kind: { type: string, enum: [deposit, settlement] }
-        method: { type: string, enum: [cash, simulated_card] }
+        method: { type: string, enum: [cash, simulated_card, external_card] }
         discountCents: { type: integer }
         voucherCode: { type: string, nullable: true }
         discountReason: { type: string, nullable: true }
@@ -2790,7 +2790,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               kind: { type: string, enum: [deposit, settlement] }
-              method: { type: string, enum: [cash, simulated_card] }
+              method: { type: string, enum: [cash, simulated_card, external_card] }
               amountCents: { type: integer }
               discountCents: { type: integer }
               createdAt: { type: string, format: date-time }

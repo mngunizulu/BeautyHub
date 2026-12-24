@@ -10,7 +10,7 @@ import { formatCents } from '@/lib/format';
 
 const centsFromInput = (value: string) => /^\d{1,8}([.,]\d{1,2})?$/.test(value)
   ? Math.round(Number(value.replace(',', '.')) * 100) : 0;
-const methods = { cash: 'Bar', simulated_card: 'Simulierte Kartenzahlung' };
+const methods = { cash: 'Bar', external_card: 'Kartenzahlung', simulated_card: 'Simulierte Kartenzahlung' };
 
 export function AppointmentPayments({ booking, calendarPath, organizationId, delegate = false }: { booking: Booking; calendarPath: string; organizationId: string; delegate?: boolean }) {
   const qc = useQueryClient();
@@ -59,7 +59,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId, del
             path={path + '/' + entry.id} canRefund={!delegate && !deposit} canDownload={!delegate} refresh={() => Promise.all([balance.refetch(), refreshDaily()])} />)}
         </ul>}
         {outstanding > 0 && (deposit || booking.status === 'completed') && <fieldset className="space-y-2" disabled={record.isPending || applyPackage.isPending}>
-          {deposit && <Field id={fieldId + '-amount'} label="Anzahlung (EUR)">
+          {deposit && <Field id={fieldId + '-amount'} label="Zahlungsbetrag (EUR)">
             <input id={fieldId + '-amount'} inputMode="decimal" className={inputCls} value={amount}
               onChange={(event) => { setAmount(event.target.value); setKey(crypto.randomUUID()); }} />
           </Field>}
@@ -75,18 +75,19 @@ export function AppointmentPayments({ booking, calendarPath, organizationId, del
             </Field>}
             <p>Zahlbetrag {formatCents(Math.max(0, cents))}</p>
           </>}
-          <Field id={fieldId + '-method'} label="Zahlungsart">
-            <select id={fieldId + '-method'} className={inputCls} value={method}
-              onChange={(event) => { setMethod(event.target.value as AppointmentPaymentInputMethod); setKey(crypto.randomUUID()); }}>
-              <option value="cash">Bar</option>
-              <option value="simulated_card">Simulierte Kartenzahlung</option>
-            </select>
-          </Field>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={method === 'external_card'} onChange={(event) => {
+              setMethod(event.target.checked ? 'external_card' : 'cash');
+              setKey(crypto.randomUUID());
+            }} />
+            Kartenzahlung
+          </label>
+          <p className="text-muted-foreground">Erfasst eine bereits vor Ort erhaltene Zahlung. Ohne Häkchen wird Barzahlung erfasst.</p>
           {!delegate && booking.source === 'online' && !deposit && booking.items.length === 1 && !booking.items[0]?.variantId && !balance.data.entries.length &&
             <PrimaryButton type="button" testId="apply-appointment-package" variant="ghost" pending={applyPackage.isPending}
               onClick={() => applyPackage.mutate()}>Kundenpaket anwenden</PrimaryButton>}
           <PrimaryButton type="button" testId="record-appointment-payment" pending={record.isPending} disabled={!validDiscount || (canDiscount && !!voucher.code.trim() && !voucher.quote) || cents <= 0 || cents > outstanding}
-            onClick={() => record.mutate()}>{deposit ? 'Anzahlung erfassen' : 'Restzahlung erfassen'}</PrimaryButton>
+            onClick={() => record.mutate()}>Zahlung erfassen</PrimaryButton>
         </fieldset>}
       </>}
       <FormStatus error={record.error || applyPackage.error ? errorText(record.error ?? applyPackage.error) : null} />

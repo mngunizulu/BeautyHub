@@ -5,6 +5,7 @@ import { auditEvents, db, locations, organizations, saasPlans, saasSubscriptions
 import { HttpError } from "../lib/http-error";
 import { input, uuid } from "../lib/input";
 
+import { stopLocalTestRenewals } from "../services/business-test-renewal";
 import { applyDueSaasDowngrade, clearPendingSaasDowngrade, effectiveSaasState, lockSaasOrganization, saasDay } from "../services/saas-subscriptions";
 
 export const platformBusinessesRouter: IRouter = Router();
@@ -51,6 +52,7 @@ platformBusinessesRouter.put(path + "/:id/plan-grants/:requestId", async (req, r
     const [plan] = await tx.select({ code: saasPlans.code }).from(saasPlans).where(eq(saasPlans.code, planCode));
     if (!plan) throw new HttpError(404, "Tarif nicht gefunden.");
     const now = new Date();
+    await stopLocalTestRenewals(tx, orgId, now);
     const current = await applyDueSaasDowngrade(tx, orgId, now);
     const currentRank = planRank.findIndex((code) => code === current?.planCode);
     const active = current && ["active", "trial"].includes(effectiveSaasState(current, now));

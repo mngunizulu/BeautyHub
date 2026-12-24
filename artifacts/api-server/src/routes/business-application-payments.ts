@@ -1,3 +1,4 @@
+import { localTestRenewalsEnabled } from "../services/business-test-renewal";
 import { onboardingOffers } from "../services/onboarding-offers";
 import { and, eq } from "drizzle-orm";
 import { Router } from "express";
@@ -25,11 +26,11 @@ applicationPaymentsRouter.get(path, async (req, res) => {
     .where(and(eq(applications.id, id), eq(applications.businessUserId, userId)));
   if (!application) throw new HttpError(404, "Betriebsantrag nicht gefunden.");
   const [payment] = await db.select({ planCode: payments.planCode, amountCents: payments.amountCents,
-    method: payments.method, status: payments.status }).from(payments).where(eq(payments.applicationId, id));
+    method: payments.method, status: payments.status, renewalConsentAt: payments.renewalConsentAt }).from(payments).where(eq(payments.applicationId, id));
   const enabled = !!stripeTestConfig();
   const plans = enabled && application.status === "submitted" && !payment
-    ? onboardingOffers(application.enterpriseOffer) : [];
-  res.json({ enabled, plans, payment, applicationStatus: application.status });
+    ? await onboardingOffers(application.enterpriseOffer) : [];
+  res.json({ enabled, renewalAvailable: localTestRenewalsEnabled(), plans, payment, applicationStatus: application.status });
 });
 
 applicationPaymentsRouter.post(path + "/setup", rateLimit({ windowMs: 3600000, limit: 12, keyGenerator: (req) => req.identity!.id }), async (req, res) => {
@@ -39,7 +40,10 @@ applicationPaymentsRouter.post(path + "/setup", rateLimit({ windowMs: 3600000, l
   if (!config) throw new HttpError(503, "Stripe-Testmodus ist nicht eingerichtet.");
   const data = input(z.strictObject({ requestId: z.uuid(), planCode: z.enum(["starter", "professional", "enterprise"]),
     expectedAmountCents: z.number().int().positive(), method: z.enum(["card", "sepa_debit"]),
-    acceptFirstPaymentAfterApproval: z.literal(true) }), req.body);
+    acceptFirstPaymentAfterApproval: z.literal(true), acceptTestRenewals: z.literal(true).optional() }), req.body);
+  if (data.acceptTestRenewals && !localTestRenewalsEnabled()) {
+    throw new HttpError(409, "Testverlängerungen sind hier deaktiviert.");
+  }
   const payment = await db.transaction(async (tx) => {
     const [app] = await tx.select().from(applications).where(and(eq(applications.id, id), eq(applications.businessUserId, user.id))).for("update");
     if (!app || app.status !== "submitted" || app.organizationId || user.deletionRequestedAt)
@@ -47,14 +51,14 @@ applicationPaymentsRouter.post(path + "/setup", rateLimit({ windowMs: 3600000, l
     const [previous] = await tx.select().from(payments).where(eq(payments.applicationId, id));
     if (previous) {
       if (previous.status !== "setup" || previous.planCode !== data.planCode || previous.method !== data.method ||
-          previous.amountCents !== data.expectedAmountCents || previous.businessUserId !== user.id)
+          previous.amountCents !== data.expectedAmountCents || !!previous.renewalConsentAt !== !!data.acceptTestRenewals || previous.businessUserId !== user.id)
         throw new HttpError(409, "Für diesen Antrag ist bereits eine andere Zahlungseinrichtung vorhanden.");
       return previous;
     }
-    const plan = onboardingOffers(app.enterpriseOffer).find(({ code }) => code === data.planCode);
+    const plan = (await onboardingOffers(app.enterpriseOffer, tx)).find(({ code }) => code === data.planCode);
     if (!plan || plan.amountCents !== data.expectedAmountCents) throw new HttpError(409, "Der Tarifpreis hat sich geändert. Bitte bestätige ihn erneut.");
     const [record] = await tx.insert(payments).values({ applicationId: id, businessUserId: user.id,
-      planCode: plan.code, amountCents: plan.amountCents, locationLimit: plan.locationLimit, method: data.method }).returning();
+      planCode: plan.code, amountCents: plan.amountCents, locationLimit: plan.locationLimit, method: data.method, renewalConsentAt: data.acceptTestRenewals ? new Date() : null }).returning();
     await tx.insert(events).values({ applicationId: id, actorId: user.id, action: "stripe_test_setup", fromStatus: "submitted", toStatus: "submitted" });
     return record!;
   });

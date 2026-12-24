@@ -12,6 +12,7 @@ type Change = { action: 'activate'; planCode: Plan['code']; expectedCents: numbe
 type View = {
   plans: Plan[]; current: { state: State; cancelAtPeriodEnd?: boolean; pendingPlanCode?: Plan['code'] | null; planCode: Plan['code']; periodEndsAt: string } | null; locationCount: number;
   activeLocations: { id: string; name: string; city: string; newBookingsBlockedAt: string | null }[];
+  renewal?: { status: 'queued' | 'processing' | 'paid' | 'failed' | 'review'; amountCents: number; dueAt: string };
   locationLimit: number | null; canAddLocation: boolean; firstPaymentPending?: boolean; demoAccessEndsAt?: string | null;
   entitlements?: { marketingCampaigns: FeatureAccess; loyaltyProgram: FeatureAccess; staffAnalytics?: FeatureAccess;
     advancedExports?: FeatureAccess; multiLocationAnalytics?: FeatureAccess;
@@ -58,6 +59,12 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
       </div>}
       <p>{current ? [plan?.name ?? current.planCode, states[current.state], date(current.periodEndsAt)].join(' · ')
         : view.firstPaymentPending ? 'Erstzahlung ausstehend' : 'Bestandsbetrieb ohne aktiven Tarif'}</p>
+      {view.renewal && <p role="status" className="text-sm">
+        Testverlängerung vom {date(view.renewal.dueAt)} · {formatCents(view.renewal.amountCents)} · {
+          { queued: 'ausstehend', processing: 'in Bearbeitung', paid: 'bestätigt',
+            failed: 'fehlgeschlagen. Die Laufzeit wurde nicht verlängert.', review: 'muss geprüft werden' }[view.renewal.status]
+        }
+      </p>}
       <p className="text-sm">{view.locationLimit == null
         ? `${view.locationCount} Standorte eingerichtet`
         : `${view.locationCount} von ${view.locationLimit} Standorten belegt`}</p>
@@ -82,19 +89,21 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
       <div className="mt-4 grid gap-3 lg:grid-cols-3">
         {view.plans.map((offer) => <div key={offer.code} className="space-y-2 rounded-xl border p-3">
           <p className="font-semibold">{offer.name}</p>
-          <p>{formatCents(offer.monthlyCents)} / 30 Tage</p>
-          <p>Bis zu {offer.locationLimit} Standorte</p>
+          {offer.code === 'enterprise' ? <p>Individuelles Angebot</p> : <>
+            <p>{formatCents(offer.monthlyCents)} / 30 Tage</p>
+            <p>Bis zu {offer.locationLimit} Standorte</p>
+          </>}
           {offer.code === 'enterprise' && <Link href="/konto/support" className="block text-sm underline">
             Enterprise-Konditionen anfragen
           </Link>}
           {isDowngrade(offer) && <p className="text-sm">Wechsel zum Ende der laufenden Periode.</p>}
-          <PrimaryButton type="button" variant="ghost" testId={'select-saas-' + offer.code}
+          {offer.code !== 'enterprise' && <PrimaryButton type="button" variant="ghost" testId={'select-saas-' + offer.code}
             disabled={view?.firstPaymentPending || save.isPending || (current?.state === 'active' && current.planCode === offer.code)}
             onClick={() => choose({ action: 'activate', planCode: offer.code, expectedCents: offer.monthlyCents,
               excludedLocationIds: current?.pendingPlanCode === offer.code
                 ? view.activeLocations.filter(({ newBookingsBlockedAt }) => newBookingsBlockedAt).map(({ id }) => id) : undefined })}>
             {current?.pendingPlanCode === offer.code ? 'Auswahl bearbeiten' : 'Tarif wählen'}
-          </PrimaryButton>
+          </PrimaryButton>}
         </div>)}
       </div>
       {current?.cancelAtPeriodEnd && current.state !== 'cancelled' && <p className="mt-4">Kündigung zum {date(current.periodEndsAt)} vorgemerkt.</p>}

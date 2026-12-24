@@ -5,6 +5,7 @@ import { useLanguage } from '@/lib/language';
 type CookieChoice = 'accepted' | 'rejected';
 
 const storageKey = 'beautyhub-cookie-consent-v1';
+const noticeKey = 'beautyhub-cookie-notice-visit';
 const fontStylesheet = 'https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..600&family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Spline+Sans+Mono:wght@400;500&display=swap';
 const choiceClass = 'rounded-full border border-primary px-4 py-2 text-sm font-medium text-primary hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 
@@ -24,6 +25,10 @@ export function CookieSettings() {
   const { t } = useLanguage();
   const [choice, setChoice] = useState(readChoice);
   const [open, setOpen] = useState(false);
+  const [visitAcknowledged, setVisitAcknowledged] = useState(() => {
+    try { return window.sessionStorage.getItem(noticeKey) === '1'; }
+    catch { return false; }
+  });
 
   useEffect(() => {
     const syncChoice = (event: StorageEvent) => {
@@ -45,9 +50,11 @@ export function CookieSettings() {
   function saveChoice(value: CookieChoice) {
     try {
       window.localStorage.setItem(storageKey, value);
+      window.sessionStorage.setItem(noticeKey, '1');
     } catch {
       // The choice still applies on this page when browser storage is unavailable.
     }
+    setVisitAcknowledged(true);
     setChoice(value);
     setOpen(false);
   }
@@ -82,9 +89,9 @@ export function CookieSettings() {
           : t('Optionale Inhalte sind deaktiviert.', 'Optional content is disabled.')}</p>}
         {choices}
       </DialogContent>
-      {!choice && !open && (
+      {!visitAcknowledged && !open && (
         <aside aria-labelledby="cookie-notice-title"
-          className="fixed inset-x-3 bottom-3 z-30 mx-auto max-w-xl rounded-2xl border border-border bg-background p-4 text-foreground shadow-lg sm:inset-x-auto sm:left-4 sm:mx-0">
+          className="fixed inset-x-3 bottom-3 z-30 mx-auto max-h-[60dvh] max-w-xl overflow-y-auto rounded-2xl border border-border bg-background p-4 text-foreground shadow-lg sm:inset-x-auto sm:left-4 sm:mx-0">
           <h2 id="cookie-notice-title" className="font-semibold">{t('Cookies und externe Inhalte', 'Cookies and external content')}</h2>
           <p className="my-2 text-sm text-muted-foreground">{explanation}</p>
           {choices}

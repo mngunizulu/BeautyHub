@@ -14,6 +14,10 @@ export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Sub
   const state = subscription ? effectiveSaasState(subscription) : null;
   const included = Boolean(demoAccessEndsAt && demoAccessEndsAt > new Date()) || (state === "active" || state === "trial")
     && (subscription?.planCode === "professional" || subscription?.planCode === "enterprise");
+  return featureAccess(included, keepsLegacyFeatures);
+}
+
+export function featureAccess(included: boolean, keepsLegacyFeatures = false) {
   const access = included ? "included" : keepsLegacyFeatures ? "legacy" : "upgrade";
   return { marketingCampaigns: access, loyaltyProgram: access, staffAnalytics: access, advancedExports: included ? "included" : "upgrade", multiLocationAnalytics: access, advancedCrmFilters: access, staffCrmDelegation: included ? "included" : "upgrade" } as const;
 }

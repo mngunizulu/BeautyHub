@@ -367,7 +367,7 @@ appointmentPaymentsRouter.get(path + "/:paymentId/receipt", allowRoles("owner", 
     "Termin " + bookingId, "Zahlung " + paymentId, date.format(payment.createdAt),
     (payment.kind === "deposit" ? "Anzahlung" : "Restzahlung") + " " + currency.format(payment.amountCents / 100),
     ...(payment.discountCents > 0 ? ["Rabatt " + currency.format(payment.discountCents / 100)] : []),
-    payment.method === "cash" ? "Bar erfasst" : "Simulierte Kartenzahlung",
+    payment.method === "cash" ? "Bar erfasst" : payment.method === "external_card" ? "Externe Kartenzahlung erfasst" : "Simulierte Kartenzahlung",
     ...refunds.map((refund) => "Erstattung " + refund.id + " | " + date.format(refund.createdAt) + " | " + currency.format(refund.amountCents / 100)),
     "Interner Zahlungsnachweis - kein Steuerbeleg.",
   ];

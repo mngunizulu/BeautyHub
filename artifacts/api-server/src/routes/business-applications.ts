@@ -125,7 +125,7 @@ businessApplicationsRouter.post(path + "/open", async (req, res) => {
   const [row] = await db.select().from(applications).where(eq(applications.invitationHash, digest(token)));
   if (!row || row.status !== "invited" || !row.invitationExpiresAt || +row.invitationExpiresAt <= Date.now()) throw notFound();
   if (identity.accountDomain !== "business" || !identity.emailVerified || identity.email !== (row.initial.businessEmail ?? row.contactEmail) || identity.deletionRequestedAt) throw new HttpError(403, "Bitte melde dich mit der eingeladenen, verifizierten E-Mail-Adresse an.");
-  res.json({ id: row.id, businessName: row.businessName, ownerName: row.ownerName, city: row.city, postalCode: row.initial.postalCode, details: row.details });
+  res.json({ id: row.id, businessName: row.businessName, ownerName: row.ownerName, city: row.city, postalCode: row.initial.postalCode, street: row.initial.street, houseNumber: row.initial.houseNumber, phone: row.initial.phone, details: row.details });
 });
 
 businessApplicationsRouter.post(path + "/submit", async (req, res) => {
@@ -195,7 +195,8 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
   const template = mailAction + ":" + mailLanguage + ":v" + applicationTemplateVersion;
   if (staffId && (!mailAction || !requestId))
     throw new HttpError(400, "Für diese Aktion sind eine E-Mail-Vorlage und eine Vorgangs-ID erforderlich.");
-  const capture = staffId && process.env.BEAUTYHUB_BOOKING_EMAIL_MODE === "capture" ? configuredBookingEmailProvider() : undefined;
+  const mode = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE;
+  const capture = staffId && (mode === "capture" || mode === "resend-test") ? configuredBookingEmailProvider() : undefined;
   res.setHeader("Cache-Control", "no-store");
   let verified: { userId: string; email: string } | undefined;
   if (action === "approve") {

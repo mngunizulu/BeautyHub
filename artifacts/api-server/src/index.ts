@@ -1,3 +1,4 @@
+import { runNextTestRenewal } from "./services/business-test-renewal";
 import { applyDueSaasDowngrades } from "./services/saas-subscriptions";
 import { deliverBusinessActivation } from "./services/business-activation-email";
 import { runNextTestApplicationPayment } from "./services/business-application-payment";
@@ -28,6 +29,8 @@ const paymentTimer = setInterval(async () => {
   processingPayment = true;
   try { await runNextTestApplicationPayment(); }
   catch { logger.warn("Stripe test application payment could not be reconciled"); }
+  try { await runNextTestRenewal(); }
+  catch { logger.warn("Stripe test renewal could not be reconciled"); }
   try { await applyDueSaasDowngrades(); }
   catch { logger.warn("Scheduled SaaS downgrades could not be applied"); }
   try { await deliverBusinessActivation(); }

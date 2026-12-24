@@ -26,7 +26,7 @@ const copy = {
 const escapeHtml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;")
   .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-export async function recordBookingEvent(tx: BookingTransaction, booking: Booking, kind: Exclude<EventKind, "reminder" | "follow_up">, estimatedFeeCentsValue?: number | null, voucherCreditCents = 0) {
+export async function recordBookingEvent(tx: BookingTransaction, booking: Booking, kind: Exclude<EventKind, "reminder" | "follow_up" | "no_show_charge_simulated">, estimatedFeeCentsValue?: number | null, voucherCreditCents = 0) {
   if (kind !== "confirmed") {
     const reminders = tx.select({ id: bookingEvents.id }).from(bookingEvents)
       .where(and(eq(bookingEvents.bookingId, booking.id), eq(bookingEvents.kind, "reminder")));
@@ -37,7 +37,7 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
     estimatedFeeCents: estimatedFeeCentsValue }).returning();
   const origin = process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL;
   const mode = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE;
-  if (!event || !origin || (mode !== "capture" && mode !== "http" && mode !== "resend") || !booking.userId || kind === "no_show") return;
+  if (!event || !origin || (mode !== "capture" && mode !== "http" && mode !== "resend" && mode !== "resend-test") || !booking.userId || kind === "no_show") return;
   const [profile] = await tx.select({ email: users.email, language: users.emailLanguage, bookingEmailsEnabled: users.bookingEmailsEnabled, name: users.displayName, remindersEnabled: users.emailNotifications, venue: locations, business: organizations })
     .from(users).innerJoin(locations, eq(locations.id, booking.locationId))
     .innerJoin(organizations, eq(organizations.id, locations.organizationId))

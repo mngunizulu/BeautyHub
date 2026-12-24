@@ -167,12 +167,14 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
           <div className="space-y-1 text-sm">
             <p className="font-semibold">{t('Service', 'Service')}</p>
+            <Link href="/faq" className="block hover:underline">{t('Häufige Fragen', 'FAQ')}</Link>
             <Link href="/konto/support" className="block hover:underline">{t('Hilfe & Support', 'Help & support')}</Link>
             <Link href="/konto" className="block hover:underline">{t('Meine Termine', 'My appointments')}</Link>
             <CookieSettings />
           </div>
           <div className="space-y-2 text-sm">
             <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">{t('Für Businesses', 'For businesses')}</p>
+            <Link href="/preise" className="block hover:underline">{t('Preise', 'Pricing')}</Link>
             <Link href="/fuer-unternehmen" className="block hover:text-accent">{t('Für Unternehmen', 'For businesses')}</Link>
             <Link href="/konto" className="block hover:text-accent">{t('Konto', 'Account')}</Link>
 

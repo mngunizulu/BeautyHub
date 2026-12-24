@@ -23,6 +23,9 @@ const BusinessRegistration = lazy(() => import('@/components/business-applicatio
 const BusinessApplicationTracking = lazy(() => import('@/components/business-application').then(({ BusinessApplicationTracking }) => ({ default: BusinessApplicationTracking })));
 const AnmeldenRedirect = lazy(() => import('@/pages/auth').then(({ AnmeldenRedirect }) => ({ default: AnmeldenRedirect })));
 const SignInPage = lazy(() => import('@/pages/auth').then(({ SignInPage }) => ({ default: SignInPage })));
+const PostSignIn = lazy(() => import('@/pages/auth').then(({ PostSignIn }) => ({ default: PostSignIn })));
+const BusinessPricing = lazy(() => import('@/pages/business-pricing'));
+const Faq = lazy(() => import('@/pages/faq'));
 const SignUpPage = lazy(() => import('@/pages/auth').then(({ SignUpPage }) => ({ default: SignUpPage })));
 const PlatformHomepageGallery = lazy(() => import('@/pages/platform-homepage-gallery'));
 const PlatformOverview = lazy(() => import('@/pages/platform-overview'));
@@ -91,6 +94,9 @@ function Router({ loading }: { loading?: ReactNode }) {
             <Route path="/" component={Home} />
             <Route path="/salons" component={Salons} />
             <Route path="/salons/:slug" component={SalonDetail} />
+            <Route path="/preise" component={BusinessPricing} />
+            <Route path="/faq" component={Faq} />
+            <Route path="/anmeldung-weiter" component={PostSignIn} />
             <Route path="/fuer-unternehmen" component={ForBusiness} />
             <Route path="/betriebsantrag/vollantrag" component={FullBusinessApplication} />
             <Route path="/betriebsantrag/status" component={BusinessApplicationTracking} />

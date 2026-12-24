@@ -6,7 +6,7 @@ import { Field, Panel, inputCls } from '@/components/forms';
 import { appointmentLabel, dateInZone, getBookingData } from '@/lib/booking';
 import { formatCents } from '@/lib/format';
 
-const methods = { cash: 'Bar', simulated_card: 'Simulierte Kartenzahlung' };
+const methods = { cash: 'Bar', external_card: 'Kartenzahlung', simulated_card: 'Simulierte Kartenzahlung' };
 const kinds = { deposit: 'Anzahlung', settlement: 'Restzahlung', refund: 'Erstattung', retail: 'Warenverkauf', retail_refund: 'Verkaufserstattung' };
 type Method = keyof typeof methods;
 export function AppointmentTransactions({ workspace }: { workspace: BusinessWorkspace }) {
