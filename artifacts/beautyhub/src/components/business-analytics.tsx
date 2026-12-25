@@ -35,7 +35,7 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
       const url = URL.createObjectURL(file);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `beautyhub-standortbericht-${filters.from}-${filters.to}.csv`;
+      link.download = `bookity-standortbericht-${filters.from}-${filters.to}.csv`;
       link.click();
       URL.revokeObjectURL(url);
     },

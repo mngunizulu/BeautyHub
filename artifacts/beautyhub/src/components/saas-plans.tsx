@@ -50,7 +50,7 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
   const exclusionsNeeded = scheduled ? Math.max(0, (view?.locationCount ?? 0) - target.locationLimit) : 0;
   const excludedIds = selection?.change.action === 'activate' ? selection.change.excludedLocationIds ?? [] : [];
   const choose = (change: Change) => { save.reset(); setSelection({ change, requestId: crypto.randomUUID() }); };
-  return <Panel title="BeautyHub-Geschäftstarif">
+  return <Panel title="Bookity-Geschäftstarif">
     {query.isPending && <p role="status">Tarife werden geladen …</p>}
     {query.isError && <button type="button" className="underline" onClick={() => query.refetch()}>Tarife erneut laden</button>}
     {view && <>

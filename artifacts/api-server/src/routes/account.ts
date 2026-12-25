@@ -56,7 +56,7 @@ router.patch("/me", async (req, res): Promise<void> => {
   res.json(GetMyProfileResponse.parse(publicProfile(user!)));
 });
 router.get("/me/export", async (req, res): Promise<void> => {
-  res.setHeader("Content-Disposition", 'attachment; filename="beautyhub-personendaten.json"');
+  res.setHeader("Content-Disposition", 'attachment; filename="bookity-personendaten.json"');
   const user = req.identity!;
   const [organizations, records] = await Promise.all([myOrganizations(user.id), accountExportRecords(user.id)]);
   res.json(ExportMyDataResponse.parse({ profile: publicProfile(user), organizations, records, exportedAt: new Date().toISOString() }));

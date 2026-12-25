@@ -1,5 +1,5 @@
 export const foundation = {
-  name: "BeautyHub",
+  name: "Bookity",
   version: "0.2.0",
   stage: 5,
   locale: "de-DE",

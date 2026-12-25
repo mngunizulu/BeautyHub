@@ -16,7 +16,7 @@ export function ReviewSummary({ summary }: { summary?: { average: number | null;
   if (!summary?.count || summary.average == null) return <span>{t("Noch keine Bewertungen", "No reviews yet")}</span>;
   return <span><span aria-hidden="true" className="market-gold">★</span>{' '}
     {new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(summary.average)}/5 · {summary.count}{' '}
-    {t("BeautyHub-Bewertungen", "BeautyHub reviews")}</span>;
+    {t("Bookity-Bewertungen", "Bookity reviews")}</span>;
 }
 
 export function PublicReviews({ slug }: { slug: string }) {

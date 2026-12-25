@@ -15,7 +15,7 @@ const staffFields = {
   active: platformStaff.active, roles: platformStaff.roles,
 };
 const roleList = z.array(z.enum(internalRoles)).max(internalRoles.length).transform((roles) => [...new Set(roles)].sort());
-const forbidden = () => new HttpError(403, "Ein aktives internes BeautyHub-Konto ist erforderlich.", "OPS_ACCESS_REQUIRED");
+const forbidden = () => new HttpError(403, "Ein aktives internes Bookity-Konto ist erforderlich.", "OPS_ACCESS_REQUIRED");
 
 operationsRouter.use(path, async (req, res, next) => {
   res.set("Cache-Control", "no-store");

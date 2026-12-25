@@ -362,7 +362,7 @@ appointmentPaymentsRouter.get(path + "/:paymentId/receipt", allowRoles("owner", 
   const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
   const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short", timeZone: location.timezone });
   const lines = [
-    "BeautyHub - Zahlungsnachweis (Entwicklung)",
+    "Bookity - Zahlungsnachweis (Entwicklung)",
     location.name,
     "Termin " + bookingId, "Zahlung " + paymentId, date.format(payment.createdAt),
     (payment.kind === "deposit" ? "Anzahlung" : "Restzahlung") + " " + currency.format(payment.amountCents / 100),
@@ -371,7 +371,7 @@ appointmentPaymentsRouter.get(path + "/:paymentId/receipt", allowRoles("owner", 
     ...refunds.map((refund) => "Erstattung " + refund.id + " | " + date.format(refund.createdAt) + " | " + currency.format(refund.amountCents / 100)),
     "Interner Zahlungsnachweis - kein Steuerbeleg.",
   ];
-  res.set("Cache-Control", "no-store").attachment("beautyhub-zahlung-" + paymentId + ".txt").type("text/plain").send(lines.join("\r\n"));
+  res.set("Cache-Control", "no-store").attachment("bookity-zahlung-" + paymentId + ".txt").type("text/plain").send(lines.join("\r\n"));
 });
 
 const retailPath = "/organizations/:organizationId/locations/:locationId/retail-sales";
@@ -489,7 +489,7 @@ appointmentPaymentsRouter.get(salePath + "/receipt", async (req, res) => {
   );
   const currency = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
   const date = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short", timeZone: timezone });
-  const lines = ["BeautyHub - Verkaufsnachweis (Entwicklung)", name, "Verkauf " + sale.id, date.format(sale.createdAt),
+  const lines = ["Bookity - Verkaufsnachweis (Entwicklung)", name, "Verkauf " + sale.id, date.format(sale.createdAt),
     ...sale.items.map((item) => item.description + " | " + item.quantity + " x " + currency.format(item.unitCents / 100)),
     ...(sale.discountCents > 0 ? ["Gutscheinrabatt " + currency.format(sale.discountCents / 100)] : []),
     "Gesamtbetrag " + currency.format(sale.amountCents / 100),
@@ -497,5 +497,5 @@ appointmentPaymentsRouter.get(salePath + "/receipt", async (req, res) => {
     ...refunds.map((refund) => "Erstattung " + refund.id + " | " + date.format(refund.createdAt) + " | " + currency.format(refund.amountCents / 100)),
     "Nach Erstattungen " + currency.format(refundableCents / 100),
     "Interner Zahlungsnachweis - kein Steuerbeleg."];
-  res.set("Cache-Control", "no-store").attachment("beautyhub-verkauf-" + sale.id + ".txt").type("text/plain").send(lines.join("\r\n"));
+  res.set("Cache-Control", "no-store").attachment("bookity-verkauf-" + sale.id + ".txt").type("text/plain").send(lines.join("\r\n"));
 });

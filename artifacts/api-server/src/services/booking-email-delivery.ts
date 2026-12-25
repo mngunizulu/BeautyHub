@@ -64,7 +64,7 @@ export function configuredBookingEmailProvider(): BookingEmailProvider | undefin
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         body: JSON.stringify({ from, to: [to], subject, text, html,
-          ...(calendar ? { attachments: [{ filename: "beautyhub.ics", content: Buffer.from(calendar).toString("base64") }] } : {}),
+          ...(calendar ? { attachments: [{ filename: "bookity.ics", content: Buffer.from(calendar).toString("base64") }] } : {}),
         }),
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "Idempotency-Key": key },
         signal: AbortSignal.timeout(8000), redirect: "error",

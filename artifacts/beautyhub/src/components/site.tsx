@@ -1,9 +1,10 @@
 import { useLanguage } from '@/lib/language';
+import { BrandLogo } from '@/components/brand-logo';
 import { CookieSettings } from '@/components/cookie-settings';
 import storeBadges from '@/assets/theme-4/stores.webp';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
-import { ChevronDown, Globe2, AlertTriangle, ArrowUpRight, Building2, FlaskConical, Flower2, LogOut, Menu, RotateCw, UserRound, X } from 'lucide-react';
+import { ChevronDown, Globe2, AlertTriangle, ArrowUpRight, Building2, FlaskConical, LogOut, Menu, RotateCw, UserRound, X } from 'lucide-react';
 import { useAuth, useClerk, useUser } from '@clerk/react';
 import { useGetMarketplaceSummary, getGetMarketplaceSummaryQueryKey, useListMyOrganizations, getListMyOrganizationsQueryKey } from '@workspace/api-client-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -18,9 +19,8 @@ const nav = [
 
 export function Logo() {
   return (
-    <Link href="/" className="flex shrink-0 items-center gap-2 group" data-testid="link-home">
-      <Flower2 className="market-gold size-7" strokeWidth={1.4} aria-hidden />
-      <span className="font-display text-2xl font-semibold">BeautyHub</span>
+    <Link href="/" className="flex shrink-0 items-center py-1" data-testid="link-home">
+      <BrandLogo className="w-28 sm:w-36" />
     </Link>
   );
 }
@@ -157,11 +157,11 @@ export function Layout({ children }: { children: ReactNode }) {
       <footer className="market-footer mt-5 text-white">
         <div className="mx-auto grid max-w-7xl gap-8 px-5 py-10 md:grid-cols-[1.4fr_1fr_1fr_1fr_1.2fr]">
           <div>
-            <p className="flex items-center gap-2 font-display text-3xl"><Flower2 className="size-7 text-[#e7c6a2]" strokeWidth={1.4} aria-hidden />BeautyHub</p>
+            <BrandLogo className="w-36" light />
             <p className="mt-4 max-w-md text-sm opacity-70">{t("Dein Marktplatz für Beauty, Wellness und Self-Care in Deutschland.", "Your marketplace for beauty, wellness and self-care in Germany.")}</p>
           </div>
           <div className="space-y-2 text-sm">
-            <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">BeautyHub</p>
+            <p className="font-mono text-[11px] uppercase tracking-wider opacity-60">Bookity</p>
             <Link href="/salons" className="block hover:text-accent">{t('Alle Salons', 'All businesses')}</Link>
             <FooterCities />
           </div>
@@ -180,7 +180,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
           </div>
           {loc === '/' && <div className="space-y-1 text-sm">
-            <p className="font-semibold">BeautyHub App</p>
+            <p className="font-semibold">Bookity App</p>
             <p className="text-xs">Vorschau aus dem Designentwurf</p>
             <img src={storeBadges} alt="App Store und Google Play – Designvorschau" loading="lazy" className="mt-2 w-full max-w-52 rounded" />
           </div>}

@@ -10,7 +10,7 @@ export async function loadClerkLocalization(language: Language) {
     ...deDE,
     signIn: {
       ...deDE.signIn,
-      start: { ...deDE.signIn?.start, title: 'Willkommen zurück', subtitle: 'Melde dich bei BeautyHub an' },
+      start: { ...deDE.signIn?.start, title: 'Willkommen zurück', subtitle: 'Melde dich bei Bookity an' },
     },
     signUp: {
       ...deDE.signUp,

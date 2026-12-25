@@ -257,7 +257,7 @@ bookingRouter.get("/me/bookings/:id/calendar.ics", async (req, res) => {
   const { row, location, stamp, sequence } = result;
   const address = [location.address, location.addressExtra, [location.postalCode, location.city].filter(Boolean).join(" "), location.country]
     .filter(Boolean).join(", ");
-  res.type("text/calendar").attachment("beautyhub-" + id + ".ics").send(bookingCalendarFile({
+  res.type("text/calendar").attachment("bookity-" + id + ".ics").send(bookingCalendarFile({
     id, salon: location.name, address, startsAt: row.startsAt, endsAt: row.endsAt, stamp: new Date(stamp), sequence,
     services: row.items.map((line) => [line.name, line.variantName, line.professionalName].filter(Boolean).join(" - ")),
     cancelled: row.status === "cancelled",

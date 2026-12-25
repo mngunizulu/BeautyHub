@@ -91,7 +91,7 @@ function CustomerTermsRecovery({ onAccepted }: { onAccepted: () => Promise<void>
       <h1 id="customer-terms-heading" className="font-display text-2xl">{t('AGB-Zustimmung fehlt', 'Terms acceptance required')}</h1>
       {terms.isPending && <p role="status">{t('Dokumente werden geladen …', 'Loading documents …')}</p>}
       {terms.isError && <p role="alert">{t('Die Dokumente konnten nicht geladen werden.', 'Could not load the documents.')} <button type="button" className="underline" onClick={() => terms.refetch()}>{t('Erneut laden', 'Reload')}</button></p>}
-      {terms.isSuccess && !documents && <p>{t('Die Privatkunden-AGB sind noch nicht freigegeben. Die Zustimmung ist möglich, sobald BeautyHub sie veröffentlicht.', 'The customer terms are awaiting approval. You can accept them here once BeautyHub publishes them.')}</p>}
+      {terms.isSuccess && !documents && <p>{t('Die Privatkunden-AGB sind noch nicht freigegeben. Die Zustimmung ist möglich, sobald Bookity sie veröffentlicht.', 'The customer terms are awaiting approval. You can accept them here once Bookity publishes them.')}</p>}
       {documents && <form className="space-y-4" onSubmit={(event) => {
         event.preventDefault();
         if (acceptedVersion === documents.version && !acceptance.isPending) acceptance.mutate(documents.version);
@@ -168,7 +168,7 @@ function ProfileForm() {
             </select>
           </Field>
           <Check id="email-notifications" label={t("E-Mail-Benachrichtigungen", "Email notifications")} hint="Optionale Hinweise und Erinnerungen" checked={form.emailNotifications} onChange={(v) => setForm({ ...form, emailNotifications: v })} />
-          <Check id="marketing-consent" label="Neuigkeiten von BeautyHub" hint="Jederzeit widerrufbar" checked={form.marketingConsent} onChange={(v) => setForm({ ...form, marketingConsent: v })} />
+          <Check id="marketing-consent" label="Neuigkeiten von Bookity" hint="Jederzeit widerrufbar" checked={form.marketingConsent} onChange={(v) => setForm({ ...form, marketingConsent: v })} />
         </div>
         <FormStatus error={err} success={ok} />
         <PrimaryButton pending={update.isPending} testId="button-save-profile">Speichern</PrimaryButton>
@@ -272,7 +272,7 @@ function DataPanel({ deletionRequested, requestedAt }: { deletionRequested: bool
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'beautyhub-datenexport.json';
+      link.download = 'bookity-datenexport.json';
       document.body.appendChild(link);
       link.click();
       link.remove();

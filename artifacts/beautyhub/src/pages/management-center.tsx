@@ -1,3 +1,4 @@
+import { BrandLogo } from '@/components/brand-logo';
 import SupportPage from '@/pages/support';
 import { OperationsBusinesses } from '@/components/operations-businesses';
 import { ApplicationQueue } from '@/pages/platform-business-applications';
@@ -27,7 +28,10 @@ export default function ManagementCenter() {
   return <div className="min-h-dvh bg-background text-foreground">
     <header className="border-b border-border bg-card">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4">
-        <Link href="/ops" className="text-xl font-semibold">BeautyHub Management Center</Link>
+        <Link href="/ops" className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
+          <BrandLogo className="w-28" />
+          <span>Management Center</span>
+        </Link>
         {isSignedIn && <button type="button" className="underline" onClick={() => void clerk.signOut({ redirectUrl: basePath + '/ops' })}>Abmelden</button>}
       </div>
     </header>

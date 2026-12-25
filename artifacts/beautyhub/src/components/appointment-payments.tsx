@@ -113,7 +113,7 @@ function PaymentEntry({ entry, refunds, path, canRefund, canDownload, refresh }:
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'beautyhub-zahlung-' + entry.id + '.txt';
+    link.download = 'bookity-zahlung-' + entry.id + '.txt';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } });

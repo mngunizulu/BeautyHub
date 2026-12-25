@@ -479,7 +479,7 @@ function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: (
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `beautyhub-${booking.id}.ics`;
+    link.download = `bookity-${booking.id}.ics`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } });

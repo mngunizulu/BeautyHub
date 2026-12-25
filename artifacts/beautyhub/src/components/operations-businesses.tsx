@@ -62,7 +62,7 @@ export function OperationsBusinesses({ canGrant, canExport }: { canGrant: boolea
       const url = URL.createObjectURL(file);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'beautyhub-betriebe.csv';
+      link.download = 'bookity-betriebe.csv';
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     },

@@ -3,14 +3,14 @@ import { useEffect } from "react";
 import { useLocation } from "wouter";
 
 const pages: Record<string, [string, string]> = {
-  "/": ["Dein nächster Salon um die Ecke", "BeautyHub – Beauty- und Wellnessbetriebe in Deutschland mit klaren Leistungen, Preisen und Öffnungszeiten."],
-  "/salons": ["Services", "Durchsuche BeautyHub nach Salon, Stadt oder Kategorie."],
-  "/fuer-unternehmen": ["Für Unternehmen", "Betrieb auf BeautyHub registrieren, Schritt für Schritt einrichten und veröffentlichen."],
-  "/sign-in": ["Anmelden", "Bei BeautyHub anmelden."],
-  "/sign-up": ["Registrieren", "Ein BeautyHub-Konto anlegen."],
-  "/konto": ["Mein Konto", "Profil, Einstellungen und Daten deines BeautyHub-Kontos."],
+  "/": ["Dein nächster Salon um die Ecke", "Bookity – Beauty- und Wellnessbetriebe in Deutschland mit klaren Leistungen, Preisen und Öffnungszeiten."],
+  "/salons": ["Services", "Durchsuche Bookity nach Salon, Stadt oder Kategorie."],
+  "/fuer-unternehmen": ["Für Unternehmen", "Betrieb auf Bookity registrieren, Schritt für Schritt einrichten und veröffentlichen."],
+  "/sign-in": ["Anmelden", "Bei Bookity anmelden."],
+  "/sign-up": ["Registrieren", "Ein Bookity-Konto anlegen."],
+  "/konto": ["Mein Konto", "Profil, Einstellungen und Daten deines Bookity-Kontos."],
   "/unternehmen": ["Meine Betriebe", "Betriebe verwalten und neue anlegen."],
-  "/einladung": ["Einladung annehmen", "Einladung in ein BeautyHub-Team annehmen."],
+  "/einladung": ["Einladung annehmen", "Einladung in ein Bookity-Team annehmen."],
   "/admin/system": ["Systemstatus", "Aktueller Betriebszustand der Plattform."],
 };
 
@@ -24,14 +24,14 @@ export function PageMetadata() {
       "/": ["Discover and book beauty services", "Find beauty and wellness businesses in Germany."],
       "/salons": ["Services", "Search for businesses by city, service or category."],
       "/konto": ["My account", "Manage your appointments and account settings."],
-      "/sign-in": ["Sign in", "Sign in to BeautyHub."],
-      "/sign-up": ["Create account", "Create a BeautyHub account."],
+      "/sign-in": ["Sign in", "Sign in to Bookity."],
+      "/sign-up": ["Create account", "Create a Bookity account."],
       "/admin/system": ["System status", "Current platform health and configuration."],
     };
     const [name, description] = (language === "en" ? english[key] : undefined) ?? pages[key] ?? (profile
-      ? [profile, `Salonprofil ${profile} auf BeautyHub mit Leistungen, Preisen und Öffnungszeiten.`]
-      : ["Seite nicht gefunden", "Diese BeautyHub-Seite ist nicht verfügbar."]);
-    const title = `${name} | BeautyHub`;
+      ? [profile, `Salonprofil ${profile} auf Bookity mit Leistungen, Preisen und Öffnungszeiten.`]
+      : ["Seite nicht gefunden", "Diese Bookity-Seite ist nicht verfügbar."]);
+    const title = `${name} | Bookity`;
     document.title = title;
     for (const [attribute, key, content] of [
       ["name", "description", description],

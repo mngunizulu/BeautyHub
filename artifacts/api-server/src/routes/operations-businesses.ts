@@ -76,7 +76,7 @@ operationsBusinessesRouter.get(path + "/export", async (req, res) => {
       item.demoActive ? "Ja" : "Nein", item.demoAccessEndsAt?.toISOString() ?? "", item.payment, item.dueOn ?? "", item.daysOverdue === null ? "" : String(Math.max(0, item.daysOverdue)),
       { unknown: "Unbekannt", normal: "Ohne Warnstufe", orange: "Orange", red: "Rot" }[paymentSignal(item.daysOverdue)], String(item.locationCount)].map(csvLabel).join(";")),
   ];
-  res.setHeader("Content-Disposition", 'attachment; filename="beautyhub-betriebe.csv"');
+  res.setHeader("Content-Disposition", 'attachment; filename="bookity-betriebe.csv"');
   res.type("text/csv").send("\uFEFF" + lines.join("\r\n") + "\r\n");
 });
 

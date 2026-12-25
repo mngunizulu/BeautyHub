@@ -244,7 +244,7 @@ analyticsRouter.get([path, path + "/export"], requireAuthentication, requireOrga
     const lines = ["Standort;Termine;Abgeschlossen;Storniert;Nicht erschienen;Eingänge (Cent);Erstattungen (Cent);Buchungswert (Cent);Leistungswert abgeschlossen (Cent);Reservierte Minuten;Abgeschlossene Leistungsminuten;Offen (Cent);Gutscheinabzug (Cent);Gutscheinrückbuchung (Cent);Geschätzte No-Show-Gebühren (Cent);Gutscheinverkauf Zahlungseingang (Cent);No-Show Zahlungseingang (Cent)",
       ...rows.map((row) => [csvLabel(row.name), row.bookings, row.completed, row.cancelled,
         row.noShows, row.receivedCents, row.refundedCents, row.bookedValueCents, row.completedValueCents, row.reservedMinutes, row.completedServiceMinutes, row.outstandingCents, row.voucherAppliedCents, row.voucherRestoredCents, row.estimatedNoShowFeesCents, row.giftSaleReceivedCents, row.noShowReceivedCents].join(";"))];
-    res.setHeader("Content-Disposition", `attachment; filename="beautyhub-standortbericht-${from}-${to}.csv"`);
+    res.setHeader("Content-Disposition", `attachment; filename="bookity-standortbericht-${from}-${to}.csv"`);
     res.type("text/csv").send("\uFEFF" + lines.join("\r\n") + "\r\n");
     return;
   }

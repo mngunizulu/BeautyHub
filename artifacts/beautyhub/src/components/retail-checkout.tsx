@@ -20,7 +20,7 @@ export function RetailReceipt({ path, saleId }: { path: string; saleId: string }
     const url = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'beautyhub-verkauf-' + saleId + '.txt';
+    link.download = 'bookity-verkauf-' + saleId + '.txt';
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } });

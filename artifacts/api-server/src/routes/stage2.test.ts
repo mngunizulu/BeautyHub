@@ -1214,7 +1214,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       }
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "resend");
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "https://beautyhub.example.com/");
-      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_FROM", "BeautyHub <appointments@example.com>");
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_FROM", "Bookity <appointments@example.com>");
       vi.stubEnv("RESEND_API_KEY", "fixture-key");
       const send = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 200 }));
       vi.stubGlobal("fetch", send);
@@ -2590,7 +2590,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(pending.body.rows).toMatchObject([{ id: ids[1], payment: "processing" }]);
       const csv = await authed("get", endpoint + "/export", billing!.providerId).query({ plan: "demo", search: "CSV Fixture" });
       expect(csv.status).toBe(200);
-      expect(csv.headers["content-disposition"]).toContain("beautyhub-betriebe.csv");
+      expect(csv.headers["content-disposition"]).toContain("bookity-betriebe.csv");
       expect(csv.text).toContain("'=Demo CSV Fixture");
       expect(csv.text).not.toContain("Pending CSV Fixture");
       const audit = await db.select().from(platformBusinessAudit).where(inArray(platformBusinessAudit.staffId, [reviewer!.id, billing!.id]));
@@ -3790,7 +3790,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     try {
       const system = await call("get", "/api/admin/system", worker);
       expect(system.status).toBe(200);
-      expect(system.body).toMatchObject({ name: "BeautyHub" });
+      expect(system.body).toMatchObject({ name: "Bookity" });
       expect(system.body).not.toHaveProperty("stages");
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin", dateStyle: "short" }).format(new Date());
       const report = await call("get", analytics).query({ from: date, to: date });

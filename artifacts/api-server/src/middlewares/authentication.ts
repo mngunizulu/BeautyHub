@@ -50,7 +50,7 @@ export async function loadIdentity(req: Request, { refreshProfile = false, provi
     managedBusinessMarker: providerUser.publicMetadata?.beautyhubBusinessInvitation,
     email: primaryEmail?.emailAddress ?? "",
     emailVerified: primaryEmail?.verification?.status === "verified",
-    displayName: [providerUser.firstName, providerUser.lastName].filter(Boolean).join(" ") || providerUser.username || "BeautyHub Mitglied",
+    displayName: [providerUser.firstName, providerUser.lastName].filter(Boolean).join(" ") || providerUser.username || "Bookity Mitglied",
   });
   return req.identity;
 }

@@ -12,7 +12,7 @@ type Member = { id: string; name: string };
 type Case = { id: string; subject: string; state: State; assignedStaffId?: string | null; assignedName?: string | null; revision?: number };
 type Message = { id: string; kind: 'customer' | 'staff' | 'resolved' | 'reopened'; body: string; createdAt: string };
 type Thread = Case & { messages: Message[]; hasOlder: boolean; assignments?: Assignment[] };
-const label = { open: 'Offen', resolved: 'Geschlossen', customer: 'Kunde', staff: 'BeautyHub-Support',
+const label = { open: 'Offen', resolved: 'Geschlossen', customer: 'Kunde', staff: 'Bookity-Support',
   reopened: 'Anfrage wieder geöffnet' };
 const dates = new Intl.DateTimeFormat('de-DE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Berlin' });
 

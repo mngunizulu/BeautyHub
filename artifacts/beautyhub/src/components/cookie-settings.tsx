@@ -60,8 +60,8 @@ export function CookieSettings() {
   }
 
   const explanation = t(
-    'BeautyHub verwendet notwendige Cookies und Speicherfunktionen für die Anmeldung und deine Einstellungen. Mit deiner Zustimmung laden wir zusätzlich Schriftarten von Google.',
-    'BeautyHub uses essential cookies and browser storage for sign-in and your settings. With your permission, we also load fonts from Google.',
+    'Bookity verwendet notwendige Cookies und Speicherfunktionen für die Anmeldung und deine Einstellungen. Mit deiner Zustimmung laden wir zusätzlich Schriftarten von Google.',
+    'Bookity uses essential cookies and browser storage for sign-in and your settings. With your permission, we also load fonts from Google.',
   );
   const choices = (
     <div className="flex flex-wrap gap-2">

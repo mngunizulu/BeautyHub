@@ -205,7 +205,7 @@ export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel
             <Field id={`loc-${id}-postal`} label="Postleitzahl" error={t('postalCode')} className="sm:col-span-2"><input id={`loc-${id}-postal`} inputMode="numeric" value={f.postalCode} maxLength={5} onChange={(e) => setF({ ...f, postalCode: e.target.value.replace(/\D/g, '') })} className={inputCls} data-testid="input-location-postal-code" /></Field>
             <Field id={`loc-${id}-city`} label="Stadt" className="sm:col-span-2"><input id={`loc-${id}-city`} value={f.city} maxLength={100} onChange={(e) => setF({ ...f, city: e.target.value })} placeholder="z. B. Essen" className={inputCls} data-testid="input-location-city" /></Field>
             <Field id={`loc-${id}-district`} label="Stadtteil" className="sm:col-span-2"><input id={`loc-${id}-district`} value={f.district} maxLength={100} onChange={(e) => setF({ ...f, district: e.target.value })} className={inputCls} data-testid="input-location-district" /></Field>
-            {!!postalPlaces.data?.length && <Field id={`loc-${id}-postal-suggestions`} label="Ortsvorschläge aus dem BeautyHub-Katalog" className="sm:col-span-6">
+            {!!postalPlaces.data?.length && <Field id={`loc-${id}-postal-suggestions`} label="Ortsvorschläge aus dem Bookity-Katalog" className="sm:col-span-6">
               <p className="mb-1 text-xs text-muted-foreground">Optional. Übernimmt Stadt und Stadtteil aus vorhandenen Katalogeinträgen. Du kannst beide Felder auch direkt eingeben.</p>
               <select id={`loc-${id}-postal-suggestions`} className={inputCls} value=""
                 onChange={(event) => {
@@ -786,7 +786,7 @@ export function InvitePanel({ ws, perms }: Props) {
   if (!perms.canEdit) return null;
   return (
     <Panel title="Teammitglied einladen" kicker="Sicherer Einladungslink">
-      <p className="mb-4 text-sm text-muted-foreground">BeautyHub verschickt noch keine E-Mails. Du erhältst einen einmaligen, ablaufenden Link und teilst ihn selbst — die Einladung kann nur mit der angegebenen E-Mail-Adresse angenommen werden.</p>
+      <p className="mb-4 text-sm text-muted-foreground">Bookity verschickt noch keine E-Mails. Du erhältst einen einmaligen, ablaufenden Link und teilst ihn selbst — die Einladung kann nur mit der angegebenen E-Mail-Adresse angenommen werden.</p>
       <form onSubmit={submit} noValidate className="grid gap-4 sm:grid-cols-[1.4fr_1fr_1fr_auto] sm:items-start">
         <Field id="invite-email" label="E-Mail-Adresse" error={touched ? emailErr : null}><input id="invite-email" type="email" maxLength={200} value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} data-testid="input-invite-email" /></Field>
         <Field id="invite-role" label="Rolle"><select id="invite-role" value={role} onChange={(e) => setRole(e.target.value as 'manager' | 'employee')} className={inputCls} data-testid="select-invite-role"><option value="employee">Mitarbeiter:in</option>{perms.isOwner && <option value="manager">Leitung</option>}</select></Field>
