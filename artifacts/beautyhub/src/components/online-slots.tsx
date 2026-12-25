@@ -1,9 +1,11 @@
 import { Link } from 'wouter';
+import { Info } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BusinessWorkspace } from '@workspace/api-client-react';
-import { Field, FormStatus, inputCls } from '@/components/forms';
-import { appointmentLabel, dateInZone, sendBookingData } from '@/lib/booking';
+import { Field, FormStatus, PrimaryButton, inputCls } from '@/components/forms';
+import { appointmentLabel, dateInZone, getBookingData, sendBookingData } from '@/lib/booking';
 import { errorText } from '@/lib/api';
 
 type Start = { startsAt: string; endsAt: string[]; enabled: boolean };
@@ -22,6 +24,27 @@ type OnlineStarts = { starts: Start[]; emptyReason: keyof typeof emptyMessages |
 export function OnlineSlots({ workspace, locationId, timezone, path }: {
   workspace: BusinessWorkspace; locationId: string; timezone: string; path: string;
 }) {
+  const modePath = `/api/organizations/${workspace.id}/online-scheduling-mode`;
+  const client = useQueryClient();
+  const [nextMode, setNextMode] = useState<boolean | null>(null);
+  const mode = useQuery({
+    queryKey: [modePath],
+    queryFn: ({ signal }) => getBookingData<{ strict: boolean }>(modePath, signal),
+  });
+  const switchMode = useMutation({
+    mutationFn: (strict: boolean) => sendBookingData<{ strict: boolean }>(modePath, {
+      strict, expectedStrict: mode.data?.strict,
+    }, 'PUT'),
+    onSuccess: async (saved) => {
+      client.setQueryData([modePath], saved);
+      setNextMode(null);
+      await client.invalidateQueries({
+        predicate: ({ queryKey }) => typeof queryKey[0] === 'string' &&
+          (queryKey[0].endsWith('/online-slots') || queryKey[0].endsWith('/available-dates')),
+      });
+    },
+    onError: () => { void mode.refetch(); },
+  });
   const services = workspace.services.filter((service) => service.locationId === locationId &&
     !service.archived && service.published && service.onlineBooking);
   const [serviceId, setServiceId] = useState('');
@@ -43,6 +66,36 @@ export function OnlineSlots({ workspace, locationId, timezone, path }: {
   return <section aria-labelledby="online-slots-heading" className="space-y-3 rounded-xl border border-border p-4">
     <h3 id="online-slots-heading" className="font-display text-2xl">Online-Termine freigeben</h3>
     <p className="text-sm text-muted-foreground">Die Zeiten ergeben sich aus Leistungsdauer, Puffern, Arbeitszeiten und bestehenden Terminen. Entferne ein Häkchen, um diese Startzeit für alle Varianten der Leistung online auszublenden.</p>
+    <div className="space-y-2 border-b border-border pb-3">
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" checked={mode.data?.strict ?? false} disabled={!mode.data || switchMode.isPending}
+          onChange={(event) => { switchMode.reset(); setNextMode(event.target.checked); }} />
+        Strenge Terminvergabe aktivieren
+      </label>
+      <details className="text-sm text-muted-foreground">
+        <summary className="w-fit cursor-pointer">
+          <Info aria-hidden className="mx-1 inline size-4" /> Terminvergabe erklärt
+        </summary>
+        <p className="mt-2"><strong>Strenge Terminvergabe.</strong> Feste Startzeiten je Fachkraft ab Beginn ihrer Arbeitszeit am Standort und nach regelmäßigen Pausen. Leistungsdauer, Vor- und Nachbereitung bestimmen den Abstand. Belegte Zeiten verschieben das Raster nicht.</p>
+        <p className="mt-1"><strong>Flexible Terminvergabe.</strong> Startzeiten im 15-Minuten-Raster und direkt nach Arbeitsunterbrechungen oder belegten Zeiten, sofern der Termin passt.</p>
+      </details>
+      {mode.isError && <button type="button" className="text-sm underline" onClick={() => void mode.refetch()}>Terminvergabe erneut laden</button>}
+      <Dialog open={nextMode !== null} onOpenChange={(open) => {
+        if (!open && !switchMode.isPending) setNextMode(null);
+      }}>
+        <DialogContent>
+          <DialogTitle>{nextMode ? 'Strenge' : 'Flexible'} Terminvergabe aktivieren?</DialogTitle>
+          <DialogDescription>Die Änderung gilt ab dem Speichern für alle künftig angebotenen Online-Startzeiten an allen Standorten dieses Betriebs. Bereits gebuchte Termine behalten ihre Uhrzeit.</DialogDescription>
+          <FormStatus error={switchMode.error ? errorText(switchMode.error) : null} />
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" className="text-sm underline" disabled={switchMode.isPending} onClick={() => setNextMode(null)}>Abbrechen</button>
+            <PrimaryButton type="button" testId="confirm-online-scheduling-mode" disabled={switchMode.isPending || !mode.data} onClick={() => {
+              if (nextMode !== null) switchMode.mutate(nextMode);
+            }}>Wechsel bestätigen</PrimaryButton>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
     {!service ? <p className="text-sm">Aktiviere zuerst die Online-Buchung für eine öffentliche Leistung an diesem Standort.</p> : <>
       <fieldset disabled={change.isPending} className="grid gap-3 sm:grid-cols-3">
         <Field id="online-slot-service" label="Leistung">

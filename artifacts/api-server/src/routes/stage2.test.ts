@@ -780,6 +780,13 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         expect(response.status).toBe(200);
         return response.body;
       };
+      const modePath = orgPath("/online-scheduling-mode");
+      expect((await authed("get", modePath)).body).toEqual({ strict: true });
+      const strictSlots = (await slots()).slots.filter((slot: { employeeId: string }) => slot.employeeId === employeeId);
+      expect(strictSlots.length).toBeGreaterThan(1);
+      expect(Date.parse(strictSlots[1].startsAt) - Date.parse(strictSlots[0].startsAt)).toBe(65 * 60_000);
+      expect((await authed("put", modePath, outsider).send({ strict: false, expectedStrict: true })).status).toBe(403);
+      expect((await authed("put", modePath).send({ strict: false, expectedStrict: true })).body).toEqual({ strict: false });
       const initial = await slots();
       const withDate = await request(app).get("/api/businesses").query({ service: "Facial Test", date: day });
       expect(withDate.body).toEqual(expect.arrayContaining([expect.objectContaining({ id: locationId })]));

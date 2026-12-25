@@ -7,7 +7,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, notInArray, sql
 import { z } from "zod/v4";
 import {
   db, ancillaryReceipts, appointmentPayments, auditEvents, bookingReviews, bookingBlocks, bookingEvents, bookingResources, bookingResourceReservations,
-  bookingServiceResources, bookingStaffReservations, hiddenBookingStarts, bookingWaitlist, cancellationPolicies, employees, locations, loyaltyAwards, loyaltyPrograms, paymentReferences, posVouchers, reservations, services, users,
+  bookingServiceResources, bookingStaffReservations, hiddenBookingStarts, bookingWaitlist, cancellationPolicies, employees, locations, loyaltyAwards, loyaltyPrograms, paymentReferences, posVouchers, reservations, services, users, organizations,
 } from "@workspace/db";
 import { input, tenantId, uuid } from "../lib/input";
 import { HttpError } from "../lib/http-error";
@@ -644,6 +644,32 @@ bookingRouter.get(`${calendar}/waitlist`, allowRoles("owner", "manager"), async 
 
 const settings = "/organizations/:organizationId/locations/:locationId/booking-settings" as const;
 bookingRouter.use(settings, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+const modePath = "/organizations/:organizationId/online-scheduling-mode" as const;
+bookingRouter.use(modePath, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
+
+bookingRouter.get(modePath, async (req, res) => {
+  const [mode] = await db.select({ strict: organizations.strictOnlineScheduling }).from(organizations)
+    .where(eq(organizations.id, tenantId(req)));
+  if (!mode) throw new HttpError(404, "Betrieb nicht gefunden.");
+  res.set("Cache-Control", "no-store").json(mode);
+});
+
+bookingRouter.put(modePath, async (req, res) => {
+  const { strict, expectedStrict } = input(z.strictObject({ strict: z.boolean(), expectedStrict: z.boolean() }), req.body);
+  const organizationId = tenantId(req);
+  await db.transaction(async (tx) => {
+    const [mode] = await tx.select({ strict: organizations.strictOnlineScheduling }).from(organizations)
+      .where(eq(organizations.id, organizationId)).for("update");
+    if (!mode) throw new HttpError(404, "Betrieb nicht gefunden.");
+    if (mode.strict === strict) return;
+    if (mode.strict !== expectedStrict) throw new HttpError(409, "Die Terminvergabe wurde zwischenzeitlich geändert.");
+    await tx.update(organizations).set({ strictOnlineScheduling: strict }).where(eq(organizations.id, organizationId));
+    await tx.insert(auditEvents).values({ organizationId, actorId: req.identity!.id,
+      targetId: organizationId, action: strict ? "booking.online_scheduling_strict" : "booking.online_scheduling_flexible" });
+  });
+  res.json({ strict });
+});
+
 const slotItem = z.strictObject({ serviceId: z.uuid(), variantId: z.uuid().optional() });
 const slotsPath = `${settings}/online-slots`;
 async function slotLocation(tx: BookingTransaction, locationId: string, organizationId: string, serviceId: string, lock = false) {

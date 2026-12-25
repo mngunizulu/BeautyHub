@@ -610,6 +610,13 @@
       "when": 1798127479274,
       "tag": "0086_stripe_customer_test_card",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1798127479275,
+      "tag": "0087_strict_online_scheduling",
+      "breakpoints": true
     }
   ]
 }

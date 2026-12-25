@@ -47,6 +47,7 @@ export const organizations = pgTable("organizations", {
   id: uuid("id").defaultRandom().primaryKey(),
   name: text("name").notNull(),
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  strictOnlineScheduling: boolean("strict_online_scheduling").notNull().default(true),
   contractLocationLimit: integer("contract_location_limit"),
   firstPaymentPending: boolean("first_payment_pending").notNull().default(false),
   demoAccessEndsAt: timestamp("demo_access_ends_at", { withTimezone: true }),

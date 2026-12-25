@@ -53,9 +53,11 @@ export async function availability(
   const empty = (reason: EmptyReason) => ({ ...result, emptyReason: reason });
   if (requestedDay < today || requestedDay > today + location.advanceBookingDays * 1440 * minute) return empty("outside_window");
   const [opening] = await tx.select({
+    strictOnlineScheduling: organizations.strictOnlineScheduling,
     opens: sql<string | null>`case when ${locationOpeningRules.kind} = 'closed' then null else coalesce(${locationOpeningRules.opens}, ${openingHours.opens}) end`,
     closes: sql<string | null>`case when ${locationOpeningRules.kind} = 'closed' then null else coalesce(${locationOpeningRules.closes}, ${openingHours.closes}) end`,
   }).from(locations)
+    .innerJoin(organizations, eq(organizations.id, locations.organizationId))
     .leftJoin(openingHours, and(eq(openingHours.locationId, locations.id), eq(openingHours.weekday, weekday)))
     .leftJoin(locationOpeningRules, and(eq(locationOpeningRules.locationId, locations.id),
       lte(locationOpeningRules.fromDate, date), gte(locationOpeningRules.throughDate, date)))
@@ -63,6 +65,7 @@ export async function availability(
     .orderBy(sql`case when ${locationOpeningRules.kind} = 'closed' then 0 else 1 end`).limit(1);
   if (!opening?.opens || !opening.closes) return empty("closed");
   const { opens, closes } = opening;
+  const strict = opening.strictOnlineScheduling && !options?.internalMode;
   const staff = await tx.select().from(employees).where(and(
     eq(employees.organizationId, location.organizationId), eq(employees.locationId, location.id), eq(employees.active, true),
   ));
@@ -101,6 +104,7 @@ export async function availability(
     professional: Pick<(typeof slots)[number], "employeeId" | "employeeName" | "professionalTitle" | "professionalPhotoUrl">;
     lines: BookingLine[];
     eligible: Set<string>;
+    onGrid: (index: number, length: number) => boolean;
     canWork: (index: number, length: number) => boolean;
   }[] = [];
   const adjacentSlots = new Set<(typeof slots)[number]>();
@@ -135,6 +139,19 @@ export async function availability(
     for (let index = open.length - 1; index >= 0; index--) {
       contiguous[index] = open[index] ? 1 + (contiguous[index + 1] ?? 0) : 0;
     }
+    // Anchor each run to the work schedule. Occupied or hidden slots never move the grid.
+    const intervalOffsets: number[] = [];
+    if (strict) {
+      let offset = 0;
+      for (const [index, isOpen] of open.entries()) {
+        intervalOffsets[index] = isOpen ? offset++ : -1;
+        if (!isOpen) offset = 0;
+      }
+    }
+    const onGrid = (index: number, length: number) => {
+      const offset = intervalOffsets[index] ?? -1;
+      return offset >= 0 && length > 0 && offset % length === 0;
+    };
     const canWork = (index: number, length: number) => {
       const start = dayMinutes[index]?.instant;
       if (start === undefined || (contiguous[index] ?? 0) < length) return false;
@@ -142,13 +159,14 @@ export async function availability(
     };
     const professional = { employeeId: employee.id, employeeName: name, professionalTitle: employee.professionalTitle,
       professionalPhotoUrl: employee.publicName ? employee.professionalPhotoUrl : "" };
-    candidates.push({ professional, lines: exact.items, eligible, canWork });
+    candidates.push({ professional, lines: exact.items, eligible, canWork, onGrid });
     if (eligible.size !== serviceIds.length || exact.occupiedMinutes > 1500 ||
       (options?.maxPriceCents !== undefined && exact.priceCents > options.maxPriceCents)) continue;
     for (const [index, start] of dayMinutes.entries()) {
       const adjacent = index === 0 || !open[index - 1] || blockedEnds.has(start.instant);
-      if ((contiguous[index] ?? 0) < exact.occupiedMinutes ||
-        (!adjacent && options?.internalMode !== "walk_in" && Number(start.time.slice(-2)) % 15 !== 0)) continue;
+      const validStart = strict ? onGrid(index, exact.occupiedMinutes)
+        : adjacent || options?.internalMode === "walk_in" || Number(start.time.slice(-2)) % 15 === 0;
+      if ((contiguous[index] ?? 0) < exact.occupiedMinutes || !validStart) continue;
       fitsSchedule = true;
       if (start.instant < earliest) continue;
       fitsLeadTime = true;
@@ -171,7 +189,7 @@ export async function availability(
     serviceIds.every((id) => candidates.some(({ eligible }) => eligible.has(id)))) {
     const singleStarts = new Set(slots.map((slot) => slot.startsAt));
     for (const [index, start] of dayMinutes.entries()) {
-      if (!startingMinute(start)) continue;
+      if (strict ? start.instant < earliest : !startingMinute(start)) continue;
       const startsAt = new Date(start.instant).toISOString();
       if (singleStarts.has(startsAt)) continue;
       // A resource remains held across the entire appointment, including staff handoffs.
@@ -179,9 +197,9 @@ export async function availability(
         ? Math.min(end, +entry.startsAt) : end, Infinity);
       const limit = Math.min(1500, (nextResource - start.instant) / minute);
       const memo = new Map<string, BookingLine[] | null>();
-      const assign = (position: number, offset: number): BookingLine[] | null => {
-        if (position === items.length) return [];
-        const key = position + ":" + offset;
+      const assign = (position: number, offset: number, first?: (typeof candidates)[number]): BookingLine[] | null => {
+        if (position === items.length) return !first || first.onGrid(index, offset) ? [] : null;
+        const key = position + ":" + offset + ":" + (first?.professional.employeeId ?? "");
         if (memo.has(key)) return memo.get(key)!;
         let best: BookingLine[] | null = null;
         let bestPrice = Infinity;
@@ -189,7 +207,7 @@ export async function availability(
           const line = candidate.lines[position]!;
           const length = line.preparationMinutes + line.durationMinutes + line.cleanupMinutes;
           if (offset + length > limit || !offered(line.serviceId, start.instant + offset * minute) || !candidate.eligible.has(line.serviceId) || !candidate.canWork(index + offset, length)) continue;
-          const remaining = assign(position + 1, offset + length);
+          const remaining = assign(position + 1, offset + length, strict ? first ?? candidate : undefined);
           if (!remaining) continue;
           const price = line.priceCents + remaining.reduce((total, entry) => total + entry.priceCents, 0);
           if (price < bestPrice) {
