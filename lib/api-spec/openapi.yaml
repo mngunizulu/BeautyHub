@@ -3047,7 +3047,7 @@ components:
                   locationCount: { type: integer }
     SaasPlanCode:
       type: string
-      enum: [starter, professional, enterprise]
+      enum: [starter, professional, business_pro, enterprise]
     SaasPlanTerms:
       type: object
       required: [name, monthlyCents, locationLimit, trialDays]

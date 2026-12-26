@@ -1,3 +1,4 @@
+import { publishedTariffs, tariffCodes } from "../services/tariff-catalog";
 import { Router, type IRouter } from "express";
 import { rateLimit } from "express-rate-limit";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
@@ -11,20 +12,21 @@ import { applyDueSaasDowngrade, canAddSaasLocation, clearPendingSaasDowngrade, e
 import { beginTestRenewalRecovery, finishTestRenewalRecovery, recoverySessionId } from "../services/business-test-renewal-recovery";
 import { localTestRenewalsEnabled, stopLocalTestRenewals } from "../services/business-test-renewal";
 import { businessTestRenewals } from "@workspace/db";
-import { featureAccess, saasEntitlements } from "../services/saas-entitlements";
+import { saasEntitlements } from "../services/saas-entitlements";
 
 export const saasRouter: IRouter = Router();
 const business = "/organizations/:organizationId/saas";
 const admin = "/admin/saas-plans";
-const code = z.enum(["starter", "professional", "enterprise"]);
+const code = z.enum(["starter", "professional", "business_pro", "enterprise"]);
 const listPlans = () => db.select().from(saasPlans).orderBy(asc(saasPlans.monthlyCents), asc(saasPlans.code));
 
 saasRouter.get("/business-plans", async (_req, res) => {
-  const plans = await listPlans();
+  const [plans, catalog] = await Promise.all([listPlans(), publishedTariffs()]);
+  plans.sort((a, b) => tariffCodes.indexOf(a.code) - tariffCodes.indexOf(b.code));
   res.json(plans.map(({ code, name, monthlyCents, locationLimit, trialDays }) => ({
     code, name, monthlyCents: code === "enterprise" ? null : monthlyCents,
     locationLimit: code === "enterprise" ? null : locationLimit, trialDays,
-    features: featureAccess(code !== "starter"),
+    ...catalog[code],
   })));
 });
 
@@ -56,7 +58,8 @@ saasRouter.get(business, async (req, res) => {
       : true;
     return { renewalRecoveryEnabled: localTestRenewalsEnabled(), current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans, renewal };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
-  res.json({ ...view, currency: "EUR" });
+  const catalog = await publishedTariffs();
+  res.json({ ...view, plans: view.plans.map((plan) => ({ ...plan, ...catalog[plan.code] })), currency: "EUR" });
 });
 
 const recoveryLimit = rateLimit({ windowMs: 3600000, limit: 20, keyGenerator: (req) => req.identity!.id });

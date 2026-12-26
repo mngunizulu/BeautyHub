@@ -40,3 +40,5 @@ export * from "./company-trials";
 export * from "./platform-staff";
 export * from "./platform-business-audit";
 export * from "./platform-invoices";
+
+export * from "./tariff-catalog";

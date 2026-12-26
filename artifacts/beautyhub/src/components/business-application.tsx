@@ -7,6 +7,7 @@ import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/
 import { getBookingData, sendBookingData } from '@/lib/booking';
 import { errorText } from '@/lib/api';
 import { useLanguage } from '@/lib/language';
+import { formatCents } from '@/lib/format';
 import { basePath } from '@/lib/auth';
 
 const path = '/api/business-applications';
@@ -39,7 +40,10 @@ export function MyBusinessApplications() {
 }
 
 export function BusinessApplicationForm() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const plans = useQuery({ queryKey: ['public-business-plans'], queryFn: ({ signal }) =>
+    getBookingData<{ code: string; name: string; monthlyCents: number | null; emailLimit: number | null }[]>('/api/business-plans', signal) });
+
   const qc = useQueryClient();
   const [categoryIds, setCategories] = useState<string[]>([]);
   const [requestId] = useState(() => crypto.randomUUID());
@@ -88,7 +92,9 @@ export function BusinessApplicationForm() {
             <Link href="/preise" target="_blank" rel="noopener" className="underline">{t('Preise', 'Pricing')}</Link>
           </div>
           <select name="plan" id="apply-plan" className={inputCls}><option value="">{t('Noch unentschieden', 'Undecided')}</option>
-            <option value="starter">Starter</option><option value="professional">Professional</option><option value="enterprise">Enterprise</option></select>
+            {plans.data?.map((plan) => <option key={plan.code} value={plan.code}>{plan.name} · {plan.monthlyCents === null
+              ? t('Auf Anfrage', 'On request') : formatCents(plan.monthlyCents, language) + ' / ' + t('Monat', 'month')}
+              {plan.emailLimit !== null && ' · ' + plan.emailLimit.toLocaleString(language) + ' ' + t('E-Mails', 'emails')}</option>)}</select>
         </div>
         <Field id="apply-source" label={t('Wie hast du von uns erfahren? (optional)', 'How did you hear about us? (optional)')}>
           <input name="source" id="apply-source" className={inputCls} maxLength={120} />

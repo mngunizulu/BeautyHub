@@ -38,7 +38,7 @@ applicationPaymentsRouter.post(path + "/setup", rateLimit({ windowMs: 3600000, l
   const user = req.identity!;
   const config = stripeTestConfig();
   if (!config) throw new HttpError(503, "Stripe-Testmodus ist nicht eingerichtet.");
-  const data = input(z.strictObject({ requestId: z.uuid(), planCode: z.enum(["starter", "professional", "enterprise"]),
+  const data = input(z.strictObject({ requestId: z.uuid(), planCode: z.enum(["starter", "professional", "business_pro", "enterprise"]),
     expectedAmountCents: z.number().int().positive(), method: z.enum(["card", "sepa_debit"]),
     acceptFirstPaymentAfterApproval: z.literal(true), acceptTestRenewals: z.literal(true).optional() }), req.body);
   if (data.acceptTestRenewals && !localTestRenewalsEnabled()) {

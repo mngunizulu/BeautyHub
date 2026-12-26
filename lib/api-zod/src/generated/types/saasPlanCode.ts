@@ -12,5 +12,6 @@ export type SaasPlanCode = typeof SaasPlanCode[keyof typeof SaasPlanCode];
 export const SaasPlanCode = {
   starter: 'starter',
   professional: 'professional',
+  business_pro: 'business_pro',
   enterprise: 'enterprise',
 } as const;

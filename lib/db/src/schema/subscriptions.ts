@@ -3,7 +3,7 @@ import { boolean, check, integer, pgTable, primaryKey, text, timestamp, uuid } f
 import { organizations } from "./identity";
 
 export const saasPlans = pgTable("saas_plans", {
-  code: text("code", { enum: ["starter", "professional", "enterprise"] }).primaryKey(),
+  code: text("code", { enum: ["starter", "professional", "business_pro", "enterprise"] }).primaryKey(),
   name: text("name").notNull(),
   monthlyCents: integer("monthly_cents").notNull(),
   locationLimit: integer("location_limit").notNull(),
@@ -16,7 +16,7 @@ export const saasSubscriptions = pgTable("saas_subscriptions", {
   organizationId: uuid("organization_id").primaryKey().references(() => organizations.id, { onDelete: "cascade" }),
   planCode: text("plan_code").notNull().references(() => saasPlans.code),
   cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
-  pendingPlanCode: text("pending_plan_code", { enum: ["starter", "professional", "enterprise"] }).references(() => saasPlans.code),
+  pendingPlanCode: text("pending_plan_code", { enum: ["starter", "professional", "business_pro", "enterprise"] }).references(() => saasPlans.code),
   state: text("state", { enum: ["trial", "active", "cancelled"] }).notNull(),
   periodEndsAt: timestamp("period_ends_at", { withTimezone: true }).notNull(),
 }, (t) => [check("saas_subscription_state", sql`${t.state} in ('trial', 'active', 'cancelled')`)]);

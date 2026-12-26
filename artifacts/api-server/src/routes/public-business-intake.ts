@@ -20,7 +20,7 @@ const form = z.strictObject({
   phone: z.string().trim().regex(/^[+0-9 ()/.-]{6,40}$/),
   categoryIds: z.array(z.uuid()).min(1).max(10), teamSize: z.enum(["1", "2-4", "5-7", "8+"]),
   locationCount: z.number().int().min(1).max(1000), message: z.string().trim().max(1000).optional(),
-  plan: z.enum(["starter", "professional", "enterprise"]).optional(), source: z.string().trim().max(120).optional(),
+  plan: z.enum(["starter", "professional", "business_pro", "enterprise"]).optional(), source: z.string().trim().max(120).optional(),
 });
 export const publicBusinessIntakeRouter = Router();
 publicBusinessIntakeRouter.use(path, (_req, res, next) => { res.set("Cache-Control", "no-store"); next(); });

@@ -28,7 +28,7 @@ platformBusinessesRouter.get(path, async (req, res) => {
   res.json({ businesses: rows.slice(0, 20), hasMore: rows.length > 20 });
 });
 
-const planRank = ["starter", "professional", "enterprise"] as const;
+const planRank = ["starter", "professional", "business_pro", "enterprise"] as const;
 platformBusinessesRouter.put(path + "/:id/plan-grants/:requestId", async (req, res) => {
   const orgId = uuid(req.params.id);
   const requestId = uuid(req.params.requestId);

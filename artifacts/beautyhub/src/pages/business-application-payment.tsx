@@ -12,7 +12,7 @@ const labels: Record<string, string> = {
   action_required: 'Stripe benötigt eine zusätzliche Bestätigung.', failed: 'Die Testzahlung ist fehlgeschlagen.',
   paid: 'Testzahlung bestätigt. Der Betriebszugang ist freigeschaltet.', review: 'Testzahlung muss geprüft werden.',
 };
-type Plan = { code: string; name: string; amountCents: number; locationLimit: number };
+type Plan = { code: string; name: string; amountCents: number; locationLimit: number; emailLimit: number | null };
 type Payment = { planCode: string; amountCents: number; method: 'card' | 'sepa_debit'; status: string; renewalConsentAt?: string | null };
 type Reply = { enabled: boolean; renewalAvailable?: boolean; plans: Plan[]; payment?: Payment; applicationStatus: string };
 type StripeActionResult = Promise<{ error?: { message?: string } }>;
@@ -92,7 +92,7 @@ export default function BusinessApplicationPayment() {
             <select id="test-billing-plan" className={inputCls} required value={planCode}
               onChange={(event) => { setPlanCode(event.target.value); setAccepted(false); }}>
               <option value="">Tarif wählen</option>
-              {info.data?.plans.map((item) => <option key={item.code} value={item.code}>{item.name} · {formatCents(item.amountCents)} · {item.locationLimit} {item.locationLimit === 1 ? 'Standort' : 'Standorte'}</option>)}
+              {info.data?.plans.map((item) => <option key={item.code} value={item.code}>{item.name} · {formatCents(item.amountCents)} · {item.locationLimit} {item.locationLimit === 1 ? 'Standort' : 'Standorte'}{item.emailLimit !== null && ' · ' + item.emailLimit.toLocaleString('de-DE') + ' E-Mails'}</option>)}
             </select>
           </Field>
           <p className="text-sm">Starter umfasst Betriebsprofil und Terminverwaltung. Professional ergänzt erweiterte Berichte und Marketing. Enterprise wird individuell angeboten.</p>

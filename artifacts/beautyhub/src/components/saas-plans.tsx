@@ -6,7 +6,7 @@ import { errorText } from '@/lib/api';
 import { getBookingData, sendBookingData } from '@/lib/booking';
 import { formatCents } from '@/lib/format';
 
-type Plan = { code: 'starter' | 'professional' | 'enterprise'; name: string; monthlyCents: number; locationLimit: number; trialDays: number };
+type Plan = { code: 'starter' | 'professional' | 'business_pro' | 'enterprise'; name: string; monthlyCents: number; locationLimit: number; trialDays: number; emailLimit?: number | null; profileLimit?: number | null };
 type State = 'trial' | 'active' | 'expired' | 'cancelled';
 type Change = { action: 'activate'; planCode: Plan['code']; expectedCents: number; excludedLocationIds?: string[] } | { action: 'cancel'; feedback?: string };
 type View = {
@@ -22,9 +22,9 @@ type View = {
 };
 type FeatureAccess = 'included' | 'legacy' | 'upgrade';
 const featureAccessLabels: Record<FeatureAccess, string> = {
-  included: 'Im Tarif enthalten', legacy: 'Für deinen Betrieb weiterhin verfügbar', upgrade: 'Ab Professional',
+  included: 'Im Tarif enthalten', legacy: 'Für deinen Betrieb weiterhin verfügbar', upgrade: 'Tarifupgrade erforderlich',
 };
-const planRank: Plan['code'][] = ['starter', 'professional', 'enterprise'];
+const planRank: Plan['code'][] = ['starter', 'professional', 'business_pro', 'enterprise'];
 const states = { trial: 'Testphase', active: 'Aktiv', expired: 'Abgelaufen', cancelled: 'Gekündigt' };
 const labels = { trial: 'Testphase gestartet', activate: 'Tarif aktiviert', cancel: 'Tarif gekündigt' };
 const date = (value: string) => new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'Europe/Berlin' }).format(new Date(value));
@@ -95,7 +95,9 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
           <p className="font-semibold">{offer.name}</p>
           {offer.code === 'enterprise' ? <p>Individuelles Angebot</p> : <>
             <p>{formatCents(offer.monthlyCents)} / 30 Tage</p>
-            <p>Bis zu {offer.locationLimit} Standorte</p>
+            <p>Bis zu {offer.locationLimit} {offer.locationLimit === 1 ? 'Standort' : 'Standorte'}</p>
+            <p>{offer.profileLimit ?? 'Unbegrenzte'} Mitarbeitendenprofile</p>
+            {offer.emailLimit != null && <p>{offer.emailLimit.toLocaleString('de-DE')} E-Mails pro Abrechnungsmonat</p>}
           </>}
           {offer.code === 'enterprise' && <Link href="/konto/support" className="block text-sm underline">
             Enterprise-Konditionen anfragen

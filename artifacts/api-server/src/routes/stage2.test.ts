@@ -363,8 +363,8 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         let paymentId = "";
         let providerStatus = method === "card" ? "requires_payment_method" : "processing";
         let chargeCount = 0;
-        const canonical = () => ({ id: intentId, livemode: false, customer, amount: 3999, currency: "eur", status: providerStatus,
-          client_secret: "test_client_secret", last_payment_error: providerStatus === "requires_payment_method" ? { code: "authentication_required" } : null, amount_received: providerStatus === "succeeded" ? 3999 : 0, metadata: { beautyhub_payment: paymentId } });
+        const canonical = () => ({ id: intentId, livemode: false, customer, amount: 4999, currency: "eur", status: providerStatus,
+          client_secret: "test_client_secret", last_payment_error: providerStatus === "requires_payment_method" ? { code: "authentication_required" } : null, amount_received: providerStatus === "succeeded" ? 4999 : 0, metadata: { beautyhub_payment: paymentId } });
         mock.mockImplementation(async (resource, options) => {
           expect(new Headers(options?.headers).get("Stripe-Version")).toBe("2025-02-24.acacia");
           const endpoint = new URL(String(resource)).pathname;
@@ -385,7 +385,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           if (endpoint.endsWith("/" + methodId)) return Response.json({ id: methodId, livemode: false, customer, type: method });
           if (endpoint === "/v1/payment_intents") {
             chargeCount++;
-            expect(fields.get("amount")).toBe("3999");
+            expect(fields.get("amount")).toBe("4999");
             expect(fields.get("off_session")).toBe("true");
             expect(fields.get("payment_method_types[0]")).toBe(method);
             expect(new Headers(options?.headers).get("Idempotency-Key")).toBe("beautyhub-first-payment-" + paymentId);
@@ -394,7 +394,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           if (endpoint.endsWith("/" + intentId)) return Response.json(canonical());
           throw new Error("Unexpected Stripe route");
         });
-        const setup = { requestId: randomUUID(), planCode: "starter", method, expectedAmountCents: 3999, acceptFirstPaymentAfterApproval: true, acceptTestRenewals: true };
+        const setup = { requestId: randomUUID(), planCode: "starter", method, expectedAmountCents: 4999, acceptFirstPaymentAfterApproval: true, acceptTestRenewals: true };
         expect((await authed("post", path + "/setup", actor).set(ip).send({ ...setup, expectedAmountCents: 1 })).status).toBe(409);
         expect((await authed("post", path + "/setup", actor).set(ip).send(setup)).body.url).toMatch(/^https:\/\/checkout\.stripe\.com/);
         expect((await authed("post", path + "/complete", outsider).set(ip).send({ sessionId })).status).toBe(404);
@@ -449,7 +449,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         expect(owned[0].id).toBe(approvedId);
         expect((await authed("get", "/api/organizations/" + approvedId + "/onboarding-status", actor).set(ip)).body.pending).toBe(false);
         expect((await db.select().from(saasChanges).where(eq(saasChanges.organizationId, owned[0].id))))
-          .toEqual([expect.objectContaining({ action: "activate", amountCents: 3999, planCode: "starter" })]);
+          .toEqual([expect.objectContaining({ action: "activate", amountCents: 4999, planCode: "starter" })]);
         expect((await db.select().from(memberships).where(eq(memberships.userId, user.id)))).toHaveLength(1);
         expect(chargeCount).toBe(1);
         expect(await runNextTestRenewal()).toBe(false);
@@ -461,19 +461,19 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           if (options?.method === "GET" && renewalIntent && String(resource).endsWith("/" + renewalIntent.id)) return Response.json(renewalIntent);
           expect(String(resource)).toBe("https://api.stripe.com/v1/payment_intents");
           const params = new URLSearchParams(String(options?.body));
-          expect(params.get("amount")).toBe("3999");
+          expect(params.get("amount")).toBe("4999");
           expect(params.get("off_session")).toBe("true");
           expect(params.get("payment_method")).toBe(methodId);
           const renewalId = params.get("metadata[beautyhub_payment]")!;
           expect(new Headers(options?.headers).get("Idempotency-Key")).toBe("beautyhub-test-renewal-" + renewalId);
           requests++;
-          renewalIntent = { ...canonical(), id: "pi_Renewal" + label, metadata: { beautyhub_payment: renewalId }, amount_received: method === "card" ? 3999 : 0,
+          renewalIntent = { ...canonical(), id: "pi_Renewal" + label, metadata: { beautyhub_payment: renewalId }, amount_received: method === "card" ? 4999 : 0,
             status: method === "card" ? "succeeded" : "requires_payment_method" };
           return method === "card" ? Response.json(renewalIntent) : Response.json({ error: { payment_intent: renewalIntent } }, { status: 402 });
         });
         expect((await Promise.all([runNextTestRenewal(), runNextTestRenewal()])).sort()).toEqual([false, true]);
         const [renewal] = await db.select().from(businessTestRenewals).where(eq(businessTestRenewals.organizationId, approvedId));
-        expect(renewal).toMatchObject({ status: method === "card" ? "paid" : "failed", amountCents: 3999 });
+        expect(renewal).toMatchObject({ status: method === "card" ? "paid" : "failed", amountCents: 4999 });
         const [after] = await db.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, approvedId));
         if (method === "card") expect(+after!.periodEndsAt).toBeGreaterThan(+dueAt);
         else expect(after!.periodEndsAt).toEqual(dueAt);
@@ -486,7 +486,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         expect(requests).toBe(1);
         if (method === "sepa_debit") {
           const recovery = "/api/organizations/" + approvedId + "/saas/renewal";
-          const setupRequest = { requestId: randomUUID(), renewalId: renewal!.id, expectedAmountCents: 3999,
+          const setupRequest = { requestId: randomUUID(), renewalId: renewal!.id, expectedAmountCents: 4999,
             method: "card", authorizeRetryAndRenewals: true };
           const failedIntent = renewalIntent!;
           let oldCancelled = false;
@@ -3052,7 +3052,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     };
     const createLocation = () => subscriptionRequest("post", orgPath("/locations")).send(location);
     expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
-    const starter = { action: "activate", planCode: "starter", expectedCents: 3999, requestId: randomUUID() };
+    const starter = { action: "activate", planCode: "starter", expectedCents: 4999, requestId: randomUUID() };
     expect((await change({ ...starter, expectedCents: 1 })).status).toBe(409);
     expect((await Promise.all([change(starter), change(starter)])).map(({ status }) => status)).toEqual([204, 204]);
     expect((await createLocation()).body.code).toBe("SAAS_LOCATION_LIMIT");
@@ -3124,16 +3124,16 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await subscriptionRequest("get", saas)).body).toMatchObject({
         locationCount: enterprise.locationLimit, locationLimit: enterprise.locationLimit, canAddLocation: false,
       });
-      const [professional] = await db.select().from(saasPlans).where(eq(saasPlans.code, "professional"));
+      const [professional] = await db.select().from(saasPlans).where(eq(saasPlans.code, "business_pro"));
       const previous = (await subscriptionRequest("get", saas)).body.current;
-      expect((await change({ action: "activate", planCode: "professional", expectedCents: professional!.monthlyCents, requestId: randomUUID() })).status).toBe(204);
+      expect((await change({ action: "activate", planCode: "business_pro", expectedCents: professional!.monthlyCents, requestId: randomUUID() })).status).toBe(204);
       expect((await subscriptionRequest("get", saas)).body.current).toMatchObject({
-        planCode: "enterprise", pendingPlanCode: "professional", periodEndsAt: previous.periodEndsAt,
+        planCode: "enterprise", pendingPlanCode: "business_pro", periodEndsAt: previous.periodEndsAt,
       });
       const past = new Date(Date.now() - 60000);
       await db.update(saasSubscriptions).set({ periodEndsAt: past }).where(eq(saasSubscriptions.organizationId, orgId));
       await applyDueSaasDowngrades();
-      expect((await subscriptionRequest("get", saas)).body.current).toMatchObject({ planCode: "professional", pendingPlanCode: null });
+      expect((await subscriptionRequest("get", saas)).body.current).toMatchObject({ planCode: "business_pro", pendingPlanCode: null });
       const downgrade = { ...starter, requestId: randomUUID(), excludedLocationIds: [locationId] };
       expect((await change({ ...downgrade, excludedLocationIds: [] })).body.code).toBe("SAAS_LOCATION_SELECTION_REQUIRED");
       expect((await change({ ...downgrade, excludedLocationIds: [randomUUID()] })).body.code).toBe("SAAS_LOCATION_SELECTION_REQUIRED");
@@ -3141,7 +3141,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await change(downgrade)).status).toBe(204);
       expect((await change({ ...downgrade, excludedLocationIds: [randomUUID()] })).status).toBe(409);
       const pending = (await subscriptionRequest("get", saas)).body;
-      expect(pending.current).toMatchObject({ planCode: "professional", pendingPlanCode: "starter" });
+      expect(pending.current).toMatchObject({ planCode: "business_pro", pendingPlanCode: "starter" });
       expect(pending.locationCount).toBe(2);
       expect((await comparison(both)).status).toBe(200);
       const [branch] = await db.select().from(locations).where(eq(locations.id, locationId));
@@ -3201,7 +3201,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(final).toMatchObject({
         locationCount: initial.body.locationCount, locationLimit: initial.body.locationCount, canAddLocation: false,
       });
-      expect(final.history.map((event: { amountCents: number }) => event.amountCents)).toEqual([0, 3999, professional!.monthlyCents, 12345]);
+      expect(final.history.map((event: { amountCents: number }) => event.amountCents)).toEqual([0, 4999, professional!.monthlyCents, 12345]);
     } finally {
       await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
       const { code: _code, ...terms } = original!;

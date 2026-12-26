@@ -13,7 +13,7 @@ export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Sub
   subscription = subscription ? effectiveSaasSubscription(subscription) : null;
   const state = subscription ? effectiveSaasState(subscription) : null;
   const included = Boolean(demoAccessEndsAt && demoAccessEndsAt > new Date()) || (state === "active" || state === "trial")
-    && (subscription?.planCode === "professional" || subscription?.planCode === "enterprise");
+    && (subscription?.planCode === "professional" || subscription?.planCode === "business_pro" || subscription?.planCode === "enterprise");
   return featureAccess(included, keepsLegacyFeatures);
 }
 

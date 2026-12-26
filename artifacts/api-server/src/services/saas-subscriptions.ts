@@ -5,7 +5,7 @@ import { db, locations, organizations, saasChanges, saasPlans, saasSubscriptions
 import type { BookingTransaction } from "./booking-quote";
 
 export const saasDay = 86400000;
-export const saasPlanRank = ["starter", "professional", "enterprise"] as const;
+export const saasPlanRank = ["starter", "professional", "business_pro", "enterprise"] as const;
 
 export const locationWithinSaasPlan = (now = new Date()) =>
   or(isNull(locations.newBookingsBlockedAt), gt(locations.newBookingsBlockedAt, now));

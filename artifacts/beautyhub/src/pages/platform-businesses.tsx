@@ -93,7 +93,7 @@ function PlanGrant({ business, refresh }: { business: Business; refresh: () => P
       grant.mutate({ planCode: String(data.get('plan')), days: Number(data.get('days')), applyPlanRules: data.has('applyPlanRules') });
     }}>
       <label className="grid gap-1">Tarif<select name="plan" className={inputCls}>
-        <option value="starter">Starter</option><option value="professional">Professional</option><option value="enterprise">Enterprise</option>
+        <option value="starter">Starter</option><option value="professional">Business</option><option value="business_pro">Business Pro</option><option value="enterprise">Enterprise</option>
       </select></label>
       <label className="grid gap-1">Laufzeit in Tagen<input name="days" type="number" min={1} max={365} defaultValue={30} required className={inputCls} /></label>
       {business.keepsLegacyFeatures && <label className="flex items-start gap-2 text-sm sm:basis-full">

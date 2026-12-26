@@ -6,7 +6,7 @@ import { getBookingData, sendBookingData } from '@/lib/booking';
 import { errorText } from '@/lib/api';
 
 const path = '/api/ops/businesses';
-const plans: Record<string, string> = { starter: 'Starter', professional: 'Professional', enterprise: 'Enterprise', demo: 'Demo aktiv', none: 'Ohne Tarif' };
+const plans: Record<string, string> = { starter: 'Starter', professional: 'Business', business_pro: 'Business Pro', enterprise: 'Enterprise', demo: 'Demo aktiv', none: 'Ohne Tarif' };
 const payments: Record<string, string> = {
   setup: 'Einrichtung offen', ready: 'Zahlungsmethode hinterlegt', queued: 'Zahlung vorgemerkt', processing: 'Wird verarbeitet',
   action_required: 'Bestätigung erforderlich', failed: 'Fehlgeschlagen', paid: 'Bezahlt',

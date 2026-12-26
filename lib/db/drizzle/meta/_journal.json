@@ -617,6 +617,13 @@
       "when": 1798127479275,
       "tag": "0087_strict_online_scheduling",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798127479276,
+      "tag": "0088_tariff_catalog",
+      "breakpoints": true
     }
   ]
 }

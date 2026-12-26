@@ -17,7 +17,7 @@ const features = [
 
 type Plan = {
   code: string; name: string; monthlyCents: number | null; locationLimit: number | null; trialDays: number;
-  features: Record<typeof features[number][0], 'included' | 'upgrade' | 'legacy'>;
+  enabled: string[]; profileLimit: number | null; emailLimit: number | null;
 };
 
 export default function BusinessPricing() {
@@ -28,16 +28,22 @@ export default function BusinessPricing() {
     <p className="mt-3">{t('Alle Tarife umfassen Betriebsprofil, Leistungsübersicht, Team und Terminkalender.', 'All plans include a business profile, service catalogue, team and appointment calendar.')}</p>
     {plans.isPending && <p role="status">{t('Tarife werden geladen …', 'Loading plans…')}</p>}
     {plans.isError && <ErrorState title={t('Tarife konnten nicht geladen werden.', 'Could not load plans.')} onRetry={() => plans.refetch()} />}
-    <div className="mt-6 grid gap-4 md:grid-cols-3">
+    <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
       {plans.data?.map((plan) => <section key={plan.code} className="min-w-0 rounded-2xl border border-border p-5">
         <h2 className="font-display text-2xl">{plan.name}</h2>
         <p className="mt-2 font-semibold">{plan.monthlyCents === null ? t('Individuelles Angebot', 'Custom quote')
           : formatCents(plan.monthlyCents, language) + ' / ' + t('30 Tage', '30 days')}</p>
         <p>{plan.locationLimit === null ? t('Standortzahl nach Vereinbarung', 'Location count by agreement')
           : t('Standortlimit', 'Location limit') + ' ' + plan.locationLimit}</p>
+        <p>{plan.profileLimit === null
+          ? plan.code === 'enterprise' ? t('Profile nach Vereinbarung', 'Profiles by agreement') : t('Unbegrenzte Mitarbeitendenprofile', 'Unlimited staff profiles')
+          : plan.profileLimit + ' ' + t('Mitarbeitendenprofile', 'staff profiles')}</p>
+        <p>{plan.emailLimit === null ? t('E-Mails nach Vereinbarung', 'Email allowance by agreement')
+          : plan.emailLimit.toLocaleString(language) + ' ' + t('E-Mails pro Abrechnungsmonat', 'emails per billing month')}</p>
+        <p>{t('6 Galeriebilder je Standort', '6 gallery images per location')}</p>
         {plan.trialDays > 0 && <p>{plan.trialDays} {t('Tage Testphase bei Berechtigung', 'trial days if eligible')}</p>}
         <ul className="mt-4 list-disc space-y-1 pl-5 text-sm">
-          {features.filter(([key]) => plan.features[key] === 'included').map(([key, de, en]) => <li key={key}>{t(de, en)}</li>)}
+          {features.filter(([key]) => plan.enabled.includes(key)).map(([key, de, en]) => <li key={key}>{t(de, en)}</li>)}
         </ul>
       </section>)}
     </div>

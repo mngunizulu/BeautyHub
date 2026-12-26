@@ -29,7 +29,7 @@ const firstForm = z.strictObject({
   requestId: z.uuid(), businessName: field(), city: field(), ownerName: field(), postalCode: postal, country: z.literal("DE"),
   categoryIds: z.array(z.uuid()).min(1).max(10), teamSize: z.enum(["1", "2-4", "5-7", "8+"]),
   phone: optional(40).refine((value) => !value || /^[+0-9 ()/.-]{6,40}$/.test(value)),
-  plan: z.enum(["starter", "professional", "enterprise"]).optional(), source: optional(), businessEmail: z.email().max(254).transform((email) => email.toLowerCase()).optional(),
+  plan: z.enum(["starter", "professional", "business_pro", "enterprise"]).optional(), source: optional(), businessEmail: z.email().max(254).transform((email) => email.toLowerCase()).optional(),
 });
 const agreementVersion = "business-preview-2026-12-17";
 const fullForm = z.strictObject({

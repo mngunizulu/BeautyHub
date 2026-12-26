@@ -10,7 +10,7 @@ export const businessApplicationPayments = pgTable("business_application_payment
   businessUserId: uuid("business_user_id").references(() => users.id, { onDelete: "set null" }),
   approvedByStaff: uuid("approved_by_staff").references(() => platformStaff.id),
   approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
-  planCode: text("plan_code", { enum: ["starter", "professional", "enterprise"] }).notNull().references(() => saasPlans.code),
+  planCode: text("plan_code", { enum: ["starter", "professional", "business_pro", "enterprise"] }).notNull().references(() => saasPlans.code),
   locationLimit: integer("location_limit"),
   amountCents: integer("amount_cents").notNull(),
   method: text("method", { enum: ["card", "sepa_debit"] }).notNull(),

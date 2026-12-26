@@ -4692,19 +4692,19 @@ export const GetBusinessSaasSubscriptionResponse = zod.object({
   "locationLimit": zod.int().min(1).max(getBusinessSaasSubscriptionResponsePlansItemOneLocationLimitMax),
   "trialDays": zod.int().min(getBusinessSaasSubscriptionResponsePlansItemOneTrialDaysMin).max(getBusinessSaasSubscriptionResponsePlansItemOneTrialDaysMax)
 }).and(zod.object({
-  "code": zod.enum(['starter', 'professional', 'enterprise'])
+  "code": zod.enum(['starter', 'professional', 'business_pro', 'enterprise'])
 }))),
   "locationCount": zod.int(),
   "current": zod.object({
   "organizationId": zod.uuid(),
-  "planCode": zod.enum(['starter', 'professional', 'enterprise']),
+  "planCode": zod.enum(['starter', 'professional', 'business_pro', 'enterprise']),
   "state": zod.enum(['trial', 'active', 'cancelled', 'expired']),
   "periodEndsAt": zod.coerce.date()
 }).nullable(),
   "history": zod.array(zod.object({
   "organizationId": zod.uuid(),
   "requestId": zod.uuid(),
-  "planCode": zod.enum(['starter', 'professional', 'enterprise']),
+  "planCode": zod.enum(['starter', 'professional', 'business_pro', 'enterprise']),
   "action": zod.enum(['trial', 'activate', 'cancel']),
   "amountCents": zod.int(),
   "createdAt": zod.coerce.date(),
@@ -4723,7 +4723,7 @@ export const changeBusinessSaasSubscriptionBodyOneExpectedCentsMin = 0;
 
 export const ChangeBusinessSaasSubscriptionBody = zod.union([zod.object({
   "action": zod.literal("activate"),
-  "planCode": zod.enum(['starter', 'professional', 'enterprise']),
+  "planCode": zod.enum(['starter', 'professional', 'business_pro', 'enterprise']),
   "expectedCents": zod.int().min(changeBusinessSaasSubscriptionBodyOneExpectedCentsMin),
   "requestId": zod.uuid()
 }),zod.object({
@@ -5165,13 +5165,13 @@ export const ListPlatformSaasPlansResponseItem = zod.object({
   "locationLimit": zod.int().min(1).max(listPlatformSaasPlansResponseOneLocationLimitMax),
   "trialDays": zod.int().min(listPlatformSaasPlansResponseOneTrialDaysMin).max(listPlatformSaasPlansResponseOneTrialDaysMax)
 }).and(zod.object({
-  "code": zod.enum(['starter', 'professional', 'enterprise'])
+  "code": zod.enum(['starter', 'professional', 'business_pro', 'enterprise'])
 }))
 export const ListPlatformSaasPlansResponse = zod.array(ListPlatformSaasPlansResponseItem)
 
 
 export const UpdatePlatformSaasPlanParams = zod.object({
-  "code": zod.enum(['starter', 'professional', 'enterprise'])
+  "code": zod.enum(['starter', 'professional', 'business_pro', 'enterprise'])
 })
 
 export const updatePlatformSaasPlanBodyNameMax = 80;
@@ -5211,7 +5211,7 @@ export const UpdatePlatformSaasPlanResponse = zod.object({
   "locationLimit": zod.int().min(1).max(updatePlatformSaasPlanResponseOneLocationLimitMax),
   "trialDays": zod.int().min(updatePlatformSaasPlanResponseOneTrialDaysMin).max(updatePlatformSaasPlanResponseOneTrialDaysMax)
 }).and(zod.object({
-  "code": zod.enum(['starter', 'professional', 'enterprise'])
+  "code": zod.enum(['starter', 'professional', 'business_pro', 'enterprise'])
 }))
 
 

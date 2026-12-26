@@ -15,7 +15,7 @@ const path = "/ops/businesses";
 const previewDays = 14;
 const filters = z.strictObject({
   search: z.string().trim().max(120).default(""),
-  plan: z.enum(["starter", "professional", "enterprise", "demo", "none"]).optional(),
+  plan: z.enum(["starter", "professional", "business_pro", "enterprise", "demo", "none"]).optional(),
   payment: z.enum(["setup", "ready", "queued", "processing", "action_required", "failed", "paid", "review", "pending", "unknown"]).optional(),
   sort: z.enum(["name", "plan", "payment"]).default("name"),
 });
