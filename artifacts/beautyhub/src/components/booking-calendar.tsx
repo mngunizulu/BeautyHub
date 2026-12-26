@@ -1,3 +1,4 @@
+import { TariffFeature } from '@/components/tariff-lock';
 import { BookingPaymentStatus } from "@/components/booking-payment-status";
 import { CalendarOpeningRules } from "@/components/calendar-opening-rules";
 import { BookingStatusActions } from "@/components/booking-status-actions";
@@ -183,7 +184,7 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
           </section>)}
         </div>}
     </Panel>
-    {!delegate && <><RetailCheckout workspace={workspace} />
+    {!delegate && <><TariffFeature feature="inventory" label="Produktverkauf"><RetailCheckout workspace={workspace} /></TariffFeature>
     <PosVouchers organizationId={workspace.id} locations={workspace.locations} />
     <AppointmentTransactions workspace={workspace} />
     <Panel title="Warteliste">

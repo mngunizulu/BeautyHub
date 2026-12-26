@@ -624,6 +624,13 @@
       "when": 1798127479276,
       "tag": "0088_tariff_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1798127479277,
+      "tag": "0089_email_quota_usage",
+      "breakpoints": true
     }
   ]
 }

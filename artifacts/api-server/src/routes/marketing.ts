@@ -1,3 +1,5 @@
+import { resendMarketingEnabled } from "../services/marketing-email-delivery";
+import { lockEmailQuota } from "../services/email-quota";
 import { requireSaasFeature } from "../services/saas-entitlements";
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, exists, gte, isNull, ne, or, sql } from "drizzle-orm";
@@ -112,11 +114,11 @@ marketingRouter.get(campaigns + "/audience", async (req, res) => {
   const { segment } = input(z.strictObject({ segment: segmentInput }), req.query);
   const audience = eligibleAudience(db, tenantId(req), segment).as("audience");
   const [result] = await db.select({ count: sql<number>`count(*)::int` }).from(audience);
-  res.json(result);
+  res.json({ ...result, ...(resendMarketingEnabled() ? { resend: true } : {}) });
 });
 
 const metadata = {
-  id: marketingCaptures.id, count: marketingCaptures.count, createdAt: marketingCaptures.createdAt,
+  id: marketingCaptures.id, count: marketingCaptures.count, createdAt: marketingCaptures.createdAt, deliveryMode: marketingCaptures.deliveryMode,
 };
 const capturePath = campaigns + "/:id/captures";
 const scopedCampaign = (id: string, organizationId: string) =>
@@ -132,30 +134,40 @@ marketingRouter.get(capturePath, async (req, res) => {
 });
 
 marketingRouter.post(capturePath, async (req, res) => {
-  const origin = process.env.BEAUTYHUB_MARKETING_CAPTURE_APP_URL;
+  const { idempotencyKey, send } = input(z.strictObject({ idempotencyKey: z.uuid(), send: z.literal(true).optional() }), req.body);
+  if (send && !resendMarketingEnabled()) throw new HttpError(409, "Resend-Kampagnenversand ist nicht aktiviert.");
+  const origin = send ? process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL : process.env.BEAUTYHUB_MARKETING_CAPTURE_APP_URL;
   if (!origin) throw new HttpError(409, "Testaufzeichnung ist nicht aktiviert.");
   const campaignId = uuid(req.params.id);
   const organizationId = tenantId(req);
-  const { idempotencyKey } = input(z.strictObject({ idempotencyKey: z.uuid() }), req.body);
   const result = await db.transaction(async (tx) => {
     const [draft] = await tx.select().from(marketingCampaigns).where(scopedCampaign(campaignId, organizationId)).for("update");
     if (!draft) throw new HttpError(404, "Kampagne nicht gefunden.");
     const [prior] = await tx.select(metadata).from(marketingCaptures)
       .where(and(eq(marketingCaptures.campaignId, campaignId), eq(marketingCaptures.idempotencyKey, idempotencyKey)));
-    if (prior) return { row: prior, created: false };
+    const deliveryMode = send ? "resend" : "capture";
+    if (prior) {
+      if (prior.deliveryMode !== deliveryMode) throw new HttpError(409, "Dieser Auftrag wurde bereits mit einem anderen Versandmodus erfasst.");
+      return { row: prior, created: false };
+    }
     const [business] = await tx.select({ name: organizations.name }).from(organizations).where(eq(organizations.id, organizationId));
     const link = new URL("konto", origin.endsWith("/") ? origin : origin + "/");
     link.searchParams.set("business-marketing", organizationId);
-    if (!["http:", "https:"].includes(link.protocol)) throw new HttpError(409, "Ungueltige URL fuer die Testaufzeichnung.");
+    if (link.username || link.password || !["http:", "https:"].includes(link.protocol) || (send && link.protocol !== "https:")) throw new HttpError(409, "Ungueltige URL fuer die Testaufzeichnung.");
     const audience = await eligibleAudience(tx, organizationId, draft.segment).orderBy(asc(users.id)).limit(1001);
     if (audience.length > 1000) throw new HttpError(409, "Testaufzeichnung ist auf 1000 Kontakte begrenzt.");
+    const quota = await lockEmailQuota(tx, organizationId);
+    if (!quota.canSendOptional(Math.max(1, audience.length))) {
+      throw new HttpError(409, "Marketing pausiert. Das verbleibende E-Mail-Kontingent reicht für diese Kampagne nicht aus.", "EMAIL_QUOTA_EXCEEDED");
+    }
     const [capture] = await tx.insert(marketingCaptures).values({
-      campaignId, idempotencyKey, subject: draft.subject, count: audience.length,
+      campaignId, idempotencyKey, subject: draft.subject, count: audience.length, deliveryMode,
       message: business!.name + "\n\n" + draft.body + "\n\nWerbe-E-Mails verwalten und abbestellen: " + link.href,
     }).returning(metadata);
     if (audience.length) await tx.insert(marketingCapturedRecipients).values(audience.map((user) => ({
-      captureId: capture!.id, userId: user.id, email: user.email,
+      captureId: capture!.id, userId: user.id, email: user.email, status: send ? "pending" as const : "captured" as const,
     })));
+    if (!send && audience.length) await quota.recordOptional(audience.length);
     return { row: capture, created: true };
   });
   res.status(result.created ? 201 : 200).json(result.row);

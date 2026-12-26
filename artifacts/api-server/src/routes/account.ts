@@ -1,3 +1,4 @@
+import { assertProfileCapacity, assertTariffAccess, loadTariffAccess } from "../services/saas-entitlements";
 import { rateLimit } from "express-rate-limit";
 import { beginCustomerCardSetup, cardSetupSessionId, customerCardSetupEnabled, finishCustomerCardSetup } from "../services/stripe-customer-card";
 import { clerkBusinessInvitation } from "../services/business-enrollment";
@@ -137,6 +138,7 @@ router.post("/invitations/accept", requireAuthentication, async (req, res): Prom
     if (!issuer || (issuer.role !== "owner" && (issuer.role !== "manager" || invite.role !== "employee"))) {
       throw new HttpError(403, "Die einladende Person ist nicht mehr berechtigt.");
     }
+    assertTariffAccess((await loadTariffAccess(invite.organizationId, tx)).entitlements, "staffAccounts");
     await activateBusinessIdentity(tx, req.identity!.id, true);
     const [member] = await tx.select().from(memberships).where(and(eq(memberships.userId, req.identity!.id), eq(memberships.organizationId, invite.organizationId)));
     if (member?.role === "owner") throw new HttpError(409, "Du bist bereits Inhaber dieses Unternehmens.");
@@ -149,10 +151,13 @@ router.post("/invitations/accept", requireAuthentication, async (req, res): Prom
     if (existing && existing.userId && existing.userId !== req.identity!.id) throw new HttpError(409, "Mitarbeiterprofil ist bereits verknüpft.");
     if (existing && existing.locationId !== invite.locationId) throw new HttpError(409, "Das Mitarbeiterprofil ist einem anderen Standort zugeordnet. Bitte die Standortzuordnung zuerst prüfen lassen.");
     if (existing) await tx.update(employees).set({ userId: req.identity!.id, active: true }).where(eq(employees.id, existing.id));
-    else await tx.insert(employees).values({
+    else {
+      await assertProfileCapacity(tx, invite.organizationId);
+      await tx.insert(employees).values({
       organizationId: invite.organizationId, locationId: invite.locationId, userId: req.identity!.id,
       displayName: req.identity!.displayName, email: invite.email,
-    });
+      });
+    }
     await tx.update(staffInvitations).set({ acceptedAt: new Date() }).where(eq(staffInvitations.id, invite.id));
     await tx.insert(auditEvents).values({ organizationId: invite.organizationId, actorId: req.identity!.id, action: "invitation.accepted", targetId: invite.id });
     return invite.organizationId;

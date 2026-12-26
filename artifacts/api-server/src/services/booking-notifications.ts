@@ -1,3 +1,4 @@
+import { loadTariffAccess } from "./saas-entitlements";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { bookingEvents, bookingNotifications, businessMarketingPreferences, locations, organizations, users, type reservations } from "@workspace/db";
 import type { BookingTransaction } from "./booking-quote";
@@ -62,6 +63,7 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
     const [preference] = await tx.select({ consent: businessMarketingPreferences.consent }).from(businessMarketingPreferences)
       .where(and(eq(businessMarketingPreferences.userId, booking.userId), eq(businessMarketingPreferences.organizationId, business.id)));
     if (!preference?.consent) return;
+    if ((await loadTariffAccess(business.id, tx)).entitlements.reviewRequests === "upgrade") return;
     const [followUp] = await tx.insert(bookingEvents).values({ bookingId: booking.id, kind: "follow_up" })
       .returning({ id: bookingEvents.id });
     const preferenceLink = new URL(manage);

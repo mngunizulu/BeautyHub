@@ -1,3 +1,4 @@
+import { TariffFeature } from '@/components/tariff-lock';
 import { getGetManagedGalleryImageUrl } from '@workspace/api-client-react';
 import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -28,7 +29,7 @@ function ProductList({ path, timezone, organizationId, locationId }: { path: str
   const selected = products.data?.find(({ id }) => id === editing);
   return <div className="mt-4 space-y-4">
     {products.data && <InventoryReport products={products.data} />}
-    <InventoryPurchasing path={path} products={products.data ?? []} timezone={timezone} />
+    <TariffFeature feature="purchasing" label="Lieferanten, Bestellungen und Wareneingang"><InventoryPurchasing path={path} products={products.data ?? []} timezone={timezone} /></TariffFeature>
     <button type="button" className="underline" onClick={() => setEditing('new')}>Artikel anlegen</button>
     {editing && (editing === 'new' || selected) && <ProductEditor key={editing} path={path} product={selected}
       onCancel={() => setEditing(undefined)} onSave={async () => { await products.refetch(); setEditing(undefined); }} />}

@@ -1,3 +1,4 @@
+import { TariffFeature, TariffLock, useWorkspaceTariff } from '@/components/tariff-lock';
 import { BusinessCategoryPicker } from '@/components/business-category-picker';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { mergeLocationPart } from '@/lib/location-data';
@@ -270,13 +271,15 @@ export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel
 }
 
 export function LocationsSection({ ws, perms }: Props) {
+  const tariff = useWorkspaceTariff();
+  const atLimit = tariff?.locationLimit != null && tariff.locationCount >= tariff.locationLimit;
   const [adding, setAdding] = useState(false);
   const [sel, setSel] = useLocationChoice(ws);
   const current = ws.locations.find((l) => l.id === sel);
   return (
     <div className="space-y-6">
       <Panel title="Standorte" kicker={`${ws.locations.length} ${ws.locations.length === 1 ? 'Standort' : 'Standorte'}`}
-        actions={perms.canEdit && !adding ? <PrimaryButton type="button" variant="ghost" onClick={() => setAdding(true)} testId="button-add-location"><Plus className="h-4 w-4" />Standort hinzufügen</PrimaryButton> : undefined}>
+        actions={perms.canEdit && !adding ? atLimit ? <TariffLock label="Weiteren Standort hinzufügen" limit="location" /> : <PrimaryButton type="button" variant="ghost" onClick={() => setAdding(true)} testId="button-add-location"><Plus className="h-4 w-4" />Standort hinzufügen</PrimaryButton> : undefined}>
         {ws.locations.length === 0 && !adding ? <EmptyNote title="Noch kein Standort.">Lege die Adresse an, unter der Kund:innen dich finden.</EmptyNote> : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {ws.locations.map((l) => (
@@ -362,11 +365,11 @@ function EmployeeForm({ ws, perms, employee, onDone }: Props & { employee?: Mana
           onClick={() => setF({ ...f, publicName: f.displayName.trim() })}>Internen Namen als öffentlichen Namen übernehmen</button>}
       </Field>
       <Check id={`emp-${id}-active`} label="Aktiv" hint="Inaktive Mitarbeitende werden später nicht für Termine eingeplant." checked={f.active} onChange={(v) => setF({ ...f, active: v })} />
-      <div>
+      <TariffFeature feature="individualHours" label="Individuelle Arbeitszeiten"><div>
         <p className="mb-2 text-sm font-medium">Arbeitszeiten (Vorlage)</p>
         <HoursEditor idPrefix={`emp-${id}-hours`} value={f.workingHours} onChange={(h) => setF({ ...f, workingHours: h })} />
         {t('hours') && <p className="mt-1 text-xs text-destructive" role="alert">{t('hours')}</p>}
-      </div>
+      </div></TariffFeature>
       <FormStatus error={err} />
       <div className="flex gap-2">
         <PrimaryButton pending={create.isPending || save.isPending} disabled={!perms.canEdit} testId="button-save-employee">{employee ? 'Speichern' : 'Mitarbeiter:in anlegen'}</PrimaryButton>
@@ -377,12 +380,14 @@ function EmployeeForm({ ws, perms, employee, onDone }: Props & { employee?: Mana
 }
 
 export function StaffSection({ ws, perms }: Props) {
+  const tariff = useWorkspaceTariff();
+  const atLimit = tariff?.profileLimit != null && Math.max(ws.employees.length, tariff.profileCount) >= tariff.profileLimit;
   const [editing, setEditing] = useState<string | null>(null);
   const locName = (id: string) => ws.locations.find((l) => l.id === id)?.name ?? 'ohne Standort';
   const servicesOf = (eid: string) => ws.services.filter((s) => !s.archived && s.employeeIds.includes(eid)).map((s) => s.name);
   return (
     <Panel title="Mitarbeitende" kicker={`${ws.employees.length} Profile`}
-      actions={perms.canEdit && editing !== 'new' ? <PrimaryButton type="button" variant="ghost" disabled={!ws.locations.length} onClick={() => setEditing('new')} testId="button-add-employee"><UserPlus className="h-4 w-4" />Mitarbeiter:in hinzufügen</PrimaryButton> : undefined}>
+      actions={perms.canEdit && editing !== 'new' ? atLimit ? <TariffLock label="Weiteres Mitarbeitendenprofil hinzufügen" limit="profile" /> : <PrimaryButton type="button" variant="ghost" disabled={!ws.locations.length} onClick={() => setEditing('new')} testId="button-add-employee"><UserPlus className="h-4 w-4" />Mitarbeiter:in hinzufügen</PrimaryButton> : undefined}>
       {!ws.locations.length && perms.canEdit && <ReadOnlyNote>Lege zuerst einen Standort an — Mitarbeitende werden einem Standort zugeordnet.</ReadOnlyNote>}
       {editing === 'new' && <div className="mb-5"><EmployeeForm ws={ws} perms={perms} onDone={() => setEditing(null)} /></div>}
       {ws.employees.length === 0 && editing !== 'new' ? <EmptyNote title="Noch niemand im Team.">Lege Profile für dich und dein Team an, damit Leistungen zugeordnet werden können.</EmptyNote> : (
@@ -819,7 +824,7 @@ export function OrganizationSettingsSection({ ws, perms }: Props) {
           <ul className="space-y-2">{ws.memberships.map((m) => <MembershipRow key={m.id} ws={ws} perms={perms} m={m} />)}</ul>
         )}
       </Panel>
-      <InvitePanel ws={ws} perms={perms} />
+      <TariffFeature feature="staffAccounts" label="Mitarbeitendenkonten einladen"><InvitePanel ws={ws} perms={perms} /></TariffFeature>
       {perms.canEdit && (
         <Panel title="Einladungen" kicker={`${ws.invitations.filter((i) => !i.accepted).length} offen`}>
           {ws.invitations.length === 0 ? <p className="text-sm text-muted-foreground">Noch keine Einladungen erstellt.</p> : (

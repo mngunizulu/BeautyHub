@@ -13,7 +13,7 @@ type State = { revision: number; published: Catalog; draft: Catalog | null;
   features: { id: string; label: string; section: string; required: boolean }[] };
 type Impact = { revision: number; changes: { code: string; id: string; label: string; before: string; after: string }[];
   issues: { code: string; feature: string; dependency: string }[];
-  businesses: { id: string; name: string; code: string | null; demo: boolean; demoEnds: string | null; pendingPayment: boolean; access: Record<string, string> }[]; nextCursor: string | null };
+  businesses: { id: string; name: string; code: string | null; demo: boolean; demoEnds: string | null; pendingPayment: boolean; access: Record<string, string>; nextAccess: Record<string, string> }[]; nextCursor: string | null };
 type Audit = { rows: { actor: string; event: { revision: number; action: string; createdAt: string; beforeConfig: Catalog; afterConfig: Catalog } }[];
   nextCursor: number | null };
 
@@ -52,7 +52,7 @@ export function OperationsTariffs({ isOwner }: { isOwner: boolean }) {
     setEdit({ revision: edit?.revision ?? state.data.revision, draft: { ...draft, [code]: value } });
   const busy = save.isPending || publish.isPending;
   return <Panel title="Tarife und Funktionsrechte">
-    <p className="mb-3 text-sm">Die Veröffentlichung aktualisiert die Tarifinformationen. Die betrieblichen Funktionssperren, Kontingentabrechnung und Supportregeln werden separat angebunden.</p>
+    <p className="mb-3 text-sm">Die Veröffentlichung aktualisiert den Tarifkatalog und die angebundenen Funktionsrechte. Die Vorschau zeigt deren Wirkung je Betrieb.</p>
     <nav aria-label="Tarifverwaltung" className="mb-4 flex flex-wrap gap-3">
       {([['matrix', 'Tarifmatrix'], ['impact', 'Auswirkungen prüfen'], ['audit', 'Tarif-Auditverlauf']] as const).map(([id, label]) =>
         <button key={id} type="button" className="rounded-full border px-3 py-2 aria-pressed:bg-secondary" aria-pressed={view === id}
@@ -104,7 +104,7 @@ export function OperationsTariffs({ isOwner }: { isOwner: boolean }) {
           <ul className="space-y-1">{impact.data.changes.map((item) => <li key={item.code + item.label}>{names[item.code]} · {item.label} · {item.before} → {item.after}</li>)}</ul>
           {impact.data.issues.map((issue) => <p role="alert" key={issue.code + issue.feature}>{names[issue.code]} · {issue.feature} benötigt {issue.dependency}.</p>)}
           <h3 className="font-semibold">Bestehende Betriebe</h3>
-          <p>Diese Veröffentlichung ändert keine bestehenden Betriebsrechte. Die Liste zeigt den aktuellen Tarif und die Änderungen am Tarifkatalog.</p>
+          <p>Gespeicherte Geschäftsdaten bleiben erhalten. Die Liste zeigt den Tarif und die wirksamen Änderungen für den Betrieb.</p>
           <ul className="space-y-1">{impact.data.businesses.map((item) => {
             const changes = impact.data!.changes.filter(({ code }) => code === item.code);
             return <li key={item.id}><details className="rounded border p-2">
@@ -114,8 +114,9 @@ export function OperationsTariffs({ isOwner }: { isOwner: boolean }) {
               {!changes.length && <p>Keine Katalogänderungen für diesen Tarif.</p>}
               {changes.length > 0 && <ul className="mt-1 list-disc pl-5 text-sm">{changes.map((change) => {
                 const access = item.access[change.id];
+                const next = item.nextAccess[change.id];
                 return <li key={change.id}>{change.label} · Katalog {change.before} → {change.after}
-                  {access && (' · Betriebszugriff bleibt ' + ({ included: 'freigeschaltet', legacy: 'durch Bestandsschutz freigeschaltet', upgrade: 'gesperrt' }[access] ?? 'unverändert'))}
+                  {access && (' · Betriebszugriff ' + (access === next ? 'bleibt ' : 'wird ') + ({ included: 'freigeschaltet', legacy: 'durch Bestandsschutz freigeschaltet', upgrade: 'gesperrt' }[next] ?? 'unverändert'))}
                 </li>;
               })}</ul>}
             </details></li>;
@@ -124,7 +125,7 @@ export function OperationsTariffs({ isOwner }: { isOwner: boolean }) {
           {impact.data.nextCursor && <button type="button" className="underline" onClick={() => { setAfter(impact.data.nextCursor!); setConfirmation(undefined); }}>Weitere Betriebe</button>}
           {isOwner && !!impact.data.changes.length && !impact.data.issues.length && <div className="space-y-2">
             <label className="flex items-center gap-2"><input type="checkbox" checked={confirmation === impact.data.revision}
-              onChange={(e) => setConfirmation(e.target.checked ? impact.data!.revision : undefined)} />Ich habe die Vorschau geprüft und bestätige die Veröffentlichung im Tarifkatalog.</label>
+              onChange={(e) => setConfirmation(e.target.checked ? impact.data!.revision : undefined)} />Ich habe die Auswirkungen auf die Betriebsrechte geprüft und bestätige die Veröffentlichung.</label>
             <PrimaryButton type="button" testId="publish-tariff-catalog" disabled={confirmation !== impact.data.revision || busy}
               onClick={() => publish.mutate(impact.data!.revision)}>Tarifkatalog veröffentlichen</PrimaryButton>
           </div>}

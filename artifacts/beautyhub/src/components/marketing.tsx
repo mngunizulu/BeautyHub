@@ -1,3 +1,4 @@
+import { useEmailQuota } from '@/components/email-quota';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
@@ -51,7 +52,7 @@ export function MarketingCampaigns({ organizationId }: { organizationId: string 
   const list = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<Campaign[]>(path, signal) });
   const audience = useQuery({
     queryKey: [path, 'audience', draft.segment],
-    queryFn: ({ signal }) => getBookingData<{ count: number }>(path + '/audience?segment=' + draft.segment, signal),
+    queryFn: ({ signal }) => getBookingData<{ count: number; resend: boolean }>(path + '/audience?segment=' + draft.segment, signal),
   });
   const save = useMutation({
     mutationFn: () => sendBookingData<Campaign>(draftId ? path + '/' + draftId : path, draft, draftId ? 'PUT' : 'POST'),
@@ -125,25 +126,37 @@ export function MarketingCampaigns({ organizationId }: { organizationId: string 
     {saveTemplate.isSuccess && <p role="status">Vorlage gespeichert.</p>}
     <FormStatus error={save.error ? errorText(save.error) : null} />
     {save.isSuccess && <p role="status">Entwurf gespeichert.</p>}
-    {draftId && <CampaignCapture key={draftId} path={path + '/' + draftId + '/captures'} enabled={clean} />}
+    {draftId && <CampaignCapture key={draftId} path={path + '/' + draftId + '/captures'} enabled={clean} organizationId={organizationId} audience={audience.data} />}
   </Panel>;
 }
 
-function CampaignCapture({ path, enabled }: { path: string; enabled: boolean }) {
+function CampaignCapture({ path, enabled, organizationId, audience }: {
+  path: string; enabled: boolean; organizationId: string; audience?: { count: number; resend: boolean };
+}) {
+  const quota = useEmailQuota(organizationId);
+  const remaining = quota.data?.remaining;
+  const paused = remaining != null && remaining < Math.max(1, audience?.count ?? 1);
+
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
   const history = useQuery({
     queryKey: [path],
     queryFn: ({ signal }) => getBookingData<{ id: string; count: number; createdAt: string }[]>(path, signal),
   });
   const run = useMutation({
-    mutationFn: () => sendBookingData<{ count: number }>(path, { idempotencyKey: requestKey }),
-    onSuccess: async () => { setRequestKey(crypto.randomUUID()); await history.refetch(); },
+    mutationFn: (send: boolean) => sendBookingData<{ count: number; deliveryMode: 'capture' | 'resend' }>(path,
+      { idempotencyKey: requestKey, send: send || undefined }),
+    onSuccess: async () => { setRequestKey(crypto.randomUUID()); await Promise.all([history.refetch(), quota.refetch()]); },
+    onError: () => { void quota.refetch(); },
   });
   return <section className="mt-5 space-y-2 border-t border-border pt-4" aria-label="Testaufzeichnungen">
     <PrimaryButton type="button" testId="capture-marketing-campaign" pending={run.isPending}
-      disabled={!enabled} onClick={() => run.mutate()}>Kampagne lokal aufzeichnen</PrimaryButton>
+      disabled={!enabled || paused || !quota.data || !audience || run.isPending} onClick={() => run.mutate(false)}>Kampagne lokal aufzeichnen</PrimaryButton>
+    {audience?.resend && <PrimaryButton type="button" testId="send-marketing-campaign"
+      disabled={!enabled || paused || !quota.data || !audience.count || run.isPending}
+      onClick={() => { if (window.confirm(`Kampagne per Resend an ${audience.count} Kontakte einreihen?`)) run.mutate(true); }}>Kampagne versenden</PrimaryButton>}
+    {paused && <p role="status">Marketing pausiert. Das verbleibende Kontingent reicht für diese Kampagne nicht aus.</p>}
     {!enabled && <p className="text-sm">Speichere zuerst die aktuellen Änderungen.</p>}
-    {run.data && <p role="status">{run.data.count} Kontakte lokal aufgezeichnet.</p>}
+    {run.data && <p role="status">{run.data.count} Kontakte {run.data.deliveryMode === 'resend' ? 'für Resend eingereiht.' : 'lokal aufgezeichnet.'}</p>}
     <FormStatus error={run.error || history.error ? errorText(run.error ?? history.error) : null} />
     {!!history.data?.length && <ul className="space-y-1 text-sm">{history.data.map((row) => <li key={row.id}>
       {new Date(row.createdAt).toLocaleString('de-DE')} · {row.count} Kontakte

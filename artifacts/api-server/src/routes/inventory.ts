@@ -1,3 +1,4 @@
+import { requireSaasFeature } from "../services/saas-entitlements";
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod/v4";
@@ -33,7 +34,7 @@ async function assertLocation(tx: BookingTransaction, organizationId: string, lo
 const productScope = (locationId: string, productId: string) =>
   and(eq(inventoryProducts.locationId, locationId), eq(inventoryProducts.id, productId));
 
-inventoryRouter.get(path, async (req, res) => {
+inventoryRouter.get(path, requireSaasFeature("inventory"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const products = await db.transaction(async (tx) => {
     await assertLocation(tx, tenantId(req), locationId);
@@ -43,7 +44,7 @@ inventoryRouter.get(path, async (req, res) => {
   res.set("Cache-Control", "no-store").json(products);
 });
 
-inventoryRouter.post(path, async (req, res) => {
+inventoryRouter.post(path, requireSaasFeature("inventory"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const data = input(productInput, req.body);
   const row = await db.transaction(async (tx) => {
@@ -56,7 +57,7 @@ inventoryRouter.post(path, async (req, res) => {
   res.status(201).json(row);
 });
 
-inventoryRouter.put(path + "/:productId", async (req, res) => {
+inventoryRouter.put(path + "/:productId", requireSaasFeature("inventory"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const productId = uuid(req.params.productId);
   const data = input(productInput, req.body);
@@ -73,7 +74,7 @@ inventoryRouter.put(path + "/:productId", async (req, res) => {
 });
 
 const movementPath = path + "/:productId/movements";
-inventoryRouter.get(movementPath, async (req, res) => {
+inventoryRouter.get(movementPath, requireSaasFeature("inventory"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const productId = uuid(req.params.productId);
   const rows = await db.transaction(async (tx) => {
@@ -86,7 +87,7 @@ inventoryRouter.get(movementPath, async (req, res) => {
   res.set("Cache-Control", "no-store").json(rows);
 });
 
-inventoryRouter.post(movementPath, async (req, res) => {
+inventoryRouter.post(movementPath, requireSaasFeature("inventory"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const productId = uuid(req.params.productId);
   const data = input(z.strictObject({
@@ -123,7 +124,7 @@ const supplierInput = z.strictObject({
   phone: z.string().trim().max(30).default(""),
 });
 
-inventoryRouter.get(supplierPath, async (req, res) => {
+inventoryRouter.get(supplierPath, requireSaasFeature("inventory"), requireSaasFeature("purchasing"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const rows = await db.transaction(async (tx) => {
     await assertLocation(tx, tenantId(req), locationId);
@@ -132,7 +133,7 @@ inventoryRouter.get(supplierPath, async (req, res) => {
   res.set("Cache-Control", "no-store").json(rows);
 });
 
-inventoryRouter.post(supplierPath, async (req, res) => {
+inventoryRouter.post(supplierPath, requireSaasFeature("inventory"), requireSaasFeature("purchasing"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const data = input(supplierInput, req.body);
   const row = await db.transaction(async (tx) => {
@@ -145,7 +146,7 @@ inventoryRouter.post(supplierPath, async (req, res) => {
   res.status(201).json(row);
 });
 
-inventoryRouter.put(supplierPath + "/:supplierId", async (req, res) => {
+inventoryRouter.put(supplierPath + "/:supplierId", requireSaasFeature("inventory"), requireSaasFeature("purchasing"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const supplierId = uuid(req.params.supplierId);
   const data = input(supplierInput, req.body);
@@ -163,7 +164,7 @@ inventoryRouter.put(supplierPath + "/:supplierId", async (req, res) => {
 });
 
 const ordersPath = path + "/purchase-orders";
-inventoryRouter.get(ordersPath, async (req, res) => {
+inventoryRouter.get(ordersPath, requireSaasFeature("inventory"), requireSaasFeature("purchasing"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const rows = await db.transaction(async (tx) => {
     await assertLocation(tx, tenantId(req), locationId);
@@ -173,7 +174,7 @@ inventoryRouter.get(ordersPath, async (req, res) => {
   res.set("Cache-Control", "no-store").json(rows);
 });
 
-inventoryRouter.post(ordersPath, async (req, res) => {
+inventoryRouter.post(ordersPath, requireSaasFeature("inventory"), requireSaasFeature("purchasing"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const data = input(z.strictObject({
     idempotencyKey: z.uuid(), supplierId: z.uuid(),
@@ -252,7 +253,7 @@ async function receiveOrder(
   return updated;
 }
 
-inventoryRouter.post(ordersPath + "/:orderId/receipts", async (req, res) => {
+inventoryRouter.post(ordersPath + "/:orderId/receipts", requireSaasFeature("inventory"), requireSaasFeature("purchasing"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const orderId = uuid(req.params.orderId);
   const data = input(z.strictObject({
@@ -279,7 +280,7 @@ inventoryRouter.post(ordersPath + "/:orderId/receipts", async (req, res) => {
   res.status(result.created ? 201 : 200).json(result.order);
 });
 
-inventoryRouter.post(ordersPath + "/:orderId/status", async (req, res) => {
+inventoryRouter.post(ordersPath + "/:orderId/status", requireSaasFeature("inventory"), requireSaasFeature("purchasing"), async (req, res) => {
   const { status } = input(z.strictObject({ status: z.enum(["received", "cancelled"]) }), req.body);
   const order = await db.transaction(async (tx) => {
     const current = await lockOrder(tx, uuid(req.params.locationId), tenantId(req), uuid(req.params.orderId));

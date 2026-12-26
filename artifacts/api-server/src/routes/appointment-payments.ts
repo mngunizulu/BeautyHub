@@ -1,3 +1,4 @@
+import { requireSaasFeature } from "../services/saas-entitlements";
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod/v4";
@@ -79,7 +80,7 @@ appointmentPaymentsRouter.get(vouchersPath, async (req, res) => {
   res.set("Cache-Control", "no-store").json(vouchers);
 });
 
-appointmentPaymentsRouter.post(vouchersPath, async (req, res) => {
+appointmentPaymentsRouter.post(vouchersPath, requireSaasFeature("voucherIssuance"), async (req, res) => {
   const data = input(z.strictObject({
     code: voucherCodeInput, discountCents: z.number().int().positive().max(2147483647),
     expiresAt: z.iso.datetime().optional(),
@@ -92,7 +93,7 @@ appointmentPaymentsRouter.post(vouchersPath, async (req, res) => {
   res.status(201).json(entry);
 });
 
-appointmentPaymentsRouter.post(vouchersPath + "/gifts", async (req, res) => {
+appointmentPaymentsRouter.post(vouchersPath + "/gifts", requireSaasFeature("voucherIssuance"), async (req, res) => {
   const { discountCents, requestId } = input(z.strictObject({
     discountCents: z.number().int().min(1).max(100000), requestId: z.uuid(),
   }), req.body);
@@ -380,7 +381,7 @@ appointmentPaymentsRouter.use(retailPath, requireAuthentication, requireOrganiza
 const saleScope = (locationId: string, organizationId: string) =>
   and(eq(locations.id, locationId), eq(locations.organizationId, organizationId));
 
-appointmentPaymentsRouter.post(retailPath, async (req, res) => {
+appointmentPaymentsRouter.post(retailPath, requireSaasFeature("inventory"), async (req, res) => {
   const locationId = uuid(req.params.locationId);
   const organizationId = tenantId(req);
   const data = input(z.strictObject({

@@ -6,7 +6,7 @@ import { allowRoles, requireAuthentication, requireOrganization } from "../middl
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
 import type { BookingTransaction } from "../services/booking-quote";
-import { loadSaasEntitlements } from "../services/saas-entitlements";
+import { assertTariffAccess, loadSaasEntitlements, loadTariffAccess } from "../services/saas-entitlements";
 
 export const staffAccessRouter: IRouter = Router();
 const root = "/organizations/:organizationId";
@@ -14,6 +14,7 @@ const path = root + "/staff-permissions";
 const features = z.enum(["reports.read", "reports.export", "crm.edit", "services.edit", "appointments.status", "payments.record"]);
 
 export async function reportPermissions(organizationId: string, userId: string, tx: Pick<BookingTransaction, "select"> = db) {
+  if ((await loadTariffAccess(organizationId, tx)).entitlements.staffPermissions === "upgrade") return [];
   return tx.select({ locationId: staffPermissions.locationId, permission: staffPermissions.permission })
     .from(staffPermissions)
     .innerJoin(memberships, eq(memberships.id, staffPermissions.membershipId))
@@ -57,9 +58,8 @@ staffAccessRouter.put(path + "/:memberId/:locationId/:permission", requireAuthen
   const permission = input(features, req.params.permission);
   const { enabled } = input(z.strictObject({ enabled: z.boolean() }), req.body);
   const entitlements = enabled ? await loadSaasEntitlements(orgId) : undefined;
-  if (entitlements?.staffCrmDelegation === "upgrade" && (permission.startsWith("reports.") || entitlements.multiLocationAnalytics !== "legacy")) {
-    throw new HttpError(403, "Neue Freigaben sind ab Professional verfügbar.", "SAAS_FEATURE_REQUIRED");
-  }
+  if (entitlements) assertTariffAccess(entitlements, "staffPermissions");
+  if (entitlements && permission === "reports.export") assertTariffAccess(entitlements, "advancedExports");
   await db.transaction(async (tx) => {
     const [member] = await tx.select({ status: memberships.status, role: memberships.role }).from(memberships)
       .where(and(eq(memberships.id, memberId), eq(memberships.organizationId, orgId))).for("update");

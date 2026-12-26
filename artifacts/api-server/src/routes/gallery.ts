@@ -8,7 +8,7 @@ import { galleryImageBytes, galleryImageTypes, sendImage, validateGalleryImage }
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
 
-const maxPhotos = 10;
+const maxPhotos = 6;
 const photoFields = { id: galleryPhotos.id, alt: galleryPhotos.alt };
 const imageFields = { mime: galleryPhotos.mime, content: galleryPhotos.content };
 
@@ -61,7 +61,7 @@ galleryRouter.post(managementPath, raw({ type: galleryImageTypes, limit: gallery
       .where(ownedLocation(locationId, tenantId(req))).for("update");
     if (!location) throw new HttpError(404, "Standort nicht gefunden.");
     const [total] = await tx.select({ value: count() }).from(galleryPhotos).where(eq(galleryPhotos.locationId, locationId));
-    if (total && total.value >= maxPhotos) throw new HttpError(409, "Pro Standort sind höchstens 10 Fotos möglich.");
+    if (total && total.value >= maxPhotos) throw new HttpError(409, "Pro Standort sind höchstens 6 Fotos möglich.");
     const [created] = await tx.insert(galleryPhotos).values({ locationId, alt, mime, content: req.body }).returning(photoFields);
     return created;
   });

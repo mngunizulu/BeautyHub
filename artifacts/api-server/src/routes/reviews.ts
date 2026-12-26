@@ -1,3 +1,4 @@
+import { requireSaasFeature } from "../services/saas-entitlements";
 import { publicLocation } from "../services/marketplace-visibility";
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, inArray, lte, sql } from "drizzle-orm";
@@ -36,7 +37,7 @@ reviewsRouter.post("/me/reviews/:id/report", requireAuthentication, requireAccou
 
 reviewsRouter.use(path, requireAuthentication, requireOrganization, allowRoles("owner", "manager"));
 
-reviewsRouter.get(path, async (req, res) => {
+reviewsRouter.get(path, requireSaasFeature("reviews"), async (req, res) => {
   const { offset } = input(z.strictObject({ offset: z.coerce.number().int().min(0).max(1_000_000).default(0) }), req.query);
   const rows = await db.select({ ...reviewFields, location: locations.name })
     .from(bookingReviews).innerJoin(reservations, eq(reservations.id, bookingReviews.bookingId))
@@ -46,7 +47,7 @@ reviewsRouter.get(path, async (req, res) => {
   res.json({ reviews: rows.slice(0, 20), hasMore: rows.length > 20 });
 });
 
-reviewsRouter.put(path + "/:id/reply", async (req, res) => {
+reviewsRouter.put(path + "/:id/reply", requireSaasFeature("reviews"), async (req, res) => {
   const id = uuid(req.params.id);
   const { reply } = input(z.strictObject({ reply: z.string().trim().max(2000) }), req.body);
   const completed = db.select({ id: reservations.id }).from(reservations)

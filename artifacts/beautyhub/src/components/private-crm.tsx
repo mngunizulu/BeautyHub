@@ -1,3 +1,4 @@
+import { TariffFeature, useWorkspaceTariff } from '@/components/tariff-lock';
 import { customFetch, type BusinessWorkspace } from '@workspace/api-client-react';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,10 +18,11 @@ export function PrivateCrm({ organizationId, locations }: { organizationId: stri
   const [q, setQ] = useState('');
   const [tag, setTag] = useState('');
   const [minVisits, setMinVisits] = useState('');
+  const tariff = useWorkspaceTariff();
   const [selected, setSelected] = useState<Customer | 'new'>();
   const path = `/api/organizations/${organizationId}/crm-customers`;
   const params = new URLSearchParams({ q, tag });
-  if (/^\d{1,4}$/.test(minVisits)) params.set('minVisits', minVisits);
+  if (tariff?.entitlements.advancedCrmFilters !== 'upgrade' && /^\d{1,4}$/.test(minVisits)) params.set('minVisits', minVisits);
   const list = useQuery({ queryKey: [path, q, tag, minVisits], queryFn: ({ signal }) => getBookingData<Customer[]>(`${path}?${params}`, signal) });
   return <div className="space-y-6">
     <Panel title="Private Kundenkartei">
@@ -31,10 +33,10 @@ export function PrivateCrm({ organizationId, locations }: { organizationId: stri
         <Field id="crm-tag" label="Schlagwort filtern">
           <input id="crm-tag" className={inputCls} maxLength={40} value={tag} onChange={(event) => setTag(event.target.value)} />
         </Field>
-        <Field id="crm-min-visits" label="Mindestanzahl abgeschlossener Besuche">
+        <TariffFeature feature="advancedCrmFilters" label="Erweiterte Kundenfilter"><Field id="crm-min-visits" label="Mindestanzahl abgeschlossener Besuche">
           <input id="crm-min-visits" type="number" min={0} max={9999} step={1} className={inputCls} value={minVisits}
             onChange={(event) => setMinVisits(event.target.value)} />
-        </Field>
+        </Field></TariffFeature>
       </div>
       <button type="button" className="mt-4 underline" onClick={() => setSelected('new')}>Kundenprofil anlegen</button>
       {list.isPending ? <p role="status">Kunden werden geladen …</p>

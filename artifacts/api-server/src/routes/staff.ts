@@ -1,3 +1,4 @@
+import { assertProfileCapacity, assertTariffAccess, loadTariffAccess, requireSaasFeature } from "../services/saas-entitlements";
 import { Router, type IRouter, type Request } from "express";
 import { and, eq } from "drizzle-orm";
 import { randomBytes, createHash } from "node:crypto";
@@ -24,6 +25,9 @@ async function saveEmployee(req: Request, create: boolean) {
   const [existing] = employeeId ? await db.select().from(employees).where(and(eq(employees.id, employeeId), eq(employees.organizationId, orgId))) : [];
   if (!create && !existing) throw new HttpError(404, "Mitarbeiterprofil nicht gefunden.");
   await db.transaction(async (tx) => {
+    const { entitlements } = await loadTariffAccess(orgId, tx);
+    if (JSON.stringify(data.workingHours) !== JSON.stringify(existing?.workingHours ?? []) &&
+        data.workingHours.length > 0) assertTariffAccess(entitlements, "individualHours");
     if (existing) {
       if (existing.locationId !== data.locationId) {
         const [assignment] = await tx.select().from(employeeServices).where(eq(employeeServices.employeeId, existing.id)).limit(1);
@@ -41,6 +45,7 @@ async function saveEmployee(req: Request, create: boolean) {
       await tx.update(employees).set(data).where(eq(employees.id, existing.id));
       await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id, action: data.active ? "employee.updated" : "employee.deactivated", targetId: existing.id });
     } else {
+      await assertProfileCapacity(tx, orgId);
       await tx.insert(employees).values({ ...data, organizationId: orgId });
     }
   });
@@ -53,7 +58,7 @@ staffRouter.put("/employees/:employeeId", async (req, res): Promise<void> => {
   await saveEmployee(req, false);
   res.json(await workspace(tenantId(req), req.organizationRole!, req.identity!.id));
 });
-staffRouter.post("/invitations", async (req, res): Promise<void> => {
+staffRouter.post("/invitations", requireSaasFeature("staffAccounts"), async (req, res): Promise<void> => {
   const orgId = tenantId(req);
   const data = input(CreateStaffInvitationBody.strict(), req.body);
   if (req.organizationRole !== "owner" && data.role !== "employee") throw new HttpError(403, "Nur Inhaber dürfen Manager einladen.");

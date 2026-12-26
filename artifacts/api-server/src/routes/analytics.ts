@@ -10,7 +10,7 @@ import { reportPermissions } from "./staff-access";
 import { capacityCtes } from "../services/report-capacity";
 import { dateNumber } from "../services/booking-time";
 
-import { loadSaasEntitlements } from "../services/saas-entitlements";
+import { assertTariffAccess, loadSaasEntitlements } from "../services/saas-entitlements";
 
 export const analyticsRouter: IRouter = Router();
 const path = "/organizations/:organizationId/analytics";
@@ -25,7 +25,8 @@ analyticsRouter.get([path, path + "/export"], requireAuthentication, requireOrga
     throw new HttpError(400, "Bitte wähle einen Zeitraum von höchstens 366 Tagen.");
   }
 
-  const { staffAnalytics, advancedExports, multiLocationAnalytics } = await loadSaasEntitlements(organizationId);
+  const entitlements = await loadSaasEntitlements(organizationId);
+  const { staffAnalytics, advancedExports, multiLocationAnalytics, revenueAnalytics, utilizationAnalytics, customerAnalytics, marketingAnalytics } = entitlements;
   if (locationId && locationIds) throw new HttpError(400, "Wähle entweder einen Standort oder eine Standortauswahl.");
   const exporting = req.path.endsWith("/export");
   let canExportSelected = advancedExports !== "upgrade";
@@ -42,10 +43,11 @@ analyticsRouter.get([path, path + "/export"], requireAuthentication, requireOrga
       throw new HttpError(403, "Für diese Standorte fehlt die Berichtsfreigabe.", "FORBIDDEN");
     }
   }
-  if (selectedIds && selectedIds.length > 1 && multiLocationAnalytics === "upgrade")
-    throw new HttpError(403, "Der Filialvergleich ist ab Professional verfügbar.", "SAAS_FEATURE_REQUIRED");
-  if (exporting && advancedExports === "upgrade") {
-    throw new HttpError(403, "Der Berichts-Export ist ab Professional verfügbar.", "SAAS_FEATURE_REQUIRED");
+  if (selectedIds && selectedIds.length > 1) assertTariffAccess(entitlements, exporting ? "multiLocationExports" : "multiLocationAnalytics");
+  if (exporting) {
+    assertTariffAccess(entitlements, "advancedExports");
+    assertTariffAccess(entitlements, "revenueAnalytics");
+    if (!selectedIds && multiLocationAnalytics !== "upgrade") assertTariffAccess(entitlements, "multiLocationExports");
   }
   const result = await db.execute(sql`
     WITH scope AS (
@@ -234,6 +236,24 @@ analyticsRouter.get([path, path + "/export"], requireAuthentication, requireOrga
       ${delegated ? sql`'{"captures":0,"recipients":0}'::jsonb` : sql`(SELECT to_jsonb(c) FROM campaign_capture c)`} AS marketing
   `);
   const report = result.rows[0]!;
+  // Keep the basic report shape for existing clients while withholding restricted metrics.
+  const redact = (rows: unknown, keys: string[]) => (rows as Record<string, unknown>[]).map((row) => {
+    const safe = { ...row };
+    for (const key of keys) if (key in safe) safe[key] = 0;
+    return safe;
+  });
+  const monetary = ["bookedValueCents", "completedValueCents", "outstandingCents", "receivedCents", "refundedCents",
+    "voucherAppliedCents", "voucherRestoredCents", "estimatedNoShowFeesCents", "giftSaleReceivedCents", "noShowReceivedCents"];
+  const capacity = ["reservedMinutes", "completedServiceMinutes", "availableMinutes", "capacityMinutes", "occupiedMinutes", "utilization"];
+  const hidden = [...(revenueAnalytics === "upgrade" ? monetary : []), ...(utilizationAnalytics === "upgrade" ? capacity : [])];
+  if (hidden.length) {
+    report.locations = redact(report.locations, hidden);
+    report.staffByLocation = redact(report.staffByLocation, hidden);
+    report.staff = redact(report.staff, hidden);
+    report.services = redact(report.services, hidden);
+  }
+  if (customerAnalytics === "upgrade") report.customers = { new: 0, repeat: 0 };
+  if (marketingAnalytics === "upgrade") report.marketing = { captures: 0, recipients: 0 };
   if (selectedIds && Array.isArray(report.locations) && report.locations.length !== selectedIds.length) throw new HttpError(404, "Standort nicht gefunden.");
   if (exporting) {
     const rows = report.locations as Array<{

@@ -1,3 +1,4 @@
+import { TariffFeature, TariffLock, useWorkspaceTariff } from '@/components/tariff-lock';
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { customFetch, type BusinessWorkspace, type OrganizationAnalytics } from '@workspace/api-client-react';
@@ -41,6 +42,8 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
     },
   });
   const data = report.data;
+  const tariff = useWorkspaceTariff();
+  const revenueLocked = tariff?.entitlements.revenueAnalytics === 'upgrade';
   const limitedToOneLocation = data?.multiLocationAnalytics === 'upgrade';
   const total = (key: keyof Omit<LocationMetrics, 'id' | 'name'>) =>
     data?.locations.reduce((sum, location) => sum + location[key], 0) ?? 0;
@@ -91,10 +94,17 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
       <FormStatus error={valid ? report.error ? errorText(report.error) : null : 'Wähle einen Zeitraum von höchstens 366 Tagen.'} />
       {valid && (!comparing || compared.length > 0) && report.isPending && <p role="status" className="mt-4">Bericht wird geladen …</p>}
       {report.isError && <button type="button" className="underline" onClick={() => report.refetch()}>Bericht erneut laden</button>}
-      {data?.advancedExports === 'included' && <button type="button" className="mt-3 underline"
+      <div className="mt-3 space-y-2">
+        <TariffFeature feature="multiLocationAnalytics" label="Standorte vergleichen" />
+        <TariffFeature feature="utilizationAnalytics" label="Auslastungsanalysen" />
+        <TariffFeature feature="advancedExports" label="Erweiterte Berichts-Exporte" />
+        <TariffFeature feature="customerAnalytics" label="Erweiterte Kundenanalysen" />
+        {revenueLocked && <TariffLock feature="revenueAnalytics" label="Umsatzberichte" />}
+      </div>
+      {data?.advancedExports === 'included' && !revenueLocked && <button type="button" className="mt-3 underline"
         disabled={download.isPending || report.isFetching} onClick={() => download.mutate()}>Standortbericht als CSV herunterladen</button>}
       <FormStatus error={download.error ? errorText(download.error) : null} />
-      {data && <dl className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
+      {data && !revenueLocked && <dl className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div><dt>Termine</dt><dd className="font-semibold">{number.format(total('bookings'))}</dd></div>
         <div><dt>Abgeschlossen</dt><dd className="font-semibold">{number.format(total('completed'))}</dd></div>
         <div><dt>Buchungswert</dt><dd className="font-semibold">{formatCents(total('bookedValueCents'))}</dd></div>
@@ -105,7 +115,7 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
       </dl>}
     </Panel>
     {data && <>
-      <Panel title={comparing ? "Filialvergleich · Auswahl" : filters.locationId ? "Einzelstandort" : limitedToOneLocation ? "Einzelstandort" : "Standorte · Gesamtbetrieb"}>
+      {!revenueLocked && <Panel title={comparing ? "Filialvergleich · Auswahl" : filters.locationId ? "Einzelstandort" : limitedToOneLocation ? "Einzelstandort" : "Standorte · Gesamtbetrieb"}>
         {data.locations.length === 0 ? <p>Es sind noch keine Standorte eingerichtet.</p> : <div className="overflow-x-auto">
           <table className="w-full text-left text-sm whitespace-nowrap">
             <thead><tr className="border-b border-border">
@@ -123,9 +133,9 @@ export function BusinessAnalytics({ workspace }: { workspace: BusinessWorkspace 
             </tr>)}</tbody>
           </table>
         </div>}
-      </Panel>
+      </Panel>}
       <Panel title="Mitarbeitende">
-        {data.staffAnalytics === 'upgrade' ? <p>Die Mitarbeitendenauswertung ist ab Professional verfügbar.</p>
+        {data.staffAnalytics === 'upgrade' ? <TariffLock feature="staffAnalytics" label="Mitarbeitendenauswertung" />
           : data.staffByLocation?.length ? <>
             <p className="mb-3 text-sm text-muted-foreground">Bei Teamterminen zählt pro Person höchstens ein Abschluss. Werte und Zahlungen werden anteilig nach Leistungspositionen zugeordnet.</p>
             <div className="overflow-x-auto"><table className="w-full whitespace-nowrap text-left text-sm">

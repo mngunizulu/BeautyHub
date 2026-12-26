@@ -1,3 +1,6 @@
+import { saasSubscriptions, tariffCatalog } from "@workspace/db";
+import { defaultTariffs } from "../services/tariff-catalog";
+import { loadTariffAccess, requireSaasFeature, saasEntitlements } from "../services/saas-entitlements";
 import { publicLocation } from "../services/marketplace-visibility";
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
@@ -19,7 +22,7 @@ packagesRouter.get(business, async (req, res) => {
     .orderBy(asc(servicePackages.name), asc(servicePackages.id)));
 });
 
-packagesRouter.post(business, async (req, res) => {
+packagesRouter.post(business, requireSaasFeature("packageSales"), async (req, res) => {
   const data = input(z.strictObject({
     kind: z.enum(["package", "membership"]).default("package"),
     name: z.string().trim().min(1).max(120), serviceId: z.uuid(), visits: z.number().int().min(2).max(50),
@@ -34,7 +37,7 @@ packagesRouter.post(business, async (req, res) => {
   res.status(201).json(offer);
 });
 
-packagesRouter.put(business + "/:id", async (req, res) => {
+packagesRouter.put(business + "/:id", requireSaasFeature("packageSales"), async (req, res) => {
   const { active } = input(z.strictObject({ active: z.boolean() }), req.body);
   const [offer] = await db.update(servicePackages).set({ active })
     .where(and(eq(servicePackages.organizationId, tenantId(req)), eq(servicePackages.id, uuid(req.params.id)))).returning();
@@ -52,14 +55,19 @@ packagesRouter.get(account, async (req, res) => {
     .where(eq(customerPackages.userId, req.identity!.id)).orderBy(desc(customerPackages.purchasedAt)));
 });
 
-function publicPackageOffers(slug?: string) {
-  return db.select({ id: servicePackages.id, kind: servicePackages.kind, name: servicePackages.name, service: services.name, business: organizations.name,
-    visits: servicePackages.visits, priceCents: servicePackages.priceCents, validDays: servicePackages.validDays })
+async function publicPackageOffers(slug?: string) {
+  const rows = await db.select({ id: servicePackages.id, kind: servicePackages.kind, name: servicePackages.name, service: services.name, business: organizations.name,
+    visits: servicePackages.visits, priceCents: servicePackages.priceCents, validDays: servicePackages.validDays,
+    subscription: saasSubscriptions, pending: organizations.firstPaymentPending, demo: organizations.demoAccessEndsAt, catalog: tariffCatalog.published })
     .from(servicePackages).innerJoin(services, eq(services.id, servicePackages.serviceId))
     .innerJoin(locations, eq(locations.id, services.locationId))
     .innerJoin(organizations, eq(organizations.id, servicePackages.organizationId))
+    .leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
+    .leftJoin(tariffCatalog, eq(tariffCatalog.id, 1))
     .where(and(catalogScope, slug ? eq(locations.slug, slug) : undefined))
     .orderBy(asc(organizations.name), asc(servicePackages.name), asc(servicePackages.id));
+  return rows.flatMap(({ subscription, pending, demo, catalog, ...row }) =>
+    saasEntitlements(false, subscription, demo, catalog ?? defaultTariffs, pending).packageSales === "upgrade" ? [] : [row]);
 }
 packagesRouter.get(account + "/offers", async (_req, res) => {
   res.json(await publicPackageOffers());
@@ -92,7 +100,7 @@ packagesRouter.post(account + "/offers/:id", requireAccountDomain("consumer"), a
     if (!offer) throw new HttpError(404, "Paket nicht verfügbar.");
     const [business] = await tx.select({ suspendedAt: organizations.suspendedAt }).from(organizations)
       .where(eq(organizations.id, offer.organizationId)).for("share");
-    if (!business || business.suspendedAt) throw new HttpError(404, "Paket nicht verfügbar.");
+    if (!business || business.suspendedAt || (await loadTariffAccess(offer.organizationId, tx)).entitlements.packageSales === "upgrade") throw new HttpError(404, "Paket nicht verfügbar.");
     if (offer.priceCents !== expectedPriceCents) throw new HttpError(409, "Der Paketpreis hat sich geändert.");
     if (offer.kind === "membership") {
       const [current] = await tx.select({ id: customerPackages.id }).from(customerPackages)

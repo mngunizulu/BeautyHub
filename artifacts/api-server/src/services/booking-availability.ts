@@ -1,3 +1,4 @@
+import { loadTariffAccess } from "./saas-entitlements";
 import { and, eq, gte, gt, inArray, lt, lte, ne, sql } from "drizzle-orm";
 import {
   bookingBlocks, bookingResources, bookingResourceReservations, bookingServiceResources, employees, bookingStaffReservations, type BookingLine,
@@ -73,9 +74,14 @@ export async function availability(
   const assignments = await tx.select().from(employeeServices)
     .where(and(inArray(employeeServices.employeeId, staff.map((entry) => entry.id)), inArray(employeeServices.serviceId, serviceIds)));
   if (!assignments.length) return empty("no_assignment");
-  const overrides = location.differentialPricing ? await tx.select().from(professionalPrices).where(and(
+  const pricingRights = location.differentialPricing || staff.some((employee) => employee.workingHours.length === 0) ? (await loadTariffAccess(location.organizationId, tx)).entitlements : null;
+  const storedOverrides = location.differentialPricing && pricingRights && (pricingRights.professionalPrices !== "upgrade" || pricingRights.professionalDurations !== "upgrade") ? await tx.select().from(professionalPrices).where(and(
     inArray(professionalPrices.employeeId, staff.map(({ id }) => id)), inArray(professionalPrices.serviceId, serviceIds),
   )) : [];
+  const overrides = storedOverrides.map((row) => ({ ...row,
+    priceCents: pricingRights?.professionalPrices === "upgrade" ? null : row.priceCents,
+    durationMinutes: pricingRights?.professionalDurations === "upgrade" ? null : row.durationMinutes,
+  }));
   const dayMinutes = options?.dayMinutes?.() ?? localDayMinutes(date, location.timezone);
   if (!dayMinutes.length) return empty("closed");
   const rangeStart = new Date(dayMinutes[0]!.instant);
@@ -123,7 +129,8 @@ export async function availability(
       }));
       Object.assign(exact, summarizeQuote(exact.items));
     }
-    const schedule = employee.workingHours.find((entry) => entry.weekday === weekday);
+    const schedule = employee.workingHours.find((entry) => entry.weekday === weekday)
+      ?? (employee.workingHours.length === 0 && pricingRights?.individualHours === "upgrade" ? { opens, closes } : undefined);
     if (!schedule) continue;
     const eligible = new Set(assignments.filter((entry) => entry.employeeId === employee.id).map((entry) => entry.serviceId));
     if (!eligible.size) continue;

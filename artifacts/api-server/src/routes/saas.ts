@@ -1,3 +1,4 @@
+import { emailQuotaView } from "../services/email-quota";
 import { publishedTariffs, tariffCodes } from "../services/tariff-catalog";
 import { Router, type IRouter } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -12,7 +13,7 @@ import { applyDueSaasDowngrade, canAddSaasLocation, clearPendingSaasDowngrade, e
 import { beginTestRenewalRecovery, finishTestRenewalRecovery, recoverySessionId } from "../services/business-test-renewal-recovery";
 import { localTestRenewalsEnabled, stopLocalTestRenewals } from "../services/business-test-renewal";
 import { businessTestRenewals } from "@workspace/db";
-import { saasEntitlements } from "../services/saas-entitlements";
+import { saasEntitlements, workspaceTariffAccess } from "../services/saas-entitlements";
 
 export const saasRouter: IRouter = Router();
 const business = "/organizations/:organizationId/saas";
@@ -30,6 +31,13 @@ saasRouter.get("/business-plans", async (_req, res) => {
   })));
 });
 
+saasRouter.get("/organizations/:organizationId/tariff-access", requireAuthentication, requireOrganization, async (req, res) => {
+  res.set("Cache-Control", "no-store").json(await workspaceTariffAccess(tenantId(req)));
+});
+saasRouter.get("/organizations/:organizationId/email-quota", requireAuthentication, requireOrganization,
+  allowRoles("owner", "manager"), async (req, res) => {
+    res.set("Cache-Control", "no-store").json(await emailQuotaView(tenantId(req)));
+  });
 saasRouter.use(business, requireAuthentication, requireOrganization, allowRoles("owner"));
 saasRouter.get(business, async (req, res) => {
   const organizationId = tenantId(req);
@@ -40,7 +48,8 @@ saasRouter.get(business, async (req, res) => {
       .where(eq(organizations.id, organizationId));
     const current = entry?.current ? effectiveSaasSubscription(entry.current) : null;
     const demoAccessEndsAt = !entry?.firstPaymentPending && entry?.demoAccessEndsAt && entry.demoAccessEndsAt > new Date() ? entry.demoAccessEndsAt : null;
-    const entitlements = saasEntitlements(entry?.keepsLegacyFeatures ?? false, current, demoAccessEndsAt);
+    const catalog = await publishedTariffs(tx);
+    const entitlements = saasEntitlements(entry?.keepsLegacyFeatures ?? false, current, demoAccessEndsAt, catalog, entry?.firstPaymentPending);
     const activeLocations = await tx.select({ id: locations.id, name: locations.name, city: locations.city, newBookingsBlockedAt: locations.newBookingsBlockedAt }).from(locations)
       .where(and(eq(locations.organizationId, organizationId), locationWithinSaasPlan())).orderBy(asc(locations.name), asc(locations.id));
     const history = await tx.select().from(saasChanges).where(eq(saasChanges.organizationId, organizationId))
@@ -56,10 +65,9 @@ saasRouter.get(business, async (req, res) => {
       ? canAddSaasLocation(subscription.state, locationCount, locationLimit) && (!current?.pendingPlanCode ||
           activeLocations.filter(({ newBookingsBlockedAt }) => !newBookingsBlockedAt).length < (plans.find(({ code }) => code === current.pendingPlanCode)?.locationLimit ?? 0))
       : true;
-    return { renewalRecoveryEnabled: localTestRenewalsEnabled(), current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans, renewal };
+    return { renewalRecoveryEnabled: localTestRenewalsEnabled(), current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans: plans.map((plan) => ({ ...plan, ...catalog[plan.code] })), renewal };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
-  const catalog = await publishedTariffs();
-  res.json({ ...view, plans: view.plans.map((plan) => ({ ...plan, ...catalog[plan.code] })), currency: "EUR" });
+  res.json({ ...view, currency: "EUR" });
 });
 
 const recoveryLimit = rateLimit({ windowMs: 3600000, limit: 20, keyGenerator: (req) => req.identity!.id });

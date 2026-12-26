@@ -1,3 +1,4 @@
+import { TariffFeature } from '@/components/tariff-lock';
 import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
@@ -55,7 +56,7 @@ export function PosVouchers({ organizationId, locations }: { organizationId: str
   return <Panel title="Gutscheine">
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer underline">Gutscheine verwalten</summary>
-      <fieldset className="mt-3 space-y-2" disabled={issue.isPending || issueGift.isPending}>
+      <TariffFeature feature="voucherIssuance" label="Gutscheine ausstellen"><fieldset className="mt-3 space-y-2" disabled={issue.isPending || issueGift.isPending}>
         <Field id="issue-voucher-code" label="Neuer Gutscheincode">
           <input id="issue-voucher-code" className={inputCls} maxLength={32} value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} />
         </Field>
@@ -67,7 +68,7 @@ export function PosVouchers({ organizationId, locations }: { organizationId: str
         <PrimaryButton type="button" variant="ghost" testId="issue-gift-voucher" pending={issueGift.isPending}
           disabled={cents <= 0 || cents > 100000} onClick={() => issueGift.mutate()}>Geschenkgutschein erstellen</PrimaryButton>
         <p className="text-sm">Geschenkcodes sind übertragbar und einmalig bei einem Einkauf über dem Gutscheinwert einlösbar.</p>
-      </fieldset>
+      </fieldset></TariffFeature>
       {issueGift.data && <p role="status">Geschenkcode · <code className="break-all select-all">{issueGift.data.code}</code></p>}
       <FormStatus error={issue.error || issueGift.error || vouchers.error ? errorText(issue.error ?? issueGift.error ?? vouchers.error) : null} />
       {!!vouchers.data?.length && <ul className="mt-3 space-y-1 text-sm">

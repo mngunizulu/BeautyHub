@@ -1,3 +1,4 @@
+import { assertTariffAccess, loadTariffAccess } from "../services/saas-entitlements";
 import { Router, type IRouter } from "express";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod/v4";
@@ -40,6 +41,10 @@ professionalPricingRouter.put(route, async (req, res) => {
   if (!body.allowProfessionalChoice && !body.allowAnyProfessional) throw new HttpError(400, "Aktiviere mindestens eine Auswahlmöglichkeit.");
   await db.transaction(async (tx) => {
     const location = await locationFor(tx, uuid(req.params.locationId), tenantId(req), true);
+    if (body.differentialPricing && !location.differentialPricing) {
+      const { entitlements } = await loadTariffAccess(location.organizationId, tx);
+      if (entitlements.professionalPrices === "upgrade") assertTariffAccess(entitlements, "professionalDurations");
+    }
     await tx.update(locations).set(body).where(eq(locations.id, location.id));
   });
   res.status(204).end();
@@ -69,6 +74,8 @@ professionalPricingRouter.put(`${route}/overrides`, async (req, res) => {
   }), req.body);
   await db.transaction(async (tx) => {
     const location = await locationFor(tx, uuid(req.params.locationId), tenantId(req), true);
+    const { entitlements } = await loadTariffAccess(location.organizationId, tx);
+
     const [eligible] = await tx.select({ id: employeeServices.employeeId }).from(employeeServices)
       .innerJoin(employees, eq(employees.id, employeeServices.employeeId)).innerJoin(services, eq(services.id, employeeServices.serviceId))
       .where(and(eq(employeeServices.employeeId, data.employeeId), eq(employeeServices.serviceId, data.serviceId),
@@ -80,9 +87,13 @@ professionalPricingRouter.put(`${route}/overrides`, async (req, res) => {
         .where(and(eq(serviceVariants.id, data.variantId), eq(serviceVariants.serviceId, data.serviceId), eq(serviceVariants.archived, false)));
       if (!variant) throw new HttpError(404, "Variante nicht gefunden.");
     }
-    await tx.delete(professionalPrices).where(and(eq(professionalPrices.employeeId, data.employeeId),
+    const scope = and(eq(professionalPrices.employeeId, data.employeeId),
       eq(professionalPrices.serviceId, data.serviceId), data.variantId
-        ? eq(professionalPrices.variantId, data.variantId) : isNull(professionalPrices.variantId)));
+        ? eq(professionalPrices.variantId, data.variantId) : isNull(professionalPrices.variantId));
+    const [existing] = await tx.select().from(professionalPrices).where(scope);
+    if (data.priceCents !== (existing?.priceCents ?? null)) assertTariffAccess(entitlements, "professionalPrices");
+    if (data.durationMinutes !== (existing?.durationMinutes ?? null)) assertTariffAccess(entitlements, "professionalDurations");
+    await tx.delete(professionalPrices).where(scope);
     if (data.priceCents !== null || data.durationMinutes !== null) await tx.insert(professionalPrices).values(data);
   });
   res.status(204).end();

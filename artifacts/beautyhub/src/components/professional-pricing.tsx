@@ -1,3 +1,4 @@
+import { TariffFeature, useWorkspaceTariff } from '@/components/tariff-lock';
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BusinessWorkspace } from '@workspace/api-client-react';
@@ -26,6 +27,9 @@ export function ProfessionalPricingSettings({ workspace }: { workspace: Business
 function LocationPricing({ workspace, locationId }: { workspace: BusinessWorkspace; locationId: string }) {
   const path = `/api/organizations/${workspace.id}/locations/${locationId}/professional-pricing`;
   const qc = useQueryClient();
+  const tariff = useWorkspaceTariff();
+  const canPrice = tariff?.entitlements.professionalPrices !== "upgrade";
+  const canDuration = tariff?.entitlements.professionalDurations !== "upgrade";
   const list = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<Settings>(path, signal) });
   const [employeeId, setEmployeeId] = useState('');
   const [serviceId, setServiceId] = useState('');
@@ -45,9 +49,11 @@ function LocationPricing({ workspace, locationId }: { workspace: BusinessWorkspa
   return <div className="mt-4 space-y-5">
     <form className="space-y-2" key={list.dataUpdatedAt} onSubmit={(event) => {
       const data = form(event);
-      save.mutate({ part: '', data: { differentialPricing: data.has('differential'), allowProfessionalChoice: data.has('individual'), allowAnyProfessional: data.has('any') } });
+      save.mutate({ part: '', data: { differentialPricing: canPrice || canDuration ? data.has('differential') : settings.differentialPricing, allowProfessionalChoice: data.has('individual'), allowAnyProfessional: data.has('any') } });
     }}>
-      <label className="flex gap-2"><input type="checkbox" name="differential" defaultChecked={settings.differentialPricing} /> Individuelle Preise und Dauer anwenden</label>
+      <TariffFeature feature="professionalPrices" label="Individuelle Fachkraftpreise" />
+      <TariffFeature feature="professionalDurations" label="Individuelle Dauer je Fachkraft" />
+      {(canPrice || canDuration) && <label className="flex gap-2"><input type="checkbox" name="differential" defaultChecked={settings.differentialPricing} /> Individuelle Preise und Dauer anwenden</label>}
       <label className="flex gap-2"><input type="checkbox" name="individual" defaultChecked={settings.allowProfessionalChoice} /> Auswahl einer bestimmten Fachkraft erlauben</label>
       <label className="flex gap-2"><input type="checkbox" name="any" defaultChecked={settings.allowAnyProfessional} /> Automatische Zuteilung anbieten</label>
       <PrimaryButton testId="save-professional-options" disabled={save.isPending}>Auswahl speichern</PrimaryButton>
@@ -85,15 +91,15 @@ function LocationPricing({ workspace, locationId }: { workspace: BusinessWorkspa
         <form className="space-y-2" key={`${employeeId}/${serviceId}/${variantId}/${list.dataUpdatedAt}`} onSubmit={(event) => {
           const data = form(event);
           save.mutate({ part: '/overrides', data: { employeeId, serviceId, variantId: variantId || null,
-            priceCents: data.get('price') === '' ? null : Math.round(Number(data.get('price')) * 100),
-            durationMinutes: data.get('duration') === '' ? null : Number(data.get('duration')) } });
+            priceCents: !canPrice ? price?.priceCents ?? null : data.get('price') === '' ? null : Math.round(Number(data.get('price')) * 100),
+            durationMinutes: !canDuration ? price?.durationMinutes ?? null : data.get('duration') === '' ? null : Number(data.get('duration')) } });
         }}>
-          <label className="grid gap-1">Preis in EUR<input className={inputCls} type="number" name="price" min={0} max={100000} step={0.01}
-            defaultValue={price?.priceCents == null ? '' : price.priceCents / 100} /></label>
-          <label className="grid gap-1">Dauer in Minuten<input className={inputCls} type="number" name="duration" min={1} max={720} step={1}
-            defaultValue={price?.durationMinutes ?? ''} /></label>
+          {canPrice && <label className="grid gap-1">Preis in EUR<input className={inputCls} type="number" name="price" min={0} max={100000} step={0.01}
+            defaultValue={price?.priceCents == null ? '' : price.priceCents / 100} /></label>}
+          {canDuration && <label className="grid gap-1">Dauer in Minuten<input className={inputCls} type="number" name="duration" min={1} max={720} step={1}
+            defaultValue={price?.durationMinutes ?? ''} /></label>}
           <p className="text-sm text-muted-foreground">Leere Felder verwenden den Standardwert der ausgewählten Leistung oder Variante.</p>
-          <PrimaryButton testId="save-professional-override" disabled={save.isPending}>Preis und Dauer speichern</PrimaryButton>
+          <PrimaryButton testId="save-professional-override" disabled={save.isPending || (!canPrice && !canDuration)}>Preis und Dauer speichern</PrimaryButton>
         </form>
       </>}
     </>}

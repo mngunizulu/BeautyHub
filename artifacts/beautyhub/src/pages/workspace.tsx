@@ -1,3 +1,5 @@
+import { EmailQuotaPanel } from '@/components/email-quota';
+import { TariffFeature, TariffProvider, type WorkspaceTariff } from '@/components/tariff-lock';
 import { useQuery } from "@tanstack/react-query";
 import { getBookingData } from "@/lib/booking";
 import { useLanguage } from '@/lib/language';
@@ -66,6 +68,9 @@ export default function WorkspacePage() {
     queryFn: ({ signal }) => getBookingData<{ pending: boolean; applicationId?: string; paymentStatus?: string; plan?: string }>(onboardingPath, signal),
     refetchInterval: (entry) => entry.state.data?.pending ? 5000 : false });
 
+  const tariffPath = '/api/organizations/' + organizationId + '/tariff-access';
+  const tariff = useQuery({ queryKey: [tariffPath], enabled: !!ws,
+    queryFn: ({ signal }) => getBookingData<WorkspaceTariff>(tariffPath, signal), refetchOnWindowFocus: 'always' });
   const grantsPath = '/api/organizations/' + organizationId + '/staff-permissions/me';
   const grants = useQuery({ queryKey: [grantsPath], enabled: ws?.role === 'employee',
     queryFn: ({ signal }) => getBookingData<ReportGrant[]>(grantsPath, signal) });
@@ -98,6 +103,7 @@ export default function WorkspacePage() {
   const go = (k: SectionKey) => navigate(`/unternehmen/${ws.id}?bereich=${k}`, { replace: true });
 
   return (
+    <TariffProvider value={{ tariff: tariff.data, organizationId, owner: perms.isOwner }}>
     <div className="mx-auto max-w-7xl px-5 pt-8">
       <Link href="/unternehmen" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary" data-testid="link-back-organizations"><ArrowLeft className="h-4 w-4" />Meine Betriebe</Link>
       <header className="mt-4 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
@@ -131,26 +137,27 @@ export default function WorkspacePage() {
           </ul>
         </nav>
         <div key={section} className="min-w-0 rise">
+          {tariff.isError && <button type="button" className="underline" onClick={() => tariff.refetch()}>Tarifrechte erneut laden</button>}
           {section === 'einrichtung' && <Onboarding ws={ws} perms={perms} onFinish={() => go('uebersicht')} />}
           {section === 'uebersicht' && <Overview ws={ws} perms={perms} go={go} />}
           {section === 'profil' && <ProfileSection ws={ws} perms={perms} />}
           {section === 'standorte' && <div className="space-y-6"><LocationsSection ws={ws} perms={perms} /><PublicationPanel ws={ws} perms={perms} />{perms.canEdit && <Link className="underline" href={`/unternehmen/${ws.id}?bereich=galerie`}>Galerie öffnen</Link>}</div>}
           {section === 'galerie' && perms.canEdit && <GalleryPanel ws={ws} />}
           {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={perms.canEdit ? ws : { ...ws, locations: ws.locations.filter(({ id }) => readable.has(id)) }} />}
-          {section === 'marketing' && <div className="space-y-6"><MarketingCampaigns organizationId={ws.id} /><LoyaltySettings key={'loyalty-' + ws.id} organizationId={ws.id} /><BusinessBookingBundles key={'bundles-' + ws.id} workspace={ws} /><BusinessPackages key={'packages-' + ws.id} organizationId={ws.id} services={ws.services} /><BusinessReviews key={ws.id} organizationId={ws.id} /></div>}
+          {section === 'marketing' && <div className="space-y-6"><EmailQuotaPanel organizationId={ws.id} /><TariffFeature feature="marketingCampaigns" label="Marketingkampagnen"><MarketingCampaigns organizationId={ws.id} /></TariffFeature><TariffFeature feature="loyaltyProgram" label="Treueprogramm"><LoyaltySettings organizationId={ws.id} /></TariffFeature><TariffFeature feature="bundleSales" label="Mehrleistungs-Pakete"><BusinessBookingBundles workspace={ws} /></TariffFeature><TariffFeature feature="packageSales" label="Leistungspakete mit Nutzungsguthaben"><BusinessPackages organizationId={ws.id} services={ws.services} /></TariffFeature><TariffFeature feature="reviews" label="Bewertungsverwaltung"><BusinessReviews organizationId={ws.id} /></TariffFeature></div>}
           {section === 'kunden' && (perms.canEdit
             ? <div className="space-y-6"><CustomerBookingBlocks organizationId={ws.id} />
               <PrivateCrm organizationId={ws.id} locations={perms.isOwner ? ws.locations : undefined} /></div>
             : <div className="space-y-6"><BranchCrm organizationId={ws.id} hideForbidden={allowed('crm.edit').size > 0} />
               {allowed('crm.edit').size > 0 && <DelegatedContacts organizationId={ws.id} />}</div>)}
-          {section === 'team' && <div className="space-y-6"><StaffSection ws={ws} perms={perms} />{perms.isOwner && <><CrmLocationAccess workspace={ws} /><StaffPermissions workspace={ws} /><BusinessAudit workspace={ws} /></>}{perms.canEdit && <StaffOperations workspace={ws} />}</div>}
+          {section === 'team' && <div className="space-y-6"><StaffSection ws={ws} perms={perms} />{perms.isOwner && <><TariffFeature feature="staffCrmDelegation" label="Delegierter CRM-Zugriff"><CrmLocationAccess workspace={ws} /></TariffFeature><TariffFeature feature="staffPermissions" label="Individuelle Mitarbeitendenrechte"><StaffPermissions workspace={ws} /></TariffFeature><BusinessAudit workspace={ws} /></>}{perms.canEdit && <StaffOperations workspace={ws} />}</div>}
           {section === 'leistungen' && <div className="space-y-4">
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Preise und Dauer pro Fachkraft festlegen</Link>}
             <ServicesSection ws={ws} perms={perms} editableLocations={allowed('services.edit')} />
           </div>}
           {section === 'fachkraftpreise' && perms.canEdit && <ProfessionalPricingSettings workspace={ws} />}
           {section === 'zeiten' && <LocationPartSection ws={ws} perms={perms} part="hours" title="Öffnungszeiten" kicker="Pro Standort" />}
-          {section === 'lager' && <LocationInventory workspace={ws} />}
+          {section === 'lager' && <TariffFeature feature="inventory" label="Lagerbestand und Warenbewegungen"><LocationInventory workspace={ws} /></TariffFeature>}
           {section === 'kalender' && <BusinessCalendar workspace={perms.canEdit ? ws : { ...ws, locations: ws.locations.filter(({ id }) => statusLocations.has(id) || paymentLocations.has(id)) }}
             statusLocations={statusLocations} paymentLocations={paymentLocations} />}
           {section === 'buchung' && <div className="space-y-6">
@@ -159,10 +166,11 @@ export default function WorkspacePage() {
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Fachkraftpreise öffnen</Link>}
           </div>}
           {section === 'storno' && <PolicySection ws={ws} perms={perms} />}
-          {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.isOwner && <BusinessSaasPlan key={ws.id} organizationId={ws.id} />}</div>}
+          {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.canEdit && <EmailQuotaPanel organizationId={ws.id} />}{perms.isOwner && <BusinessSaasPlan key={ws.id} organizationId={ws.id} />}</div>}
         </div>
       </div>
     </div>
+    </TariffProvider>
   );
 }
 

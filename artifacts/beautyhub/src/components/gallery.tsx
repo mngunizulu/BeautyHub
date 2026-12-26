@@ -98,9 +98,9 @@ function GalleryEditor({ organizationId, locationId, slug }: { organizationId: s
   return (
     <div className="mt-4 space-y-4">
       <div className="space-y-1 text-sm text-muted-foreground">
-        <p>Bis zu 10 Fotos pro Standort. Wähle unten bis zu vier Fotos für die öffentliche Galerie aus.</p>
+        <p>Bis zu 6 Fotos pro Standort. Wähle unten bis zu vier Fotos für die öffentliche Galerie aus.</p>
         <p>JPEG, PNG oder WebP bis 3 MiB. Mindestens 640 × 360, höchstens 3840 × 3840 Pixel. Für Titelbilder empfehlen wir 1280 × 720 Pixel (16:9).</p>
-        {gallery.data && <p>{photos.length} von 10 Fotos</p>}
+        {gallery.data && <p>{photos.length} von 6 Fotos</p>}
       </div>
       <form onSubmit={submit} className="grid gap-3">
         <Field id="gallery-photo" label="Foto">
@@ -109,7 +109,7 @@ function GalleryEditor({ organizationId, locationId, slug }: { organizationId: s
         <Field id="gallery-alt" label="Bildbeschreibung">
           <input id="gallery-alt" name="alt" maxLength={160} className={inputCls} required />
         </Field>
-        <div><PrimaryButton testId="upload-gallery-photo" pending={upload.isPending} disabled={pending || !gallery.data || photos.length >= 10}>Foto hochladen</PrimaryButton></div>
+        <div><PrimaryButton testId="upload-gallery-photo" pending={upload.isPending} disabled={pending || !gallery.data || photos.length >= 6}>Foto hochladen</PrimaryButton></div>
       </form>
       <FormStatus error={validation ?? (error ? errorText(error) : null)} success={assign.isSuccess ? "Bildzuordnung gespeichert." : null} />
       {gallery.isPending && <p role="status">Fotos werden geladen …</p>}

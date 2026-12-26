@@ -1,41 +1,91 @@
-import { eq } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 import type { RequestHandler } from "express";
-import { db, organizations, saasSubscriptions } from "@workspace/db";
+import { db, employees, locations, organizations, saasPlans, saasSubscriptions, tariffCatalog, type TariffConfiguration } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { tenantId } from "../lib/input";
-import { effectiveSaasState, effectiveSaasSubscription } from "./saas-subscriptions";
+import { effectiveSaasState, effectiveSaasSubscription, locationWithinSaasPlan } from "./saas-subscriptions";
+import { defaultTariffs, tariffCodes, tariffFeatures } from "./tariff-catalog";
+import type { BookingTransaction } from "./booking-quote";
 
-const _featureNames = ["marketingCampaigns", "loyaltyProgram", "staffAnalytics", "advancedExports", "multiLocationAnalytics", "staffCrmDelegation", "advancedCrmFilters"] as const;
-type Feature = typeof _featureNames[number];
+export type TariffFeature = typeof tariffFeatures[number][0];
+type Access = "included" | "legacy" | "upgrade";
 type Subscription = typeof saasSubscriptions.$inferSelect;
+const legacyFeatures = new Set<TariffFeature>(["marketingCampaigns", "loyaltyProgram", "staffAnalytics", "multiLocationAnalytics", "advancedCrmFilters"]);
 
-export function saasEntitlements(keepsLegacyFeatures: boolean, subscription: Subscription | null, demoAccessEndsAt?: Date | null) {
-  subscription = subscription ? effectiveSaasSubscription(subscription) : null;
-  const state = subscription ? effectiveSaasState(subscription) : null;
-  const included = Boolean(demoAccessEndsAt && demoAccessEndsAt > new Date()) || (state === "active" || state === "trial")
-    && (subscription?.planCode === "professional" || subscription?.planCode === "business_pro" || subscription?.planCode === "enterprise");
-  return featureAccess(included, keepsLegacyFeatures);
+function effectiveCode(subscription: Subscription | null, demoAccessEndsAt?: Date | null, pending = false) {
+  if (pending) return null;
+  if (demoAccessEndsAt && demoAccessEndsAt > new Date()) return "business_pro";
+  const current = subscription ? effectiveSaasSubscription(subscription) : null;
+  return current && ["active", "trial"].includes(effectiveSaasState(current))
+    ? tariffCodes.find((code) => code === current.planCode) ?? null : null;
 }
 
-export function featureAccess(included: boolean, keepsLegacyFeatures = false) {
-  const access = included ? "included" : keepsLegacyFeatures ? "legacy" : "upgrade";
-  return { marketingCampaigns: access, loyaltyProgram: access, staffAnalytics: access, advancedExports: included ? "included" : "upgrade", multiLocationAnalytics: access, advancedCrmFilters: access, staffCrmDelegation: included ? "included" : "upgrade" } as const;
+export function saasEntitlements(legacy: boolean, subscription: Subscription | null,
+  demoAccessEndsAt?: Date | null, catalog = defaultTariffs, pending = false) {
+  const code = effectiveCode(subscription, demoAccessEndsAt, pending);
+  const enabled = new Set(code ? catalog[code].enabled : []);
+  return Object.fromEntries(tariffFeatures.map(([id, , , minimum]) => [
+    id, minimum === 0 || enabled.has(id) ? "included" : !pending && legacy && legacyFeatures.has(id) ? "legacy" : "upgrade",
+  ])) as Record<TariffFeature, Access>;
+}
+
+export async function loadTariffAccess(organizationId: string, database: Pick<BookingTransaction, "select"> = db) {
+  const [entry] = await database.select({
+    legacy: organizations.keepsLegacyFeatures, pending: organizations.firstPaymentPending, demo: organizations.demoAccessEndsAt,
+    subscription: saasSubscriptions, contractLocationLimit: organizations.contractLocationLimit, published: tariffCatalog.published,
+  }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
+    .leftJoin(tariffCatalog, eq(tariffCatalog.id, 1)).where(eq(organizations.id, organizationId));
+  const catalog: TariffConfiguration = entry?.published ?? defaultTariffs;
+  const code = effectiveCode(entry?.subscription ?? null, entry?.demo, entry?.pending);
+  const subscription = entry?.subscription ? effectiveSaasSubscription(entry.subscription) : null;
+  const locationCode = tariffCodes.find((plan) => plan === subscription?.planCode);
+  return { catalog, code, periodEndsAt: subscription?.periodEndsAt, locationCode, contractLocationLimit: entry?.subscription?.planCode === locationCode ? entry?.contractLocationLimit : null, entitlements: saasEntitlements(entry?.legacy ?? false,
+    entry?.subscription ?? null, entry?.demo, catalog, entry?.pending) };
 }
 
 export async function loadSaasEntitlements(organizationId: string) {
-  const [entry] = await db.select({
-    keepsLegacyFeatures: organizations.keepsLegacyFeatures, firstPaymentPending: organizations.firstPaymentPending, demoAccessEndsAt: organizations.demoAccessEndsAt, subscription: saasSubscriptions,
-  }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
-    .where(eq(organizations.id, organizationId));
-  return entry?.firstPaymentPending ? saasEntitlements(false, null) : saasEntitlements(entry?.keepsLegacyFeatures ?? false, entry?.subscription ?? null, entry?.demoAccessEndsAt);
+  return (await loadTariffAccess(organizationId)).entitlements;
 }
 
-export function requireSaasFeature(feature: Feature): RequestHandler {
+export function assertTariffAccess(access: Record<TariffFeature, Access>, feature: TariffFeature) {
+  if (access[feature] === "upgrade") {
+    const label = tariffFeatures.find(([id]) => id === feature)![1];
+    throw new HttpError(403, `${label} ist im aktuellen Tarif nicht freigeschaltet.`, "SAAS_FEATURE_REQUIRED");
+  }
+}
+
+export function requireSaasFeature(feature: TariffFeature): RequestHandler {
   return async (req, _res, next) => {
-    const entitlements = await loadSaasEntitlements(tenantId(req));
-    if (entitlements[feature] === "upgrade") {
-      throw new HttpError(403, "Diese Funktion erfordert einen aktiven Professional- oder Enterprise-Tarif.", "SAAS_FEATURE_REQUIRED");
-    }
+    assertTariffAccess(await loadSaasEntitlements(tenantId(req)), feature);
     next();
+  };
+}
+
+export async function assertProfileCapacity(tx: BookingTransaction, organizationId: string) {
+  // Serialize all profile creation paths for an organization, including simultaneous requests.
+  await tx.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, organizationId)).for("update");
+  const { catalog, code } = await loadTariffAccess(organizationId, tx);
+  const limit = catalog[code ?? "starter"].profileLimit;
+  if (limit === null) return;
+  const [total] = await tx.select({ value: count() }).from(employees).where(eq(employees.organizationId, organizationId));
+  if ((total?.value ?? 0) >= limit) throw new HttpError(403, "Das Tariflimit für Mitarbeitendenprofile ist erreicht.", "SAAS_PROFILE_LIMIT");
+}
+
+export async function workspaceTariffAccess(organizationId: string) {
+  const [access, plans, counts, branches] = await Promise.all([
+    loadTariffAccess(organizationId), db.select().from(saasPlans),
+    db.select({ value: count() }).from(employees).where(eq(employees.organizationId, organizationId)),
+    db.select({ value: count() }).from(locations).where(and(eq(locations.organizationId, organizationId), locationWithinSaasPlan())),
+  ]);
+  const rank = access.code ? tariffCodes.indexOf(access.code) : -1;
+  return {
+    entitlements: access.entitlements, profileCount: counts[0]?.value ?? 0,
+    locationCount: branches[0]?.value ?? 0,
+    locationLimit: access.contractLocationLimit ?? plans.find((plan) => plan.code === access.locationCode)?.locationLimit ?? null,
+    profileLimit: access.catalog[access.code ?? "starter"].profileLimit,
+    plans: tariffCodes.flatMap((code, index) => {
+      const plan = plans.find((item) => item.code === code);
+      return plan ? [{ ...plan, ...access.catalog[code], upgrade: index > rank }] : [];
+    }),
   };
 }

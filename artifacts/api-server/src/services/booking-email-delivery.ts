@@ -1,3 +1,5 @@
+import { deliverNextMarketingEmail, resendMarketingEnabled } from "./marketing-email-delivery";
+import { lockEmailQuota } from "./email-quota";
 import { randomUUID } from "node:crypto";
 import { link, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -63,7 +65,7 @@ export function configuredBookingEmailProvider(): BookingEmailProvider | undefin
     return async (key, { to, subject, text, html, calendar }) => {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
-        body: JSON.stringify({ from, to: [to], subject, text, html,
+        body: JSON.stringify({ from, to: [to], subject, text, ...(html ? { html } : {}),
           ...(calendar ? { attachments: [{ filename: "bookity.ics", content: Buffer.from(calendar).toString("base64") }] } : {}),
         }),
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "Idempotency-Key": key },
@@ -99,7 +101,7 @@ export async function deliverNextBookingEmail(provider: BookingEmailProvider, no
     if (!entry) return false;
     const [context] = await tx.select({ kind: bookingEvents.kind, status: reservations.status, startsAt: reservations.startsAt,
       marketingConsent: businessMarketingPreferences.consent, optedIn: users.emailNotifications, bookingEmailsEnabled: users.bookingEmailsEnabled, email: users.email, verified: users.emailVerified,
-      deletionRequestedAt: users.deletionRequestedAt })
+      deletionRequestedAt: users.deletionRequestedAt, organizationId: locations.organizationId })
       .from(bookingEvents).innerJoin(reservations, eq(reservations.id, bookingEvents.bookingId))
       .innerJoin(locations, eq(locations.id, reservations.locationId))
       .leftJoin(users, eq(users.id, reservations.userId))
@@ -115,6 +117,14 @@ export async function deliverNextBookingEmail(provider: BookingEmailProvider, no
       await tx.delete(bookingNotifications).where(eq(bookingNotifications.eventId, entry.eventId));
       return true;
     }
+    if (!context) return false;
+    const quota = await lockEmailQuota(tx, context.organizationId, now);
+    if (optional && !quota.canSendOptional()) {
+      // Expired reminders are revalidated at pickup. Defer without spending a delivery attempt.
+      await tx.update(bookingNotifications).set({ availableAt: quota.periodEndsAt })
+        .where(eq(bookingNotifications.eventId, entry.eventId));
+      return true;
+    }
     const attempts = entry.attempts + 1;
     let delivered = false;
     try {
@@ -122,6 +132,10 @@ export async function deliverNextBookingEmail(provider: BookingEmailProvider, no
       delivered = true;
     } catch {
       logger.warn({ eventId: entry.eventId, attempts }, "Booking email delivery failed");
+    }
+    if (delivered) {
+      if (optional) await quota.recordOptional();
+      else await quota.recordEssential();
     }
     const status = delivered ? "delivered" : attempts >= 5 ? "failed" : "pending";
     await tx.update(bookingNotifications).set({
@@ -140,7 +154,9 @@ export function startBookingEmailDelivery(provider: BookingEmailProvider) {
     running = (async () => {
       try {
         for (let i = 0; i < 10 && !stopped; i++) {
-          if (!await deliverNextBookingEmail(provider)) break;
+          const booking = await deliverNextBookingEmail(provider);
+          const marketing = !stopped && resendMarketingEnabled() && await deliverNextMarketingEmail(provider);
+          if (!booking && !marketing) break;
         }
       } catch {
         logger.error("Unable to process booking email queue");

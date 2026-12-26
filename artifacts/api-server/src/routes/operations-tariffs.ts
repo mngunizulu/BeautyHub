@@ -88,7 +88,8 @@ operationsTariffsRouter.get(path + "/impact", async (req, res) => {
         dependency: tariffFeatures.find(([id]) => id === dependency)![1] })));
     return { revision: row.revision, changes, issues, businesses: businesses.slice(0, 25).map(({ id, name, subscription, demo, demoEnds, legacy, pendingPayment }) => ({
         id, name, code: subscription?.planCode ?? null, demo, demoEnds, pendingPayment,
-        access: pendingPayment ? saasEntitlements(false, null) : saasEntitlements(legacy, subscription, demoEnds),
+        access: saasEntitlements(legacy, subscription, demoEnds, current, pendingPayment),
+        nextAccess: saasEntitlements(legacy, subscription, demoEnds, draft, pendingPayment),
       })),
       nextCursor: businesses.length > 25 ? businesses[24]!.id : null };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });

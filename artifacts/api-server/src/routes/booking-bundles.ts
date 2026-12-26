@@ -1,3 +1,4 @@
+import { loadTariffAccess, requireSaasFeature } from "../services/saas-entitlements";
 import { rateLimit } from "express-rate-limit";
 import { Router, type IRouter } from "express";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -39,7 +40,7 @@ bookingBundlesRouter.get(management, async (req, res) => {
     .innerJoin(locations, eq(bookingBundles.locationId, locations.id))
     .where(eq(locations.organizationId, tenantId(req))).orderBy(asc(bookingBundles.name), asc(bookingBundles.id)));
 });
-bookingBundlesRouter.post(management, async (req, res) => {
+bookingBundlesRouter.post(management, requireSaasFeature("bundleSales"), async (req, res) => {
   const { locationId, ...data } = input(terms.extend({ locationId: z.uuid() }), req.body);
   const orgId = tenantId(req);
   const created = await db.transaction(async (tx) => {
@@ -52,7 +53,7 @@ bookingBundlesRouter.post(management, async (req, res) => {
   });
   res.status(201).json(created);
 });
-bookingBundlesRouter.put(management + "/:id", async (req, res) => {
+bookingBundlesRouter.put(management + "/:id", requireSaasFeature("bundleSales"), async (req, res) => {
   const id = uuid(req.params.id);
   const update = input(z.union([terms, z.strictObject({ active: z.boolean() })]), req.body);
   await db.transaction(async (tx) => {
@@ -73,10 +74,12 @@ bookingBundlesRouter.put(management + "/:id", async (req, res) => {
 
 bookingBundlesRouter.get(listing, async (req, res) => {
   const slug = input(z.string().min(1).max(200), req.params.slug);
-  res.json(await db.select(fields).from(bookingBundles)
+  const rows = await db.select({ ...fields, organizationId: locations.organizationId }).from(bookingBundles)
     .innerJoin(locations, eq(bookingBundles.locationId, locations.id))
     .where(and(eq(locations.slug, slug), publicLocation, eq(bookingBundles.active, true), canBookAll))
-    .orderBy(asc(bookingBundles.name), asc(bookingBundles.id)).limit(50));
+    .orderBy(asc(bookingBundles.name), asc(bookingBundles.id)).limit(50);
+  const allowed = rows[0] && (await loadTariffAccess(rows[0].organizationId)).entitlements.bundleSales !== "upgrade";
+  res.json(allowed ? rows.map(({ organizationId: _organizationId, ...row }) => row) : []);
 });
 bookingBundlesRouter.get(listing + "/:id/quote", async (req, res) => {
   const slug = input(z.string().min(1).max(200), req.params.slug);
