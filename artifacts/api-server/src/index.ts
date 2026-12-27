@@ -1,3 +1,4 @@
+import { runAccountErasureMaintenance } from "./services/account-erasure";
 import { runNextTestRenewal } from "./services/business-test-renewal";
 import { applyDueSaasDowngrades } from "./services/saas-subscriptions";
 import { deliverBusinessActivation } from "./services/business-activation-email";
@@ -35,6 +36,8 @@ const paymentTimer = setInterval(async () => {
   catch { logger.warn("Scheduled SaaS downgrades could not be applied"); }
   try { await deliverBusinessActivation(); }
   catch { logger.warn("Business activation email could not be delivered"); }
+  try { await runAccountErasureMaintenance(); }
+  catch { logger.warn("Account erasure maintenance will retry"); }
   finally { processingPayment = false; }
 }, 5000);
 paymentTimer.unref();

@@ -753,3 +753,19 @@ Migration 0086 speichert die technische Stripe-Zahlungsmethodenreferenz sowie di
 - Lokaler Ende-zu-Ende-Test in Chromium mit temporären Clerk-Development-Konten, isoliertem PostgreSQL und echter Stripe Sandbox. Eine Mastercard-Testkarte wurde in **Mein Konto → Zahlungsmethoden** hinterlegt und nach dem Stripe-Rücksprung als aktiv angezeigt.
 - Bei einer möglichen Ausfallgebühr von 25,00 € blieb die Buchung ohne separates Häkchen gesperrt. Die API lehnte fehlende Zustimmung und einen abweichenden Betrag mit HTTP 412 ab. Die bestätigte Buchung enthielt 2.500 Cent, den Zeitpunkt und die Version der Zustimmung.
 - Nach Kartenhinterlegung, gültiger Buchung und Übernahme des Status **Nicht erschienen** gab es für den Testkunden keinen Stripe PaymentIntent. Der Testkunde bei Stripe, temporäre Clerk-Konten und die isolierte Testdatenbank wurden entfernt. Kein Render-Deployment.
+
+## Stripe-Kundenkarte für die Render-Vorschau
+
+Das frühere lokale Setup bleibt verfügbar. Für die spätere Aktivierung auf Render werden `BEAUTYHUB_STRIPE_TEST_CUSTOMER_CARDS=1` und `BEAUTYHUB_STRIPE_TEST_CUSTOMER_CARDS_PREVIEW_ORIGIN=https://beautyhub-qxmx.onrender.com` im Vorschau-Dienst gesetzt. Die Stripe-App-URL und die von Render gesetzte Dienst-URL müssen mit dieser HTTPS-Origin übereinstimmen. Die vorhandenen Sandbox-Schlüssel bleiben Voraussetzung.
+
+- Lokales Chrome mit Clerk Development und Stripe Sandbox. Eine Mastercard-Testkarte wurde hinterlegt. Eine zuvor gespeicherte simulierte Zahlungsart war im Stripe-Modus ausgeblendet und wurde für eine Buchung abgewiesen.
+- Fehlende Zustimmung und falscher Gebührenbetrag führten zu HTTP 412. Eine bestätigte Buchung speicherte den exakten Betrag mit Zeitstempel und Textversion.
+- Im Stripe-Sandbox-Konto war für den Testkunden nach Kartenhinterlegung, Buchung und Statuswechsel zu „Nicht erschienen“ kein PaymentIntent vorhanden.
+- 106 automatisierte Tests und die Typprüfung bestanden. Die neue Konfigurationsprüfung deckt Loopback, die exakt freigegebene Render-Origin, abweichende URLs und Live-Schlüssel ab. Die Render-Vorschau wurde nicht bereitgestellt.
+
+## Selbstlöschung und Betriebsstilllegung
+
+- Die additive Migration 0092 wurde gegen eine separate lokale PostgreSQL-Datenbank ausgeführt.
+- Der Integrationstest prüft die Ablehnung ohne frische Anmeldung, die sofortige Sperre des gelöschten Privatkontos, den dauerhaften Clerk-Löschauftrag und den CSV-Export ohne Kontokennung.
+- Der Test prüft die Ablehnung für fremde Betriebsnutzer, die sofortige Sperre des Betriebsdashboards und die Entfernung aus dem öffentlichen Auftritt. Nur der Plattform-Owner kann die Termine bearbeiten. Der Abschluss mit offenen Terminen und eine wiederholte Stornierung werden abgelehnt. Der aufgelöste Termin und die interne Freigabe bleiben nachvollziehbar.
+- Clerk wurde an der Identitätsgrenze simuliert. Ein echter Clerk-Löschvorgang, Live-E-Mail-Versand und Stripe-Erstattungen waren nicht Teil der Prüfung. Kein Render-Deployment.

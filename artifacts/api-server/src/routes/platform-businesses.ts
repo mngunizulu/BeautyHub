@@ -1,3 +1,4 @@
+import { businessClosures } from "@workspace/db";
 import { Router, type IRouter } from "express";
 import { asc, eq, sql } from "drizzle-orm";
 import { z } from "zod/v4";
@@ -75,6 +76,10 @@ platformBusinessesRouter.put(path + "/:id", async (req, res) => {
   const updated = await db.transaction(async (tx) => {
     const [current] = await tx.select(fields).from(organizations).where(eq(organizations.id, id)).for("update");
     if (!current) throw new HttpError(404, "Unternehmen nicht gefunden.");
+    if (action === "reactivate") {
+      const [closure] = await tx.select().from(businessClosures).where(eq(businessClosures.organizationId, id));
+      if (closure) throw new HttpError(409, "Ein stillgelegter Betrieb kann hier nicht reaktiviert werden.");
+    }
     const now = sql`clock_timestamp()`;
     const changes = {
       verify: current.verifiedAt ? undefined : { verifiedAt: now },

@@ -21,7 +21,15 @@ const unavailable = () => new HttpError(409, "Die Stripe-Kartenhinterlegung ist 
 export function customerCardSetupEnabled() {
   if (process.env.BEAUTYHUB_STRIPE_TEST_CUSTOMER_CARDS !== "1") return false;
   const config = stripeTestConfig();
-  return !!config && ["localhost", "127.0.0.1"].includes(config.origin.hostname);
+  if (!config) return false;
+  const { origin } = config;
+  if (process.env.RENDER !== "true") return ["localhost", "127.0.0.1"].includes(origin.hostname);
+
+  const expected = process.env.BEAUTYHUB_STRIPE_TEST_CUSTOMER_CARDS_PREVIEW_ORIGIN?.trim();
+  const actual = process.env.RENDER_EXTERNAL_URL?.trim();
+  return origin.protocol === "https:" && !origin.port && origin.pathname === "/" &&
+    /^[a-z0-9][a-z0-9-]*\.onrender\.com$/.test(origin.hostname) &&
+    origin.origin === expected?.replace(/\/$/, "") && origin.origin === actual?.replace(/\/$/, "");
 }
 
 const referenceFor = (userId: string) => and(eq(paymentReferences.userId, userId), eq(paymentReferences.provider, stripeCustomerCardProvider));

@@ -128,6 +128,9 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
       const location = await bookingLocation(tx, slug, true);
       const [existing] = await tx.select().from(reservations).where(key);
       if (existing) return { created: false, value: replay(existing) };
+      const [activeCustomer] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, userId),
+        eq(users.externalIdentityId, req.identity!.externalIdentityId))).for("key share");
+      if (!activeCustomer) throw new HttpError(403, "Dieses Kundenkonto wurde gelöscht.");
       await assertCustomerCanBook(tx, location.organizationId, userId);
 
       const now = new Date();

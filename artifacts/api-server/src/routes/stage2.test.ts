@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  db, pool, emailQuotaUsage, winbackDeliveries, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+  db, pool, accountErasureJobs, businessClosures, erasureFeedback, emailQuotaUsage, winbackDeliveries, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, platformStaff, platformStaffAudit, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
@@ -32,7 +32,7 @@ const clerkInvitations = vi.hoisted(() => new Map<string, unknown>());
 const missingTerms = vi.hoisted(() => new Set<string>());
 vi.mock("@clerk/express", () => ({
   clerkMiddleware: () => (_req: unknown, _res: unknown, next: () => void) => next(),
-  getAuth: (req: { headers: Record<string, string> }) => ({ userId: req.headers["x-test-provider-id"] ?? null }),
+  getAuth: (req: { headers: Record<string, string> }) => ({ userId: req.headers["x-test-provider-id"] ?? null, has: () => req.headers["x-test-fresh-sign-in"] === "yes" }),
   clerkClient: { invitations: { createInvitation: async ({ emailAddress, publicMetadata }: { emailAddress: string; publicMetadata: Record<string, unknown> }) => {
     clerkInvitations.set(emailAddress, publicMetadata.beautyhubBusinessInvitation);
     return { url: "https://example.com/clerk-test-invitation" };
@@ -3911,6 +3911,68 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       await db.update(users).set({ isPlatformAdmin: false }).where(eq(users.id, workerId));
     }
   });
+  it("erases a consumer and closes a business only after resolving each appointment", async () => {
+    const customer = "erasure-customer-" + suffix;
+    const operator = "erasure-ops-" + suffix;
+    const reason = "= erasure QA " + suffix;
+    const [person] = await db.insert(users).values({ externalIdentityId: customer, accountDomain: "consumer",
+      displayName: "Erasure QA", email: "erasure-qa@example.com", emailVerified: true }).returning();
+    const [ops] = await db.insert(platformStaff).values({ providerId: operator, displayName: "Erasure Ops", isOwner: true }).returning();
+    const business = await legacyWorkspace(owner, { name: "Closure QA", categoryId });
+    const [location] = await db.select().from(locations).where(eq(locations.organizationId, business.id)).limit(1);
+    await db.update(locations).set({ published: true }).where(eq(locations.id, location!.id));
+    const [employee] = await db.insert(employees).values({ organizationId: business.id, locationId: location!.id, displayName: "QA" }).returning();
+    const [policy] = await db.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, business.id)).limit(1);
+    const starts = new Date(Date.now() + 86400000);
+    const [booking] = await db.insert(reservations).values({
+      locationId: location!.id, employeeId: employee!.id, source: "manual", guestName: "Existing QA",
+      startsAt: starts, endsAt: new Date(+starts + 3600000), items: [], priceCents: 5000, durationMinutes: 60,
+      policyVersion: policy!.version, policySnapshot: policy!, policyNoticeHours: 24,
+      idempotencyKey: randomUUID(), requestHash: "erasure-test",
+    }).returning();
+    const self = "/api/me/self-erasure";
+    const closure = "/api/organizations/" + business.id + "/closure";
+    const management = "/api/ops/business-closures/" + business.id;
+    const fresh = { "x-test-fresh-sign-in": "yes" };
+    try {
+      expect((await authed("post", self, customer).send({ confirmed: true, reason })).status).toBe(403);
+      expect((await authed("post", self, customer).set(fresh).send({ confirmed: true, reason })).status).toBe(204);
+      expect((await authed("get", "/api/me", customer)).status).toBe(401);
+      const [erased] = await db.select().from(users).where(eq(users.id, person!.id));
+      expect(erased).toMatchObject({ email: "", bookingEmailsEnabled: false });
+      expect(await db.select().from(accountErasureJobs).where(eq(accountErasureJobs.providerId, customer))).toHaveLength(1);
+      const csv = await authed("get", "/api/ops/erasure-feedback", operator);
+      expect(csv.text).toContain("'" + reason);
+      expect(csv.text).not.toContain(customer);
+      expect((await authed("post", closure, outsider).set(fresh).send({ confirmed: true })).status).toBe(403);
+      expect((await request(app).get("/api/businesses/" + location!.slug)).status).toBe(200);
+      expect((await authed("post", closure).set(fresh).send({ confirmed: true })).status).toBe(204);
+      expect((await request(app).get("/api/businesses/" + location!.slug)).status).toBe(404);
+      expect((await authed("get", closure)).body.requestedAt).toBeTruthy();
+      expect((await authed("get", "/api/organizations/" + business.id + "/workspace")).body.code).toBe("BUSINESS_CLOSURE");
+      expect((await authed("get", management + "/appointments", owner)).status).toBe(403);
+      expect((await authed("get", management + "/appointments", operator)).body.rows).toHaveLength(1);
+      expect((await authed("post", management + "/finalize", operator).set(fresh).send({ obligationsSettled: true })).status).toBe(409);
+      const resolve = () => authed("post", management + "/appointments/" + booking!.id, operator).send({ action: "cancelled" });
+      expect((await resolve()).status).toBe(204);
+      expect((await resolve()).status).toBe(409);
+      expect((await authed("post", management + "/finalize", operator).set(fresh).send({ obligationsSettled: true })).status).toBe(204);
+      expect((await db.select().from(reservations).where(eq(reservations.id, booking!.id)))[0]?.status).toBe("cancelled");
+      expect((await db.select().from(businessClosures).where(eq(businessClosures.organizationId, business.id)))[0]?.finalizedBy).toBe(ops!.id);
+      expect((await authed("get", "/api/ops/business-closures?finalized=true", operator)).body.rows)
+        .toEqual(expect.arrayContaining([expect.objectContaining({ id: business.id, finalizedBy: ops!.id })]));
+    } finally {
+      await db.delete(reservations).where(eq(reservations.id, booking!.id));
+      await db.delete(businessClosures).where(eq(businessClosures.organizationId, business.id));
+      await db.delete(platformStaff).where(eq(platformStaff.id, ops!.id));
+      await db.delete(erasureFeedback).where(eq(erasureFeedback.reason, reason));
+      await db.delete(accountErasureJobs).where(eq(accountErasureJobs.providerId, customer));
+      await db.delete(erasedTestIdentities).where(eq(erasedTestIdentities.providerDigest, createHash("sha256").update(customer).digest("hex")));
+      await db.delete(users).where(eq(users.id, person!.id));
+      orgIds.push(business.id);
+    }
+  });
+
   it("preserves all original synthetic businesses and services", async () => {
     const originals = await db.select().from(locations).where(inArray(locations.slug, ["atelier-haar", "studio-ruhe", "nail-atelier"]));
     expect(originals).toHaveLength(3);

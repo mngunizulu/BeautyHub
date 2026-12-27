@@ -1,6 +1,6 @@
 import { and, asc, eq, lte } from "drizzle-orm";
 import { businessMarketingPreferences, db, marketingCampaigns, marketingCapturedRecipients as recipients, marketingCaptures,
-  users } from "@workspace/db";
+  organizations, users } from "@workspace/db";
 import type { BookingEmailProvider } from "./booking-email-delivery";
 import { lockEmailQuota } from "./email-quota";
 import { loadTariffAccess } from "./saas-entitlements";
@@ -16,10 +16,11 @@ export async function deliverNextMarketingEmail(provider: BookingEmailProvider, 
     const [row] = await tx.select({
       delivery: recipients, subject: marketingCaptures.subject, message: marketingCaptures.message,
       organizationId: marketingCampaigns.organizationId, consent: businessMarketingPreferences.consent,
-      email: users.email, verified: users.emailVerified, erasure: users.deletionRequestedAt,
+      suspended: organizations.suspendedAt, email: users.email, verified: users.emailVerified, erasure: users.deletionRequestedAt,
     }).from(recipients)
       .innerJoin(marketingCaptures, eq(marketingCaptures.id, recipients.captureId))
       .innerJoin(marketingCampaigns, eq(marketingCampaigns.id, marketingCaptures.campaignId))
+      .innerJoin(organizations, eq(organizations.id, marketingCampaigns.organizationId))
       .innerJoin(users, eq(users.id, recipients.userId))
       .leftJoin(businessMarketingPreferences, and(eq(businessMarketingPreferences.userId, users.id),
         eq(businessMarketingPreferences.organizationId, marketingCampaigns.organizationId)))
@@ -30,7 +31,7 @@ export async function deliverNextMarketingEmail(provider: BookingEmailProvider, 
     const { captureId, userId, email, attempts } = row.delivery;
     const where = and(eq(recipients.captureId, captureId), eq(recipients.userId, userId));
     const { entitlements } = await loadTariffAccess(row.organizationId, tx);
-    if (!row.consent || !row.verified || row.erasure || row.email !== email || entitlements.marketingCampaigns === "upgrade") {
+    if (row.suspended || !row.consent || !row.verified || row.erasure || row.email !== email || entitlements.marketingCampaigns === "upgrade") {
       await tx.update(recipients).set({ status: "skipped" }).where(where);
       return true;
     }

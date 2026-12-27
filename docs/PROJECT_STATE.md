@@ -330,3 +330,9 @@ Recover from ROADMAP.md and TEST_REPORT.md. Booking, staff operations and CRM ro
 - Kundenkonto und Kasse zeigen für Paketbuchungen einen vom Terminstatus getrennten Zahlungsstatus. Der Status berücksichtigt offenen Betrag, Teilzahlung, erfasste Zahlung und Erstattungen. Ein mit Gutschein gedeckter Termin zeigt keinen offenen Betrag, ohne einen Zahlungseingang zu behaupten.
 - Deutsche und englische Bestätigungen nennen Paket, Leistungen, Termin, Standort, Abruflink, Gutscheinabzug und den bei Buchung offenen Vor-Ort-Betrag. Stornobestätigungen nennen die tatsächlich angewandte Gebühr und die Wertgutschrift. Beides läuft über die vorhandene Transaktions-Outbox.
 - Phase 4 ist für den freigegebenen lokalen Vorschau- und Simulationsumfang abgeschlossen. Ein produktiver Zahlungs- oder Mailversand benötigt separate Anbieterfreigabe und Live-Abnahme.
+
+## Kontolöschung und Betriebsstilllegung
+
+Privatkonten können unter **Mein Konto → Deine Daten** nach erneuter Anmeldung selbst gelöscht werden. Der Zugang endet sofort. Die Clerk-Löschung wird im Hintergrund wiederholt, falls Clerk vorübergehend nicht erreichbar ist. Termin- und Abrechnungshistorie kann unter einer internen Kennung erhalten bleiben. Der Dialog weist auf weiterhin vereinbarte Termine hin. Freiwilliges Freitext-Feedback ist getrennt gespeichert und nach spätestens 90 Tagen zur automatischen Bereinigung vorgesehen.
+
+Betriebsinhaber beantragen die Stilllegung unter **Meine Betriebe → Organisation**. Der Betrieb wird sofort für neue Buchungen und reguläre Dashboard-Aktionen gesperrt. Im Management Center bearbeitet der Plattform-Owner unter **Stilllegungen und Löschfeedback** offene Termine einzeln, bestätigt die Abwicklung offener Forderungen oder Erstattungen und schließt anschließend den Vorgang ab. Der Verlauf enthält die interne Freigabe. Bereits bei einem Zahlungsdienst eingeleitete Zahlungen und externe Erstattungen müssen separat abgeglichen werden.

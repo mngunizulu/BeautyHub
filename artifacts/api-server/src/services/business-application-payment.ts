@@ -1,5 +1,5 @@
-import { and, eq, inArray, lte, or, isNull } from "drizzle-orm";
-import { businessApplications as applications, businessApplicationEvents as events, businessApplicationPayments as payments, db, organizations, users } from "@workspace/db";
+import { and, eq, inArray, lte, or, isNull, notExists } from "drizzle-orm";
+import { businessApplications as applications, businessApplicationEvents as events, businessApplicationPayments as payments, businessClosures, db, organizations, users } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { activateFirstBusinessPlan, provisionBusiness } from "../routes/organizations";
 import { reconcileTestRenewal } from "./business-test-renewal";
@@ -59,6 +59,8 @@ export async function runNextTestApplicationPayment(now = new Date()) {
     const [row] = await tx.select({ payment: payments }).from(payments)
       .innerJoin(applications, eq(applications.id, payments.applicationId))
       .where(and(eq(applications.status, "approved"), eq(payments.status, "queued"),
+        notExists(tx.select({ id: businessClosures.organizationId }).from(businessClosures)
+          .where(eq(businessClosures.organizationId, applications.organizationId))),
         or(isNull(payments.nextAttemptAt), lte(payments.nextAttemptAt, now))))
       .orderBy(payments.nextAttemptAt, payments.id).limit(1).for("update", { of: payments, skipLocked: true });
     if (!row) return undefined;

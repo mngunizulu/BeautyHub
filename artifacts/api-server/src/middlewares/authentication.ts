@@ -1,9 +1,9 @@
 import { clerkClient, getAuth } from "@clerk/express";
 import { and, eq } from "drizzle-orm";
 import type { Request, RequestHandler } from "express";
-import { db, users, platformStaff, memberships, organizations, type User } from "@workspace/db";
+import { db, users, platformStaff, memberships, organizations, businessClosures, erasedTestIdentities, type User } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
-import { synchronizeIdentity } from "../services/identity";
+import { providerIdentityDigest, synchronizeIdentity } from "../services/identity";
 
 declare global {
   // Express' documented request extension point is its global namespace.
@@ -26,6 +26,8 @@ export async function loadIdentity(req: Request, { refreshProfile = false, provi
   if (!existing) {
     const [internal] = await db.select({ id: platformStaff.id }).from(platformStaff).where(eq(platformStaff.providerId, providerId));
     if (internal) return undefined;
+    const [erased] = await db.select().from(erasedTestIdentities).where(eq(erasedTestIdentities.providerDigest, providerIdentityDigest(providerId)));
+    if (erased) return undefined;
   }
   const providerUser = await clerkClient.users.getUser(providerId);
   const primaryEmail = providerUser.emailAddresses.find((email) => email.id === providerUser.primaryEmailAddressId);
@@ -33,7 +35,7 @@ export async function loadIdentity(req: Request, { refreshProfile = false, provi
     const [refreshed] = await db.update(users).set({
       email: primaryEmail?.emailAddress.trim().toLowerCase() ?? "",
       emailVerified: primaryEmail?.verification?.status === "verified",
-    }).where(eq(users.id, existing.id)).returning();
+    }).where(and(eq(users.id, existing.id), eq(users.externalIdentityId, providerId))).returning();
     req.identity = refreshed!;
     return req.identity;
   }
@@ -88,6 +90,8 @@ export const requireOrganization: RequestHandler = async (req, _res, next) => {
     eq(memberships.status, "active"),
   ));
   if (!membership) throw new HttpError(403, "Kein Zugriff auf dieses Unternehmen.", "FORBIDDEN");
+  const [closure] = await db.select({ id: businessClosures.organizationId }).from(businessClosures).where(eq(businessClosures.organizationId, id));
+  if (closure) throw new HttpError(403, "Der Betrieb ist stillgelegt.", "BUSINESS_CLOSURE");
   req.organizationRole = membership.role;
   next();
 };

@@ -1,3 +1,4 @@
+import { erasureRouter } from "./erasure";
 import { operationsRouter } from "./operations";
 import { publicBusinessIntakeRouter } from "./public-business-intake";
 import { applicationPaymentsRouter } from "./business-application-payments";
@@ -42,6 +43,7 @@ const router: IRouter = Router();
 
 router.use(healthRouter);
 router.use(operationsRouter);
+router.use(erasureRouter);
 router.use(catalogRouter);
 router.use(bookingQuoteRouter);
 router.use(appointmentPaymentsRouter);

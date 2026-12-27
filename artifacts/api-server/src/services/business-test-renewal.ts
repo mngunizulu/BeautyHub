@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
-import { businessApplications, businessApplicationPayments, businessTestRenewals, db, organizations, saasChanges, saasSubscriptions } from "@workspace/db";
+import { businessApplications, businessApplicationPayments, businessTestRenewals, businessClosures, db, organizations, saasChanges, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import type { BookingTransaction } from "./booking-quote";
 import { lockSaasOrganization } from "./saas-subscriptions";
@@ -73,6 +73,14 @@ export async function runNextTestRenewal(now = new Date()) {
     return created;
   });
   if (!job) return false;
+  if (!job.providerIntentId) {
+    const [closure] = await db.select({ id: businessClosures.organizationId }).from(businessClosures)
+      .where(eq(businessClosures.organizationId, job.organizationId));
+    if (closure) {
+      await db.update(renewals).set({ status: "review" }).where(and(eq(renewals.id, job.id), isNull(renewals.providerIntentId)));
+      return false;
+    }
+  }
   const [payment] = await db.select().from(payments).where(eq(payments.id, job.paymentId));
   if (!payment?.providerCustomerId || !payment.providerMethodId) {
     await db.update(renewals).set({ status: "review" }).where(and(eq(renewals.id, job.id), ne(renewals.status, "paid")));

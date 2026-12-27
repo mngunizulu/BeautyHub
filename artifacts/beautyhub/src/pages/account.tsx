@@ -1,3 +1,4 @@
+import { ErasureDialog } from '@/components/account-erasure';
 import { useAccountDomain } from "@/lib/account-domain";
 import { MyBusinessApplications } from "@/components/business-application";
 import { useLanguage } from '@/lib/language';
@@ -64,7 +65,7 @@ export default function AccountPage() {
         </div>
         <div className="space-y-6">
           {domain.data && domain.data.domain !== "business" && <PaymentPanel />}
-          <DataPanel deletionRequested={p.deletionRequested} requestedAt={p.deletionRequestedAt ?? null} />
+          <DataPanel selfService={domain.data?.domain !== "business" && !p.isPlatformAdmin} deletionRequested={p.deletionRequested} requestedAt={p.deletionRequestedAt ?? null} />
         </div>
       </div>
     </div>
@@ -215,7 +216,9 @@ function PaymentPanel() {
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
     void refresh();
   }, [sessionId, complete.data, refresh]);
-  const hasCard = pm.data?.some(({ provider, status }) => provider === 'stripe-test-customer-card' && status === 'active');
+  const showStripe = config.data?.enabled;
+  const methods = pm.data?.filter(({ provider }) => !showStripe || provider !== 'beautyhub-simulated');
+  const hasCard = methods?.some(({ provider, status }) => provider === 'stripe-test-customer-card' && status === 'active');
   return (
     <Panel title={t("Zahlungsmethoden", "Payment methods")}>
       <div className="rounded-xl bg-secondary/70 p-4 text-sm demo-stripe">
@@ -227,8 +230,8 @@ function PaymentPanel() {
           'Enter test card details on Stripe. You authorize any possible no-show fee separately for each booking.')}</p>}
       </div>
       <div id="zahlungsmethoden" className="mt-4 scroll-mt-24" data-testid="list-payment-methods">
-        {pm.isLoading ? <div className="h-10 animate-pulse rounded-xl bg-muted" /> : pm.isError ? <p className="text-sm text-destructive">{errorText(pm.error)} <button className="underline" onClick={() => pm.refetch()}>Erneut</button></p> : pm.data?.length ? (
-          <ul className="space-y-2 text-sm">{pm.data.map((m) => <li key={m.id} className="rounded-xl border border-border px-3 py-2">{m.provider === 'beautyhub-simulated' ? 'Simulierte Zahlungsmethode' : m.provider === 'stripe-test-customer-card' ? m.status === 'active' ? t('Stripe-Testkarte hinterlegt', 'Stripe test card saved') : t('Karteneinrichtung ausstehend', 'Card setup pending') : `${m.provider} · ${m.status}`}</li>)}</ul>
+        {pm.isLoading ? <div className="h-10 animate-pulse rounded-xl bg-muted" /> : pm.isError ? <p className="text-sm text-destructive">{errorText(pm.error)} <button className="underline" onClick={() => pm.refetch()}>Erneut</button></p> : methods?.length ? (
+          <ul className="space-y-2 text-sm">{methods.map((m) => <li key={m.id} className="rounded-xl border border-border px-3 py-2">{m.provider === 'beautyhub-simulated' ? 'Simulierte Zahlungsmethode' : m.provider === 'stripe-test-customer-card' ? m.status === 'active' ? t('Stripe-Testkarte hinterlegt', 'Stripe test card saved') : t('Karteneinrichtung ausstehend', 'Card setup pending') : `${m.provider} · ${m.status}`}</li>)}</ul>
         ) : <p className="text-sm text-muted-foreground">Keine Zahlungsreferenzen vorhanden.</p>}
       </div>
       {complete.isFetching && <p role="status">{t('Stripe-Einrichtung wird geprüft …', 'Checking Stripe setup…')}</p>}
@@ -250,7 +253,7 @@ function PaymentPanel() {
   );
 }
 
-function DataPanel({ deletionRequested, requestedAt }: { deletionRequested: boolean; requestedAt: string | null }) {
+function DataPanel({ selfService, deletionRequested, requestedAt }: { selfService: boolean; deletionRequested: boolean; requestedAt: string | null }) {
   const qc = useQueryClient();
   const [exporting, setExporting] = useState(false);
   const del = useRequestAccountDeletion();
@@ -295,7 +298,7 @@ function DataPanel({ deletionRequested, requestedAt }: { deletionRequested: bool
     <Panel title="Deine Daten" kicker="DSGVO">
       <p className="text-sm text-muted-foreground">Lade deine Profildaten, Mitgliedschaften und kontobezogenen Vorgänge als JSON-Datei herunter.</p>
       <div className="mt-3"><PrimaryButton type="button" variant="ghost" pending={exporting} onClick={download} testId="button-export-data"><Download className="h-4 w-4" />Daten exportieren</PrimaryButton></div>
-      <div className="mt-6 border-t border-dashed border-border pt-5">
+      {selfService ? <div className="mt-6 border-t pt-5"><ErasureDialog /></div> : <div className="mt-6 border-t border-dashed border-border pt-5">
         <p className="flex items-center gap-2 text-sm font-semibold"><ShieldAlert className="h-4 w-4 text-destructive" />Konto löschen</p>
         <p className="mt-1 text-sm text-muted-foreground">Du stellst eine Löschanfrage. Sie wird geprüft, bevor Daten entfernt werden — zum Beispiel, wenn du noch Inhaber:in eines Betriebs bist.</p>
         {requestedAt && <button type="button" className="mt-3 block underline" disabled={withdraw.isPending}
@@ -315,7 +318,7 @@ function DataPanel({ deletionRequested, requestedAt }: { deletionRequested: bool
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      </div>
+      </div>}
       <div className="mt-4"><FormStatus error={err} success={msg} /></div>
     </Panel>
   );

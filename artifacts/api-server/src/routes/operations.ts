@@ -1,3 +1,4 @@
+import { erasureOpsRouter } from "./erasure";
 import { operationsTariffsRouter } from "./operations-tariffs";
 import { operationsBusinessesRouter } from "./operations-businesses";
 import { clerkClient, getAuth } from "@clerk/express";
@@ -111,3 +112,5 @@ operationsRouter.get(path + "/audit", async (req, res) => {
 operationsRouter.use(operationsBusinessesRouter);
 
 operationsRouter.use(operationsTariffsRouter);
+
+operationsRouter.use(erasureOpsRouter);

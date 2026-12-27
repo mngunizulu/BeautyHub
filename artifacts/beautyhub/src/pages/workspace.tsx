@@ -1,3 +1,4 @@
+import { BusinessClosureStatus, ErasureDialog } from '@/components/account-erasure';
 import { CustomerWinback } from '@/components/customer-winback';
 import { EmailBillingPanel } from '@/components/email-billing';
 import { EmailQuotaPanel } from '@/components/email-quota';
@@ -83,6 +84,7 @@ export default function WorkspacePage() {
 
   if (q.isLoading) return <AuthSkeleton />;
   if (q.isError || !ws) {
+    if ((q.error as { data?: { code?: string } } | null)?.data?.code === "BUSINESS_CLOSURE") return <BusinessClosureStatus organizationId={organizationId} />;
     const s = statusOf(q.error);
     return (
       <div className="mx-auto max-w-3xl px-5 pt-12">
@@ -168,7 +170,7 @@ export default function WorkspacePage() {
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Fachkraftpreise öffnen</Link>}
           </div>}
           {section === 'storno' && <PolicySection ws={ws} perms={perms} />}
-          {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.canEdit && <EmailQuotaPanel organizationId={ws.id} />}{perms.isOwner && <><EmailBillingPanel organizationId={ws.id} /><BusinessSaasPlan key={ws.id} organizationId={ws.id} /></>}</div>}
+          {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.canEdit && <EmailQuotaPanel organizationId={ws.id} />}{perms.isOwner && <><EmailBillingPanel organizationId={ws.id} /><BusinessSaasPlan key={ws.id} organizationId={ws.id} /><Panel title="Betrieb stilllegen"><ErasureDialog businessId={ws.id} /></Panel></>}</div>}
         </div>
       </div>
     </div>

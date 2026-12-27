@@ -46,3 +46,5 @@ export * from "./tariff-catalog";
 export * from "./email-quotas";
 
 export * from "./winback";
+
+export * from "./erasure";
