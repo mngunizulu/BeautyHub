@@ -1,3 +1,4 @@
+import { deliverNextWinbackEmail } from "./winback";
 import { deliverNextMarketingEmail, resendMarketingEnabled } from "./marketing-email-delivery";
 import { lockEmailQuota } from "./email-quota";
 import { randomUUID } from "node:crypto";
@@ -150,6 +151,7 @@ export function startBookingEmailDelivery(provider: BookingEmailProvider) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | undefined;
   let stopped = false;
+  let nextWinbackCheck = 0;
   const poll = () => {
     running = (async () => {
       try {
@@ -157,6 +159,14 @@ export function startBookingEmailDelivery(provider: BookingEmailProvider) {
           const booking = await deliverNextBookingEmail(provider);
           const marketing = !stopped && resendMarketingEnabled() && await deliverNextMarketingEmail(provider);
           if (!booking && !marketing) break;
+        }
+        const origin = process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL;
+        const capture = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE === "capture";
+        if (!stopped && Date.now() >= nextWinbackCheck && origin && (capture || resendMarketingEnabled())) {
+          nextWinbackCheck = Date.now() + 30000;
+          for (let i = 0; i < 10 && !stopped; i++) {
+            if (!await deliverNextWinbackEmail(provider, new URL(origin))) break;
+          }
         }
       } catch {
         logger.error("Unable to process booking email queue");

@@ -3,12 +3,12 @@ import { db, emailQuotaUsage } from "@workspace/db";
 import type { BookingTransaction } from "./booking-quote";
 import { loadTariffAccess } from "./saas-entitlements";
 
-async function quotaPeriod(organizationId: string, database: Pick<BookingTransaction, "select">, now: Date) {
+export async function quotaPeriod(organizationId: string, database: Pick<BookingTransaction, "select">, now: Date) {
   const { catalog, code, periodEndsAt } = await loadTariffAccess(organizationId, database);
   const limit = catalog[code ?? "starter"].emailLimit;
   const end = periodEndsAt && periodEndsAt > now ? periodEndsAt
     : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  return { limit, periodEndsAt: end };
+  return { limit, periodEndsAt: end, active: !!code && !!periodEndsAt && periodEndsAt > now };
 }
 
 function scope(organizationId: string, periodEndsAt: Date) {
@@ -21,8 +21,11 @@ export async function emailQuotaView(organizationId: string, now = new Date()) {
   const essential = usage?.essential ?? 0;
   const optional = usage?.optional ?? 0;
   const used = essential + optional;
-  return { ...period, used, essential, optional, essentialOverage: usage?.essentialOverage ?? 0,
-    remaining: period.limit === null ? null : Math.max(0, period.limit - used) };
+  const essentialOverage = usage?.essentialOverage ?? 0;
+  const addonUnits = usage?.addonUnits ?? 0;
+  const limit = period.limit === null ? null : period.limit + addonUnits;
+  return { ...period, baseLimit: period.limit, limit, addonUnits, used, essential, optional, essentialOverage,
+    remaining: limit === null ? null : Math.max(0, limit - used + essentialOverage) };
 }
 
 /** A single bucket lock makes the check and successful-send accounting atomic across workers. */
@@ -33,7 +36,7 @@ export async function lockEmailQuota(tx: BookingTransaction, organizationId: str
   const where = scope(organizationId, period.periodEndsAt);
   const [usage] = await tx.select().from(emailQuotaUsage).where(where).for("update");
   const used = usage!.essential + usage!.optional;
-  const remaining = period.limit === null ? null : Math.max(0, period.limit - used);
+  const remaining = period.limit === null ? null : Math.max(0, period.limit + usage!.addonUnits - used + usage!.essentialOverage);
   return {
     ...period,
     canSendOptional: (count = 1) => remaining === null || count <= remaining,

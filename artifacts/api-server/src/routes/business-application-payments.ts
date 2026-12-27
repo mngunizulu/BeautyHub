@@ -1,3 +1,4 @@
+import { localEmailBillingConfig, quotaSessionId, refreshEmailCheckout } from "../services/email-quota-payments";
 import { localTestRenewalsEnabled } from "../services/business-test-renewal";
 import { onboardingOffers } from "../services/onboarding-offers";
 import { and, eq } from "drizzle-orm";
@@ -123,6 +124,14 @@ applicationPaymentsRouter.post("/webhooks/stripe-test-applications", async (req,
   if (!config) throw new HttpError(404, "Stripe-Testmodus ist nicht eingerichtet.");
   if (!Buffer.isBuffer(req.body)) throw new HttpError(400, "Ungültige Stripe-Anfrage.");
   const event = verifyStripeTestEvent(req.body, req.get("stripe-signature") ?? "", config.webhook);
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.expired") {
+    const quota = z.object({ id: quotaSessionId, metadata: z.object({ bookity_email_quota: z.uuid() }) }).safeParse(event.data.object);
+    if (quota.success && localEmailBillingConfig()) {
+      await refreshEmailCheckout(quota.data.id);
+      res.status(204).end();
+      return;
+    }
+  }
   if (event.type === "checkout.session.completed") {
     const match = setupSession.safeParse(event.data.object);
     if (match.success) {

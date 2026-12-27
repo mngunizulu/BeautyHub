@@ -4,7 +4,7 @@ import { requireSaasFeature } from "../services/saas-entitlements";
 import { Router, type IRouter } from "express";
 import { and, asc, desc, eq, exists, gte, isNull, ne, or, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { businessMarketingPreferences, db, locations, marketingCapturedRecipients, marketingCaptures, marketingCampaigns, marketingTemplates, organizations, reservations, users } from "@workspace/db";
+import { businessMarketingPreferences, db, locations, marketingCapturedRecipients, marketingCaptures, marketingCampaigns, marketingTemplates, organizations, reservations, users, winbackSettings } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
 import type { BookingTransaction } from "../services/booking-quote";
@@ -13,7 +13,20 @@ import { allowRoles, requireAuthentication, requireOrganization } from "../middl
 export const marketingRouter: IRouter = Router();
 const settings = "/me/business-marketing";
 const campaigns = "/organizations/:organizationId/marketing-campaigns";
+const winback = "/organizations/:organizationId/customer-winback";
 const templates = "/organizations/:organizationId/marketing-templates";
+marketingRouter.use(winback, requireAuthentication, requireOrganization, allowRoles("owner", "manager"), requireSaasFeature("customerWinback"));
+marketingRouter.get(winback, async (req, res) => {
+  const [settings] = await db.select({ enabled: winbackSettings.enabled, inactivityDays: winbackSettings.inactivityDays })
+    .from(winbackSettings).where(eq(winbackSettings.organizationId, tenantId(req)));
+  res.set("Cache-Control", "no-store").json(settings ?? { enabled: false, inactivityDays: 60 });
+});
+marketingRouter.put(winback, async (req, res) => {
+  const data = input(z.strictObject({ enabled: z.boolean(), inactivityDays: z.union([z.literal(30), z.literal(60), z.literal(90)]) }), req.body);
+  await db.insert(winbackSettings).values({ organizationId: tenantId(req), ...data })
+    .onConflictDoUpdate({ target: winbackSettings.organizationId, set: data });
+  res.json(data);
+});
 const segmentInput = z.enum(["completed", "repeat"]);
 const campaignInput = z.strictObject({
   title: z.string().trim().min(1).max(120), subject: z.string().trim().min(1).max(160),

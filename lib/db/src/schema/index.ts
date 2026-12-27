@@ -44,3 +44,5 @@ export * from "./platform-invoices";
 export * from "./tariff-catalog";
 
 export * from "./email-quotas";
+
+export * from "./winback";

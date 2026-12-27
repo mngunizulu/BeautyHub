@@ -1,3 +1,5 @@
+import { CustomerWinback } from '@/components/customer-winback';
+import { EmailBillingPanel } from '@/components/email-billing';
 import { EmailQuotaPanel } from '@/components/email-quota';
 import { TariffFeature, TariffProvider, type WorkspaceTariff } from '@/components/tariff-lock';
 import { useQuery } from "@tanstack/react-query";
@@ -144,7 +146,7 @@ export default function WorkspacePage() {
           {section === 'standorte' && <div className="space-y-6"><LocationsSection ws={ws} perms={perms} /><PublicationPanel ws={ws} perms={perms} />{perms.canEdit && <Link className="underline" href={`/unternehmen/${ws.id}?bereich=galerie`}>Galerie öffnen</Link>}</div>}
           {section === 'galerie' && perms.canEdit && <GalleryPanel ws={ws} />}
           {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={perms.canEdit ? ws : { ...ws, locations: ws.locations.filter(({ id }) => readable.has(id)) }} />}
-          {section === 'marketing' && <div className="space-y-6"><EmailQuotaPanel organizationId={ws.id} /><TariffFeature feature="marketingCampaigns" label="Marketingkampagnen"><MarketingCampaigns organizationId={ws.id} /></TariffFeature><TariffFeature feature="loyaltyProgram" label="Treueprogramm"><LoyaltySettings organizationId={ws.id} /></TariffFeature><TariffFeature feature="bundleSales" label="Mehrleistungs-Pakete"><BusinessBookingBundles workspace={ws} /></TariffFeature><TariffFeature feature="packageSales" label="Leistungspakete mit Nutzungsguthaben"><BusinessPackages organizationId={ws.id} services={ws.services} /></TariffFeature><TariffFeature feature="reviews" label="Bewertungsverwaltung"><BusinessReviews organizationId={ws.id} /></TariffFeature></div>}
+          {section === 'marketing' && <div className="space-y-6"><EmailQuotaPanel organizationId={ws.id} /><TariffFeature feature="marketingCampaigns" label="Marketingkampagnen"><MarketingCampaigns organizationId={ws.id} /></TariffFeature><TariffFeature feature="customerWinback" label="Automatische Kundenrückgewinnung"><CustomerWinback organizationId={ws.id} /></TariffFeature><TariffFeature feature="loyaltyProgram" label="Treueprogramm"><LoyaltySettings organizationId={ws.id} /></TariffFeature><TariffFeature feature="bundleSales" label="Mehrleistungs-Pakete"><BusinessBookingBundles workspace={ws} /></TariffFeature><TariffFeature feature="packageSales" label="Leistungspakete mit Nutzungsguthaben"><BusinessPackages organizationId={ws.id} services={ws.services} /></TariffFeature><TariffFeature feature="reviews" label="Bewertungsverwaltung"><BusinessReviews organizationId={ws.id} /></TariffFeature></div>}
           {section === 'kunden' && (perms.canEdit
             ? <div className="space-y-6"><CustomerBookingBlocks organizationId={ws.id} />
               <PrivateCrm organizationId={ws.id} locations={perms.isOwner ? ws.locations : undefined} /></div>
@@ -166,7 +168,7 @@ export default function WorkspacePage() {
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Fachkraftpreise öffnen</Link>}
           </div>}
           {section === 'storno' && <PolicySection ws={ws} perms={perms} />}
-          {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.canEdit && <EmailQuotaPanel organizationId={ws.id} />}{perms.isOwner && <BusinessSaasPlan key={ws.id} organizationId={ws.id} />}</div>}
+          {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.canEdit && <EmailQuotaPanel organizationId={ws.id} />}{perms.isOwner && <><EmailBillingPanel organizationId={ws.id} /><BusinessSaasPlan key={ws.id} organizationId={ws.id} /></>}</div>}
         </div>
       </div>
     </div>

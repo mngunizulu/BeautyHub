@@ -1,3 +1,4 @@
+import { beginEmailCheckout, emailBillingView, quotaSessionId, refreshEmailCheckout, resumeEmailCheckout } from "../services/email-quota-payments";
 import { emailQuotaView } from "../services/email-quota";
 import { publishedTariffs, tariffCodes } from "../services/tariff-catalog";
 import { Router, type IRouter } from "express";
@@ -6,7 +7,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod/v4";
 import { db, locations, organizations, saasChanges, saasPlans, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
-import { input, tenantId } from "../lib/input";
+import { input, tenantId, uuid } from "../lib/input";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 import { applyDueSaasDowngrade, canAddSaasLocation, clearPendingSaasDowngrade, effectiveSaasState, effectiveSaasSubscription, locationWithinSaasPlan, lockSaasOrganization, saasDay, saasPlanRank } from "../services/saas-subscriptions";
 
@@ -38,6 +39,27 @@ saasRouter.get("/organizations/:organizationId/email-quota", requireAuthenticati
   allowRoles("owner", "manager"), async (req, res) => {
     res.set("Cache-Control", "no-store").json(await emailQuotaView(tenantId(req)));
   });
+const emailBilling = "/organizations/:organizationId/email-billing";
+saasRouter.use(emailBilling, requireAuthentication, requireOrganization, allowRoles("owner"));
+saasRouter.get(emailBilling, async (req, res) => {
+  res.set("Cache-Control", "no-store").json(await emailBillingView(tenantId(req)));
+});
+const emailBillingLimit = rateLimit({ windowMs: 3600000, limit: 30, keyGenerator: (req) => req.identity!.id });
+const paymentFields = { expectedCents: z.number().int().min(50).max(99999999), requestId: z.uuid() };
+saasRouter.post(emailBilling + "/checkout", emailBillingLimit, async (req, res) => {
+  const data = input(z.discriminatedUnion("kind", [
+    z.strictObject({ ...paymentFields, kind: z.literal("addon"), units: z.number().int().positive() }),
+    z.strictObject({ ...paymentFields, kind: z.literal("overage") }),
+  ]), req.body);
+  res.set("Cache-Control", "no-store").json(await beginEmailCheckout(tenantId(req), req.identity!.id, data));
+});
+saasRouter.post(emailBilling + "/checkout/:id", emailBillingLimit, async (req, res) => {
+  res.set("Cache-Control", "no-store").json(await resumeEmailCheckout(tenantId(req), uuid(req.params.id)));
+});
+saasRouter.post(emailBilling + "/complete", emailBillingLimit, async (req, res) => {
+  const { sessionId } = input(z.strictObject({ sessionId: quotaSessionId }), req.body);
+  res.set("Cache-Control", "no-store").json({ status: await refreshEmailCheckout(sessionId, tenantId(req)) });
+});
 saasRouter.use(business, requireAuthentication, requireOrganization, allowRoles("owner"));
 saasRouter.get(business, async (req, res) => {
   const organizationId = tenantId(req);

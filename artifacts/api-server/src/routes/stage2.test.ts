@@ -1,3 +1,4 @@
+import { deliverNextWinbackEmail } from "../services/winback";
 import { deliverNextMarketingEmail } from "../services/marketing-email-delivery";
 import { applyDueSaasDowngrades } from "../services/saas-subscriptions";
 import { loadSaasEntitlements } from "../services/saas-entitlements";
@@ -16,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  db, pool, emailQuotaUsage, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+  db, pool, emailQuotaUsage, winbackDeliveries, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, platformStaff, platformStaffAudit, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
@@ -3915,5 +3916,187 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect(originals).toHaveLength(3);
     const originalServices = await db.select().from(services).where(inArray(services.locationId, originals.map((loc) => loc.id)));
     expect(originalServices).toHaveLength(9);
+  });
+  it("settles email add-ons once and bills closed-period overage without charging the open period", async () => {
+    const [organization] = await db.insert(organizations).values({ name: "QA email billing" }).returning();
+    const id = organization!.id;
+    const period = new Date(Date.now() + 10 * 86400000);
+    const path = "/api/organizations/" + id + "/email-billing";
+    await db.insert(memberships).values({ organizationId: id, userId: ownerId, role: "owner" });
+    await db.insert(saasSubscriptions).values({ organizationId: id, planCode: "starter", state: "active", periodEndsAt: period });
+    await db.insert(emailQuotaUsage).values([
+      { organizationId: id, periodEndsAt: period, essential: 765, essentialOverage: 15 },
+      { organizationId: id, periodEndsAt: new Date(+period - 20 * 86400000), essential: 25, essentialOverage: 25 },
+    ]);
+    const cors = (method: "get" | "post", tail = "", actor = owner) => authed(method, path + tail, actor);
+    const quota = () => authed("get", "/api/organizations/" + id + "/email-quota");
+    const balance = async () => (await cors("get")).body;
+    const overage = (expectedCents: number) => ({ kind: "overage", expectedCents, requestId: randomUUID() });
+    const [testSecret, testPublishable, testWebhook, testOrigin, billingFlag] = [
+      "BEAUTYHUB_STRIPE_TEST_SECRET_KEY", "BEAUTYHUB_STRIPE_TEST_PUBLISHABLE_KEY", "BEAUTYHUB_STRIPE_TEST_WEBHOOK_SECRET",
+      "BEAUTYHUB_STRIPE_TEST_APP_URL", "BEAUTYHUB_STRIPE_TEST_EMAIL_BILLING",
+    ];
+    vi.stubEnv(testSecret!, "sk_test_fixture");
+    vi.stubEnv(testPublishable!, "pk_test_fixture");
+    vi.stubEnv(testWebhook!, "whsec_fixture");
+    vi.stubEnv(testOrigin!, "http://localhost:18123");
+    vi.stubEnv(billingFlag!, "1");
+    const sessions = new Map<string, { id: string; livemode: boolean; mode: string; status: string;
+      payment_status: string; amount_total: number; currency: string; url: string; metadata: { bookity_email_quota: string } }>();
+    const fetchStripe = vi.fn<typeof fetch>(async (url, init) => {
+      const endpoint = new URL(String(url)).pathname;
+      if (endpoint === "/v1/checkout/sessions") {
+        const fields = new URLSearchParams(String(init?.body));
+        const ref = fields.get("metadata[bookity_email_quota]")!;
+        expect(new Headers(init?.headers).get("Idempotency-Key")).toBe("bookity-email-quota-" + ref);
+        const sessionId = "cs_test_" + ref.replaceAll("-", "");
+        const saved = sessions.get(sessionId) ?? { id: sessionId, livemode: false, mode: "payment",
+          status: "open", payment_status: "unpaid", amount_total: Number(fields.get("line_items[0][price_data][unit_amount]")),
+          currency: "eur", url: "https://checkout.stripe.com/c/pay/" + sessionId, metadata: { bookity_email_quota: ref } };
+        sessions.set(sessionId, saved);
+        return Response.json(saved);
+      }
+      const saved = sessions.get(endpoint.split("/").at(-1)!);
+      return Response.json(saved, { status: saved ? 200 : 404 });
+    });
+    vi.stubGlobal("fetch", fetchStripe);
+    try {
+      expect((await balance()).unbilledCents).toBe(25);
+      expect((await cors("post", "/checkout").send(overage(50))).status).toBe(409);
+      expect((await cors("get", "", outsider)).status).toBe(403);
+      const addon = { kind: "addon", units: 500, expectedCents: 500, requestId: randomUUID() };
+      expect((await cors("post", "/checkout").send({ ...addon, expectedCents: 501 })).status).toBe(409);
+      const started = await cors("post", "/checkout").send(addon);
+      expect(started.status).toBe(200);
+      const first = [...sessions.values()][0]!;
+      expect((await cors("post", "/checkout").send(addon)).body.id).toBe(started.body.id);
+      expect(sessions.size).toBe(1);
+      expect((await quota()).body).toMatchObject({ addonUnits: 0, remaining: 0, essentialOverage: 15 });
+      first.status = "complete";
+      first.payment_status = "paid";
+      first.amount_total--;
+      const finish = (sessionId: string) => cors("post", "/complete").send({ sessionId });
+      expect((await finish(first.id)).status).toBe(409);
+      first.amount_total++;
+      expect((await Promise.all([finish(first.id), finish(first.id)])).map(({ body }) => body.status)).toEqual(["paid", "paid"]);
+      expect((await quota()).body).toMatchObject({ addonUnits: 500, remaining: 500, essentialOverage: 15 });
+      await db.insert(emailQuotaUsage).values({
+        organizationId: id, periodEndsAt: new Date(+period - 30 * 86400000), essential: 35, essentialOverage: 35,
+      });
+      const starts = await Promise.all([overage(60), overage(60)].map((purchase) => cors("post", "/checkout").send(purchase)));
+      expect(starts.map(({ status }) => status).sort()).toEqual([200, 409]);
+      const overageCheckout = [...sessions.values()][1]!;
+      expect(overageCheckout.amount_total).toBe(60);
+      overageCheckout.status = "expired";
+      expect((await finish(overageCheckout.id)).body.status).toBe("expired");
+      expect((await balance()).unbilledCents).toBe(60);
+      expect((await cors("post", "/checkout").send(overage(60))).status).toBe(200);
+      const replacement = [...sessions.values()][2]!;
+      replacement.status = "complete";
+      replacement.payment_status = "paid";
+      expect((await finish(replacement.id)).body.status).toBe("paid");
+      expect((await balance()).unbilledCents).toBe(0);
+      expect((await quota()).body.essentialOverage).toBe(15);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      await db.delete(memberships).where(eq(memberships.organizationId, id));
+      await db.delete(organizations).where(eq(organizations.id, id));
+    }
+  });
+
+
+  it("runs Business Pro winback once per inactivity period and rechecks consent, future bookings and quota", async () => {
+    const [organization] = await db.insert(organizations).values({ name: "QA Winback" }).returning();
+    const id = organization!.id;
+    const providerId = "qa-winback-recipient-" + suffix;
+    const [recipient] = await db.insert(users).values({
+      externalIdentityId: providerId, email: providerId + "@example.com", displayName: "QA Winback Recipient",
+      emailVerified: true, accountDomain: "consumer",
+    }).returning();
+    const slug = "qa-winback-" + suffix;
+    const period = new Date(Date.now() + 10 * 86400000);
+    const [branch] = await db.insert(locations).values({
+      organizationId: id, slug, name: "Winback Studio", categoryId, city: "Essen", district: "", address: "",
+      postalCode: "45127", description: "", imageKey: "illustration",
+    }).returning();
+    const [professional] = await db.insert(employees).values({
+      organizationId: id, locationId: branch!.id, displayName: "QA Winback Staff",
+    }).returning();
+    const [policy] = await db.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, orgId)).limit(1);
+    await db.insert(memberships).values({ organizationId: id, userId: ownerId, role: "owner" });
+    await db.insert(saasSubscriptions).values({ organizationId: id, planCode: "professional", state: "active", periodEndsAt: period });
+    const makeBooking = async (days: number, status: "confirmed" | "completed") => {
+      const startsAt = new Date(Date.now() + days * 86400000);
+      const [row] = await db.insert(reservations).values({
+        locationId: branch!.id, employeeId: professional!.id, userId: recipient!.id, status, startsAt,
+        endsAt: new Date(+startsAt + 1800000), items: [], priceCents: 0, durationMinutes: 30,
+        policyVersion: policy!.version, policyNoticeHours: policy!.noticeHours, policySnapshot: policy!,
+        idempotencyKey: randomUUID(), requestHash: "fixture",
+      }).returning();
+      return row!;
+    };
+    const booking = await makeBooking(-45, "completed");
+    const path = "/api/organizations/" + id + "/customer-winback";
+    const consent = (value: boolean) => authed("put", "/api/me/business-marketing/" + id, providerId).send({ consent: value });
+    const settings = (inactivityDays: number, enabled = true) => authed("put", path).send({ enabled, inactivityDays });
+    const origin = new URL("http://localhost:18124");
+    const local = await mkdtemp(join(tmpdir(), "bookity-winback-"));
+    const provider = vi.fn(captureBookingEmails(local));
+    const run = (now = new Date()) => deliverNextWinbackEmail(provider, origin, now);
+    const quotaScope = and(eq(emailQuotaUsage.organizationId, id), eq(emailQuotaUsage.periodEndsAt, period));
+    const delivery = async () => (await db.select().from(winbackDeliveries).where(eq(winbackDeliveries.bookingId, booking.id)))[0];
+    try {
+      expect((await authed("get", path)).status).toBe(403);
+      expect((await settings(30)).status).toBe(403);
+      await db.update(saasSubscriptions).set({ planCode: "business_pro" }).where(eq(saasSubscriptions.organizationId, id));
+      expect((await authed("get", path)).body).toEqual({ enabled: false, inactivityDays: 60 });
+      expect((await settings(45)).status).toBe(400);
+      expect((await settings(90)).body).toEqual({ enabled: true, inactivityDays: 90 });
+      expect((await consent(true)).status).toBe(204);
+      expect(await run()).toBe(false);
+      expect((await settings(60)).status).toBe(200);
+      expect(await run()).toBe(false);
+      expect((await settings(30)).status).toBe(200);
+      expect((await consent(false)).status).toBe(204);
+      expect(await run()).toBe(false);
+      expect((await consent(true)).status).toBe(204);
+      const future = await makeBooking(5, "confirmed");
+      expect(await run()).toBe(false);
+      await db.update(reservations).set({ status: "cancelled" }).where(eq(reservations.id, future.id));
+      await db.insert(emailQuotaUsage).values({ organizationId: id, periodEndsAt: period, essential: 3000 });
+      expect(await run()).toBe(true);
+      expect(await delivery()).toMatchObject({ attempts: 0, deliveredAt: null });
+      expect(provider).not.toHaveBeenCalled();
+      expect((await consent(false)).status).toBe(204);
+      const afterQuotaRetry = new Date(Date.now() + 3600000 + 1000);
+      await db.update(emailQuotaUsage).set({ essential: 2999 }).where(quotaScope);
+      expect(await run(afterQuotaRetry)).toBe(false);
+      expect(provider).not.toHaveBeenCalled();
+      expect((await consent(true)).status).toBe(204);
+      await Promise.all([run(afterQuotaRetry), run(afterQuotaRetry)]);
+      expect(provider).toHaveBeenCalledTimes(1);
+      expect(await delivery()).toMatchObject({ attempts: 1, deliveredAt: expect.any(Date) });
+      const mails = await readdir(local);
+      expect(mails).toEqual(["winback-" + booking.id + ".json"]);
+      const message = JSON.parse(readFileSync(join(local, mails[0]!), "utf8"));
+      expect(message.text).toContain("/konto?business-marketing=" + id);
+      expect((await db.select().from(emailQuotaUsage).where(quotaScope))[0]!.optional).toBe(1);
+      await db.update(emailQuotaUsage).set({ essential: 2998 }).where(quotaScope);
+      expect(await run(afterQuotaRetry)).toBe(false);
+      const next = await makeBooking(-35, "completed");
+      expect(await run(afterQuotaRetry)).toBe(true);
+      expect(provider).toHaveBeenCalledTimes(2);
+      expect(provider.mock.calls[1]![0]).toBe("winback-" + next.id);
+    } finally {
+      await rm(local, { recursive: true, force: true });
+      await db.delete(businessMarketingPreferences).where(eq(businessMarketingPreferences.organizationId, id));
+      await db.delete(reservations).where(eq(reservations.locationId, branch!.id));
+      await db.delete(employees).where(eq(employees.id, professional!.id));
+      await db.delete(locations).where(eq(locations.id, branch!.id));
+      await db.delete(memberships).where(eq(memberships.organizationId, id));
+      await db.delete(organizations).where(eq(organizations.id, id));
+      await db.delete(users).where(eq(users.id, recipient!.id));
+    }
   });
 });

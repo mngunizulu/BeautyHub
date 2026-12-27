@@ -631,6 +631,20 @@
       "when": 1798127479277,
       "tag": "0089_email_quota_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798127479278,
+      "tag": "0090_email_quota_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1798127479279,
+      "tag": "0091_customer_winback",
+      "breakpoints": true
     }
   ]
 }
