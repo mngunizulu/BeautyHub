@@ -1,6 +1,8 @@
+import { demoDuration } from "../services/demo-access";
+import { tariffCodes } from "../services/tariff-catalog";
 import { and, asc, eq, gt, isNull, not, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { businessApplicationPayments as payments, businessApplications, db, locations, organizations, platformBusinessAudit, platformInvoices, saasSubscriptions } from "@workspace/db";
+import { businessApplicationPayments as payments, businessApplications, db, demoSettings, locations, organizations, platformBusinessAudit, platformInvoices, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, uuid } from "../lib/input";
 import { csvLabel } from "../lib/csv";
@@ -12,7 +14,7 @@ import { Router } from "express";
 export const operationsBusinessesRouter = Router();
 
 const path = "/ops/businesses";
-const previewDays = 14;
+
 const filters = z.strictObject({
   search: z.string().trim().max(120).default(""),
   plan: z.enum(["starter", "professional", "business_pro", "enterprise", "demo", "none"]).optional(),
@@ -29,7 +31,7 @@ function businesses(query: z.infer<typeof filters>, limit: number, offset = 0) {
     .orderBy(asc(platformInvoices.dueOn), asc(platformInvoices.id)).limit(1).as("oldest_invoice");
   return db.select({
     id: organizations.id, name: organizations.name, firstPaymentPending: organizations.firstPaymentPending,
-    demoAccessEndsAt: organizations.demoAccessEndsAt, demoActive: sql<boolean>`coalesce(${activeDemo}, false)`,
+    demoAccessEndsAt: organizations.demoAccessEndsAt, demoPlanCode: organizations.demoPlanCode, demoRequest: organizations.demoRequestedPlanCode, demoApplicationOnly: organizations.demoApplicationOnly, demoActive: sql<boolean>`coalesce(${activeDemo}, false)`,
     plan: saasSubscriptions.planCode, subscriptionState: sql<string | null>`case
       when ${saasSubscriptions.cancelAtPeriodEnd} and ${saasSubscriptions.periodEndsAt} <= now() then 'cancelled'
       when ${saasSubscriptions.state} <> 'cancelled' and ${saasSubscriptions.periodEndsAt} <= now() then 'expired'
@@ -53,14 +55,14 @@ function businesses(query: z.infer<typeof filters>, limit: number, offset = 0) {
 operationsBusinessesRouter.use(path, (_req, res, next) => {
   const staff = res.locals.platformStaff as { isOwner: boolean; roles: readonly string[] };
   if (!staff || !staff.isOwner && !staff.roles.some((role) => role === "billing" || role === "onboarding"))
-    throw new HttpError(403, "Berechtigung für die Betriebsverwaltung erforderlich.", "OPS_ACCESS_REQUIRED");
+    throw new HttpError(403, "Berechtigung fÃ¼r die Betriebsverwaltung erforderlich.", "OPS_ACCESS_REQUIRED");
   next();
 });
 
 operationsBusinessesRouter.get(path, async (req, res) => {
   const { offset, ...query } = input(filters.extend({ offset: z.coerce.number().int().min(0).max(1000000).default(0) }), req.query);
   const items = await businesses(query, 21, offset);
-  res.json({ rows: items.slice(0, 20).map((item) => ({ ...item, paymentSignal: paymentSignal(item.daysOverdue) })), hasMore: items.length > 20, previewDays });
+  res.json({ rows: items.slice(0, 20).map((item) => ({ ...item, paymentSignal: paymentSignal(item.daysOverdue) })), hasMore: items.length > 20, previewDays: await demoDuration(), canEditDemoDuration: res.locals.platformStaff.isOwner });
 });
 
 operationsBusinessesRouter.get(path + "/export", async (req, res) => {
@@ -68,10 +70,10 @@ operationsBusinessesRouter.get(path + "/export", async (req, res) => {
   if (!staff.isOwner && !staff.roles.includes("billing")) throw new HttpError(403, "Abrechnungszugriff erforderlich.", "OPS_ACCESS_REQUIRED");
   const query = input(filters, req.query);
   const items = await businesses(query, 5001);
-  if (items.length > 5000) throw new HttpError(422, "Bitte grenze den Export auf höchstens 5.000 Betriebe ein.");
+  if (items.length > 5000) throw new HttpError(422, "Bitte grenze den Export auf hÃ¶chstens 5.000 Betriebe ein.");
   await db.insert(platformBusinessAudit).values({ staffId: staff.id, action: "csv_export", rowCount: items.length });
   const lines = [
-    "Betriebs-ID;Betrieb;Tarif;Abostatus;Demo aktiv;Demo endet am (UTC);Erstzahlung;Fälligkeit;Überfällige Tage;Zahlungsampel;Standorte",
+    "Betriebs-ID;Betrieb;Tarif;Abostatus;Demo aktiv;Demo endet am (UTC);Erstzahlung;FÃ¤lligkeit;ÃœberfÃ¤llige Tage;Zahlungsampel;Standorte",
     ...items.map((item) => [item.id, item.name, item.plan ?? "", item.subscriptionState ?? "",
       item.demoActive ? "Ja" : "Nein", item.demoAccessEndsAt?.toISOString() ?? "", item.payment, item.dueOn ?? "", item.daysOverdue === null ? "" : String(Math.max(0, item.daysOverdue)),
       { unknown: "Unbekannt", normal: "Ohne Warnstufe", orange: "Orange", red: "Rot" }[paymentSignal(item.daysOverdue)], String(item.locationCount)].map(csvLabel).join(";")),
@@ -85,24 +87,24 @@ operationsBusinessesRouter.put(path + "/:id/demo/:requestId", async (req, res) =
   if (!staff.isOwner && !staff.roles.includes("onboarding")) throw new HttpError(403, "Betriebsbetreuung erforderlich.", "OPS_ACCESS_REQUIRED");
   const id = uuid(req.params.id);
   const requestId = uuid(req.params.requestId);
-  input(z.strictObject({}), req.body);
+  const { planCode } = input(z.strictObject({ planCode: z.enum(tariffCodes).default("business_pro") }), req.body);
   const expiresAt = await db.transaction(async (tx) => {
     const [company] = await tx.select().from(organizations).where(eq(organizations.id, id)).for("update");
     if (!company || company.isDemo) throw new HttpError(404, "Betrieb nicht gefunden.");
     const [prior] = await tx.select().from(platformBusinessAudit).where(eq(platformBusinessAudit.id, requestId));
     if (prior) {
-      if (prior.action !== "demo_granted" || prior.organizationId !== id || prior.staffId !== staff.id)
+      if (prior.action !== "demo_granted" || prior.organizationId !== id || prior.staffId !== staff.id || (prior.demoPlanCode ?? "business_pro") !== planCode)
         throw new HttpError(409, "Diese Vorgangs-ID wurde bereits verwendet.");
       return prior.demoEndsAt;
     }
     const now = new Date();
-    if (company.firstPaymentPending || company.suspendedAt)
-      throw new HttpError(409, "Der Demo-Zugang ist für freigegebene Betriebe ohne offene Erstzahlung verfügbar.");
+    if (company.firstPaymentPending || company.suspendedAt || company.demoApplicationOnly)
+      throw new HttpError(409, "Der Demo-Zugang ist fÃ¼r freigegebene Betriebe ohne offene Erstzahlung verfÃ¼gbar.");
     if (company.demoAccessEndsAt && company.demoAccessEndsAt > now)
       throw new HttpError(409, "Der Demo-Zugang ist bereits aktiv.");
-    const demoEndsAt = new Date(+now + previewDays * saasDay);
-    await tx.insert(platformBusinessAudit).values({ id: requestId, organizationId: id, staffId: staff.id, action: "demo_granted", demoEndsAt });
-    await tx.update(organizations).set({ demoAccessEndsAt: demoEndsAt }).where(eq(organizations.id, id));
+    const demoEndsAt = new Date(+now + await demoDuration(tx) * saasDay);
+    await tx.insert(platformBusinessAudit).values({ id: requestId, organizationId: id, staffId: staff.id, action: "demo_granted", demoEndsAt, demoPlanCode: planCode });
+    await tx.update(organizations).set({ demoAccessEndsAt: demoEndsAt, demoPlanCode: planCode }).where(eq(organizations.id, id));
     return demoEndsAt;
   });
   res.json({ expiresAt });
@@ -139,4 +141,12 @@ operationsBusinessesRouter.put(path + "/:id/invoices/:invoiceId/paid", async (re
   if (!exists) throw new HttpError(404, "Rechnung nicht gefunden.");
   await db.update(platformInvoices).set({ paidAt: new Date(), paidBy }).where(and(invoice, isNull(platformInvoices.paidAt)));
   res.json({ id });
+});
+
+operationsBusinessesRouter.put(path + "/demo-settings", async (req, res) => {
+  const staff = res.locals.platformStaff;
+  if (!staff.isOwner) throw new HttpError(403, "Nur Plattform-Owner kÃ¶nnen die Standarddauer Ã¤ndern.");
+  const { days } = input(z.strictObject({ days: z.number().int().min(1).max(90) }), req.body);
+  await db.insert(demoSettings).values({ days, staffId: staff.id });
+  res.status(204).end();
 });

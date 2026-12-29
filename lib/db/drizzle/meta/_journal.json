@@ -652,6 +652,62 @@
       "when": 1798127479280,
       "tag": "0092_account_erasure",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1798127479281,
+      "tag": "0093_demo_applications",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1798127479282,
+      "tag": "0094_scheduled_first_billing",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1798127479283,
+      "tag": "0095_booking_card_preference",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1798127479284,
+      "tag": "0096_homepage_banner_slides",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1798127479285,
+      "tag": "0097_customer_badges",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798127479286,
+      "tag": "0098_private_customer_profile_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798127479287,
+      "tag": "0099_customer_public_profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1798127479288,
+      "tag": "0100_customer_clubs",
+      "breakpoints": true
     }
   ]
 }

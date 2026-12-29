@@ -4,7 +4,7 @@ import { useLanguage } from '@/lib/language';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '@clerk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { customFetch, getListMyPaymentMethodsQueryKey, useListMyPaymentMethods, type BusinessDetail, type MyAppointmentPaymentHistory } from '@workspace/api-client-react';
+import { customFetch, getListMyPaymentMethodsQueryKey, type BusinessDetail, type MyAppointmentPaymentHistory } from '@workspace/api-client-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Link } from 'wouter';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
@@ -164,7 +164,11 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
   const [voucherPendingScope, setVoucherPendingScope] = useState<string>();
   const base = `/api/businesses/${business.slug}`;
   const methodsKey = getListMyPaymentMethodsQueryKey();
-  const methods = useListMyPaymentMethods({ query: { queryKey: methodsKey, enabled: signedIn } });
+  const methods = useQuery({
+    queryKey: [...methodsKey, business.slug], enabled: signedIn,
+    queryFn: ({ signal }) => getBookingData<{ id: string; provider: string; status: string }[]>(
+      '/api/me/payment-methods?bookingSlug=' + encodeURIComponent(business.slug), signal),
+  });
 
   const setupPayment = useMutation({
     mutationFn: () => sendBookingData('/api/me/payment-methods/simulated'),
@@ -179,7 +183,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
       ...(result.bundle ? { bundleId: result.bundle.id, bundleVersion: result.bundle.version,
         voucherCode: appliedVoucher?.code, expectedDueCents: appliedVoucher?.dueCents ?? result.bundle.priceCents } : { items }),
       policyVersion: result.policy?.version, expectedPriceCents: result.bundle?.priceCents ?? slot.quote?.priceCents ?? result.quote.priceCents,
-      paymentMethodId: needsNoShowMethod ? paymentMethod?.id : undefined, acceptPolicy: accepted, expectedEndsAt: slot.endsAt, appointmentNote: appointmentNote.trim() || undefined,
+      paymentMethodId: needsCard ? paymentMethod?.id : undefined, acceptPolicy: accepted, expectedEndsAt: slot.endsAt, appointmentNote: appointmentNote.trim() || undefined,
       noShowConsent: stripeCards && needsNoShowMethod && feeConsent === feeConsentKey
         ? { amountCents: noShowFeeCents, version: noShowAuthorizationVersion } : undefined,
       expectedProfessionals: slot.mixed ? slot.quote?.items.map((line) => line.employeeId) : undefined,
@@ -212,10 +216,11 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
   const total = result?.bundle?.priceCents ?? bundle?.priceCents ?? slot?.quote?.priceCents ?? lines.reduce((sum, line) => sum + line.priceCents, 0);
   const noShowFeeCents = result?.policy ? result.policy.noShowFeeType === 'fixed' ? result.policy.noShowFeeValue
     : Math.round(total * result.policy.noShowFeeValue / 100) : 0;
-  const needsNoShowMethod = noShowFeeCents > 0;
+  const needsCard = result?.cardRequired ?? noShowFeeCents > 0;
+  const needsNoShowMethod = needsCard && noShowFeeCents > 0;
   const stripeCards = !!result?.stripeCustomerCards;
   const paymentMethod = methods.data?.find(({ provider, status }) =>
-    provider === (stripeCards ? 'stripe-test-customer-card' : 'beautyhub-simulated') && status === 'active');
+    status === 'active' && (stripeCards ? provider === 'stripe-test-customer-card' || provider.startsWith('stripe-test-booking-card:') : provider === 'beautyhub-simulated'));
   const feeConsentKey = JSON.stringify([selected, result?.policy?.version, noShowFeeCents]);
   const voucherScope =`${result?.bundle?.version}/${selected}/${total}`;
   const appliedVoucher = voucher?.scope === voucherScope ? voucher : undefined;
@@ -264,9 +269,9 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
             disabled={waitlist.isSuccess} onClick={() => waitlist.mutate()}>{waitlist.isSuccess ? t("Auf der Warteliste", "On the waiting list") : t("Auf die Warteliste setzen", "Join the waiting list")}</PrimaryButton>)
           : result.policy && <>
             <p>{t("Du bezahlst die Behandlung vor Ort.", "You pay for the treatment at the venue.")}</p>
-            {needsNoShowMethod && (paymentMethod ? <p>{stripeCards ? t('Stripe-Testkarte hinterlegt.', 'Stripe test card saved.')
+            {needsCard && (paymentMethod ? <p>{stripeCards ? paymentMethod.provider.startsWith('stripe-test-booking-card:') ? t('Testkarte für diese Buchung bereit.', 'Test card ready for this booking.') : t('Stripe-Testkarte hinterlegt.', 'Stripe test card saved.')
               : t("Simulierte Zahlungsmethode hinterlegt.", "Simulated payment method saved.")}</p>
-              : stripeCards ? <Link className="underline" href="/konto#zahlungsmethoden">{t('Testkarte im Konto hinterlegen', 'Save a test card in your account')}</Link>
+              : stripeCards ? <Link className="underline" href={'/konto?buchung=' + encodeURIComponent(business.slug) + '#zahlungsmethoden'}>{t('Testkarte für die Buchung hinterlegen', 'Set up a test card for this booking')}</Link>
               : methods.isError ? <button type="button" className="underline" onClick={() => methods.refetch()}>{t("Zahlungsmethoden erneut laden", "Reload payment methods")}</button>
               : <PrimaryButton type="button" testId="setup-simulated-payment" pending={setupPayment.isPending} disabled={methods.isPending}
                 onClick={() => setupPayment.mutate()}>{t("Simulierte Zahlungsmethode hinterlegen", "Add a simulated payment method")}</PrimaryButton>)}
@@ -314,7 +319,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
         {signedIn && result?.slots.length && result.policy ? <div className="space-y-2 border-t border-border pt-3">
           {bundle && <p>{t('Zahlung vor Ort', 'Pay in person')} · {formatCents(appliedVoucher?.dueCents ?? total, language)}</p>}
           <PrimaryButton type="button" testId="booking-confirm" pending={confirm.isPending}
-              disabled={!slot || !accepted || (needsNoShowMethod && (!paymentMethod || (stripeCards && feeConsent !== feeConsentKey))) || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
+              disabled={!slot || !accepted || (needsCard && (!paymentMethod || (stripeCards && needsNoShowMethod && feeConsent !== feeConsentKey))) || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
               onClick={() => { if (slot) confirm.mutate({ slot, result }); }}>
             {bundle ? t('Paket verbindlich buchen', 'Confirm bundle booking') : t("Termin bestätigen", "Confirm appointment")}
           </PrimaryButton>
@@ -403,6 +408,8 @@ export function AccountBookings() {
   const filter = useRef<HTMLSelectElement>(null);
   const [announcement, setAnnouncement] = useState('');
   const list = useQuery({ queryKey: [...myBookingsKey, status], refetchInterval: 15000, refetchOnWindowFocus: 'always', queryFn: ({ signal }) => getBookingData<Booking[]>('/api/me/bookings?status=' + status, signal) });
+  const first = list.data?.[0];
+  const showNext = first?.status === 'confirmed' && Date.parse(first.startsAt) >= Date.now();
   return <div className="space-y-6"><Panel title={t("Meine Termine", "My appointments")}>
     <label className="mb-4 grid gap-1">Terminstatus
       <select ref={filter} className={inputCls} value={status} onChange={(event) => {
@@ -418,10 +425,12 @@ export function AccountBookings() {
     <p role="status">{announcement}</p>
     {list.isPending ? <p role="status">{t("Termine werden geladen …", "Loading appointments…")}</p>
       : list.isError ? <button type="button" className="underline" onClick={() => list.refetch()}>{t("Termine erneut laden", "Reload appointments")}</button>
-      : list.data.length ? <ul className="grid gap-3">{list.data.map((booking) => <BookingRow key={booking.id} booking={booking} onCancelled={() => {
+      : list.data.length ? <>
+      {showNext && <h3 className="mb-2 font-semibold">{t("Nächster Termin", "Next appointment")}</h3>}
+      <ul className="grid gap-3">{list.data.map((booking) => <BookingRow key={booking.id} booking={booking} onCancelled={() => {
         setAnnouncement(t("Termin storniert.", "Appointment cancelled."));
         filter.current?.focus();
-      }} />)}</ul>
+      }} />)}</ul></>
       : <p>{t("Keine Termine für diesen Filter.", "No appointments match this filter.")}</p>}
   </Panel><CustomerWaitlist /></div>;
 }

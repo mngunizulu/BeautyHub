@@ -22,6 +22,7 @@ type Plan = {
 
 export default function BusinessPricing() {
   const { t, language } = useLanguage();
+  const demo = useQuery({ queryKey: ['public-demo'], queryFn: ({ signal }) => getBookingData<{ days: number }>('/api/business-plans/demo', signal) });
   const plans = useQuery({ queryKey: ['public-business-plans'], queryFn: ({ signal }) => getBookingData<Plan[]>('/api/business-plans', signal) });
   return <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
     <h1 className="font-display text-4xl">{t('Preise und Pakete', 'Pricing and plans')}</h1>
@@ -29,6 +30,12 @@ export default function BusinessPricing() {
     {plans.isPending && <p role="status">{t('Tarife werden geladen …', 'Loading plans…')}</p>}
     {plans.isError && <ErrorState title={t('Tarife konnten nicht geladen werden.', 'Could not load plans.')} onRetry={() => plans.refetch()} />}
     <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      {demo.data && <section className="rounded-2xl border border-border p-5">
+        <h2 className="font-display text-2xl">Demo</h2>
+        <p className="mt-2 font-semibold">0 € · {demo.data.days} {t('Tage', 'days')}</p>
+        <p>{t('Nach Freigabe. Endet automatisch.', 'Starts after approval. Ends automatically.')}</p>
+        <Link href="/fuer-unternehmen?tarif=demo" className="mt-2 inline-block underline">{t('Demo beantragen', 'Apply for a demo')}</Link>
+      </section>}
       {plans.data?.map((plan) => <section key={plan.code} className="min-w-0 rounded-2xl border border-border p-5">
         <h2 className="font-display text-2xl">{plan.name}</h2>
         <p className="mt-2 font-semibold">{plan.monthlyCents === null ? t('Individuelles Angebot', 'Custom quote')
@@ -40,7 +47,7 @@ export default function BusinessPricing() {
           : plan.profileLimit + ' ' + t('Mitarbeitendenprofile', 'staff profiles')}</p>
         <p>{plan.emailLimit === null ? t('E-Mails nach Vereinbarung', 'Email allowance by agreement')
           : plan.emailLimit.toLocaleString(language) + ' ' + t('E-Mails pro Abrechnungsmonat', 'emails per billing month')}</p>
-        <p>{t('6 Galeriebilder je Standort', '6 gallery images per location')}</p>
+        <p>{t('Bis zu 6 Foto-Uploads je Standort, davon bis zu 4 öffentlich in der Galerie', 'Up to 6 photo uploads per location, with up to 4 in the public gallery')}</p>
         {plan.trialDays > 0 && <p>{plan.trialDays} {t('Tage Testphase bei Berechtigung', 'trial days if eligible')}</p>}
         <ul className="mt-4 list-disc space-y-1 pl-5 text-sm">
           {features.filter(([key]) => plan.enabled.includes(key)).map(([key, de, en]) => <li key={key}>{t(de, en)}</li>)}

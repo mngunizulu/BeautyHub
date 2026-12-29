@@ -20,7 +20,9 @@ export function sendImage(res: Response, image: { mime: string; content: Buffer 
   res.set("Cache-Control", "no-store").type(image.mime).send(image.content);
 }
 
-export function validateGalleryImage(body: unknown, contentType: string | undefined) {
+export function validateGalleryImage(body: unknown, contentType: string | undefined,
+  { minWidth, minHeight, maxWidth, maxHeight } = { minWidth: 640, minHeight: 360, maxWidth: 3840, maxHeight: 3840 },
+) {
   const mime = Buffer.isBuffer(body) ? imageType(body) : undefined;
   if (!mime || mime !== contentType) throw new HttpError(400, "Bitte lade ein gültiges JPEG-, PNG- oder WebP-Bild hoch.");
 
@@ -28,8 +30,8 @@ export function validateGalleryImage(body: unknown, contentType: string | undefi
   try { dimensions = imageSize(body as Buffer); } catch {
     throw new HttpError(400, "Die Bildauflösung konnte nicht gelesen werden.");
   }
-  if (dimensions.width < 640 || dimensions.height < 360 || dimensions.width > 3840 || dimensions.height > 3840) {
-    throw new HttpError(400, "Fotos müssen mindestens 640 × 360 und höchstens 3840 × 3840 Pixel groß sein.");
+  if (dimensions.width < minWidth || dimensions.height < minHeight || dimensions.width > maxWidth || dimensions.height > maxHeight) {
+    throw new HttpError(400, `Fotos müssen mindestens ${minWidth} × ${minHeight} und höchstens ${maxWidth} × ${maxHeight} Pixel groß sein.`);
   }
 
   return mime;

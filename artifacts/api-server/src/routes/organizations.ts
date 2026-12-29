@@ -1,5 +1,6 @@
+import { z } from "zod/v4";
 import { rateLimit } from "express-rate-limit";
-import { confirmsBuilding, geocodeAddress, geocodeInput } from "../services/geocoding";
+import { confirmsBuilding, geocodeAddress, geocodeInput, suggestAddresses, suggestionInput } from "../services/geocoding";
 import { Router, type IRouter } from "express";
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -35,11 +36,11 @@ router.use("/organizations", requireAuthentication);
 router.get("/organizations", async (req, res): Promise<void> => { res.json(await myOrganizations(req.identity!.id)); });
 router.post("/organizations", async () => { throw new HttpError(403, "Bitte reiche einen Betriebsantrag unter Für Unternehmen ein.", "BUSINESS_APPLICATION_REQUIRED"); });
 
-export async function provisionBusiness(tx: BookingTransaction, data: { name: string; categoryId: string; categoryIds?: string[]; pendingPayment?: boolean; locationLimit?: number; paidPlan?: { code: "starter" | "professional" | "business_pro" | "enterprise"; amountCents: number; requestId: string }; address?: { street: string; houseNumber: string; postalCode: string; city: string } }, identity: User, actorId: string | null) {
+export async function provisionBusiness(tx: BookingTransaction, data: { name: string; categoryId: string; categoryIds?: string[]; pendingPayment?: boolean; demo?: { code: NonNullable<typeof organizations.$inferSelect["demoPlanCode"]>; endsAt: Date }; locationLimit?: number; paidPlan?: { code: "starter" | "professional" | "business_pro" | "enterprise"; amountCents: number; requestId: string }; address?: { street: string; houseNumber: string; postalCode: string; city: string } }, identity: User, actorId: string | null) {
     const additional = await selectedCategories(data.categoryId, data.categoryIds, tx);
-    const [org] = await tx.insert(organizations).values({ name: data.name.trim(), firstPaymentPending: data.pendingPayment ?? false, contractLocationLimit: data.locationLimit }).returning();
+    const [org] = await tx.insert(organizations).values({ name: data.name.trim(), firstPaymentPending: data.pendingPayment ?? false, contractLocationLimit: data.locationLimit, demoApplicationOnly: !!data.demo, demoPlanCode: data.demo?.code, demoAccessEndsAt: data.demo?.endsAt }).returning();
     if (data.paidPlan) await activateFirstBusinessPlan(tx, org!.id, data.paidPlan);
-    else if (!data.pendingPayment) await startSaasTrial(tx, org!.id);
+    else if (!data.pendingPayment && !data.demo) await startSaasTrial(tx, org!.id);
     if (additional.length) await tx.insert(organizationCategories).values(additional.map((categoryId) => ({ organizationId: org!.id, categoryId })));
     await tx.insert(memberships).values({ userId: identity.id, organizationId: org!.id, role: "owner" });
     const [location] = await tx.insert(locations).values({
@@ -55,13 +56,13 @@ export async function provisionBusiness(tx: BookingTransaction, data: { name: st
     return org!.id;
 }
 
-export async function activateFirstBusinessPlan(tx: BookingTransaction, organizationId: string, plan: { code: "starter" | "professional" | "business_pro" | "enterprise"; amountCents: number; requestId: string }) {
+export async function activateFirstBusinessPlan(tx: BookingTransaction, organizationId: string, plan: { code: "starter" | "professional" | "business_pro" | "enterprise"; amountCents: number; requestId: string; periodEndsAt?: Date; cancelAtPeriodEnd?: boolean }) {
       const now = new Date();
       const lastDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0)).getUTCDate();
-      const periodEndsAt = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, Math.min(now.getUTCDate(), lastDay),
+      const periodEndsAt = plan.periodEndsAt ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, Math.min(now.getUTCDate(), lastDay),
         now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds()));
       const { code: planCode, amountCents, requestId } = plan;
-      await tx.insert(saasSubscriptions).values({ organizationId, planCode, state: "active", periodEndsAt });
+      await tx.insert(saasSubscriptions).values({ organizationId, planCode, state: "active", periodEndsAt, cancelAtPeriodEnd: plan.cancelAtPeriodEnd ?? false });
       await tx.insert(saasChanges).values({ organizationId, requestId, action: "activate", planCode, amountCents, periodEndsAt });
 }
 
@@ -71,9 +72,34 @@ router.post("/organizations/:organizationId/geocode", allowRoles("owner", "manag
   async (req, res) => {
     res.json(await geocodeAddress(uuid(req.params.organizationId), input(geocodeInput, req.body)));
   });
+router.get("/organizations/:organizationId/address-suggestions", allowRoles("owner", "manager"),
+  rateLimit({ windowMs: 60_000, limit: 20, keyGenerator: (req) => req.identity!.id }),
+  async (req, res) => {
+    res.json(await suggestAddresses(uuid(req.params.organizationId), input(suggestionInput, req.query)));
+  });
+const bookingCardPath = "/organizations/:organizationId/booking-card";
+router.get(bookingCardPath, allowRoles("owner"), async (req, res) => {
+  const [business] = await db.select({ required: organizations.bookingCardRequired }).from(organizations)
+    .where(eq(organizations.id, uuid(req.params.organizationId)));
+  res.json({ required: business?.required ?? null });
+});
+router.put(bookingCardPath, allowRoles("owner"), async (req, res) => {
+  const organizationId = uuid(req.params.organizationId);
+  const { required } = input(z.strictObject({ required: z.boolean() }), req.body);
+  await db.transaction(async (tx) => {
+    const [prior] = await tx.select({ required: organizations.bookingCardRequired }).from(organizations)
+      .where(eq(organizations.id, organizationId)).for("update");
+    if (prior?.required === required) return;
+    await tx.update(organizations).set({ bookingCardRequired: required }).where(eq(organizations.id, organizationId));
+    await tx.insert(auditEvents).values({ organizationId, actorId: req.identity!.id,
+      targetId: organizationId, action: required ? "booking.card_required" : "booking.card_optional" });
+  });
+  res.status(204).end();
+});
+
 router.get("/organizations/:organizationId/onboarding-status", async (req, res) => {
   const [row] = await db.select({ pending: organizations.firstPaymentPending,
-    applicationId: businessApplications.id, paymentStatus: businessApplicationPayments.status, plan: businessApplicationPayments.planCode })
+    demoEndsAt: organizations.demoAccessEndsAt, demoOnly: organizations.demoApplicationOnly, applicationId: businessApplications.id, paymentStatus: businessApplicationPayments.status, freePeriodEndsAt: businessApplicationPayments.freePeriodEndsAt, plan: businessApplicationPayments.planCode })
     .from(organizations).leftJoin(businessApplications, eq(businessApplications.organizationId, organizations.id))
     .leftJoin(businessApplicationPayments, eq(businessApplicationPayments.applicationId, businessApplications.id))
     .where(eq(organizations.id, uuid(req.params.organizationId)));

@@ -1,7 +1,7 @@
 import { raw, Router, type IRouter } from "express";
-import { and, asc, count, eq, exists, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { categories, db, homepagePhotoPlacements, homepagePhotos } from "@workspace/db";
+import { categories, db, homepageBannerSlides, homepagePhotoPlacements, homepagePhotos } from "@workspace/db";
 import { galleryImageBytes, galleryImageTypes, sendImage, validateGalleryImage } from "../lib/gallery-image";
 import { HttpError } from "../lib/http-error";
 import { input, uuid } from "../lib/input";
@@ -9,31 +9,47 @@ import { input, uuid } from "../lib/input";
 // The foundation router enforces platform administrator access on /admin.
 export const homepageGalleryRouter: IRouter = Router();
 const adminPath = "/admin/homepage-gallery";
+const opsPath = "/ops/homepage-gallery";
+homepageGalleryRouter.use(opsPath, (_req, res, next) => {
+  if (!res.locals.platformStaff?.isOwner) throw new HttpError(403, "Nur Plattform-Owner können die Startseite verwalten.");
+  next();
+});
 const publicPath = "/marketplace/homepage-images";
 const metadata = { id: homepagePhotos.id, alt: homepagePhotos.alt };
 const image = { mime: homepagePhotos.mime, content: homepagePhotos.content };
 const placements = () => db.select({ target: homepagePhotoPlacements.target, id: homepagePhotos.id, alt: homepagePhotos.alt })
   .from(homepagePhotoPlacements).innerJoin(homepagePhotos, eq(homepagePhotos.id, homepagePhotoPlacements.photoId));
 
+const slides = () => db.select({
+  id: homepagePhotos.id, alt: homepagePhotos.alt, durationSeconds: homepageBannerSlides.durationSeconds,
+}).from(homepageBannerSlides).innerJoin(homepagePhotos, eq(homepagePhotos.id, homepageBannerSlides.photoId))
+  .orderBy(asc(homepageBannerSlides.position));
+
 homepageGalleryRouter.get(publicPath, async (_req, res) => {
-  res.set("Cache-Control", "no-store").json(await placements());
+  const [assigned, banner] = await Promise.all([placements(), slides()]);
+  res.set("Cache-Control", "no-store").json([
+    ...assigned, ...banner.map((slide) => ({ ...slide, target: "hero-slide" })),
+  ]);
 });
 homepageGalleryRouter.get(publicPath + "/:id", async (req, res) => {
   const [photo] = await db.select(image).from(homepagePhotos).where(and(eq(homepagePhotos.id, uuid(req.params.id)),
-    exists(db.select({ id: homepagePhotoPlacements.photoId }).from(homepagePhotoPlacements)
-      .where(eq(homepagePhotoPlacements.photoId, homepagePhotos.id)))));
+    or(exists(db.select({ id: homepagePhotoPlacements.photoId }).from(homepagePhotoPlacements)
+      .where(eq(homepagePhotoPlacements.photoId, homepagePhotos.id))),
+    exists(db.select({ id: homepageBannerSlides.photoId }).from(homepageBannerSlides)
+      .where(eq(homepageBannerSlides.photoId, homepagePhotos.id))))));
+
   sendImage(res, photo);
 });
 
-homepageGalleryRouter.get(adminPath, async (_req, res) => {
-  const [photos, assigned] = await Promise.all([
+homepageGalleryRouter.get([adminPath, opsPath], async (_req, res) => {
+  const [photos, assigned, banner] = await Promise.all([
     db.select(metadata).from(homepagePhotos).orderBy(asc(homepagePhotos.createdAt), asc(homepagePhotos.id)),
-    placements(),
+    placements(), slides(),
   ]);
-  res.json({ photos, placements: assigned });
+  res.json({ photos, placements: assigned, slides: banner });
 });
 
-homepageGalleryRouter.post(adminPath, raw({ type: galleryImageTypes, limit: galleryImageBytes, inflate: false }), async (req, res) => {
+homepageGalleryRouter.post([adminPath, opsPath], raw({ type: galleryImageTypes, limit: galleryImageBytes, inflate: false }), async (req, res) => {
   const alt = input(z.string().trim().min(1).max(160), req.query.alt);
   const mime = validateGalleryImage(req.body, req.is(galleryImageTypes) || undefined);
   const photo = await db.transaction(async (tx) => {
@@ -65,12 +81,30 @@ homepageGalleryRouter.put(adminPath + "/placements/:target", async (req, res) =>
   });
   res.status(204).end();
 });
-homepageGalleryRouter.get(adminPath + "/:id", async (req, res) => {
+homepageGalleryRouter.get([adminPath + "/:id", opsPath + "/:id"], async (req, res) => {
   const [photo] = await db.select(image).from(homepagePhotos).where(eq(homepagePhotos.id, uuid(req.params.id)));
   sendImage(res, photo);
 });
-homepageGalleryRouter.delete(adminPath + "/:id", async (req, res) => {
+homepageGalleryRouter.delete([adminPath + "/:id", opsPath + "/:id"], async (req, res) => {
   const [photo] = await db.delete(homepagePhotos).where(eq(homepagePhotos.id, uuid(req.params.id))).returning(metadata);
   if (!photo) throw new HttpError(404, "Foto nicht gefunden.");
+  res.status(204).end();
+});
+
+homepageGalleryRouter.put(opsPath + "/banner", async (req, res) => {
+  const { slides: requested } = input(z.strictObject({ slides: z.array(z.strictObject({
+    id: z.uuid(), durationSeconds: z.number().int().min(3).max(60),
+  })).max(8).refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length) }), req.body);
+  await db.transaction(async (tx) => {
+    if (requested.length) {
+      const photos = await tx.select({ id: homepagePhotos.id }).from(homepagePhotos)
+        .where(inArray(homepagePhotos.id, requested.map(({ id }) => id))).orderBy(asc(homepagePhotos.id)).for("key share");
+      if (photos.length !== requested.length) throw new HttpError(409, "Ein Bannerfoto ist nicht mehr verfügbar.");
+    }
+    await tx.execute(sql`lock table homepage_banner_slides in share row exclusive mode`);
+    await tx.delete(homepageBannerSlides);
+    if (requested.length) await tx.insert(homepageBannerSlides).values(requested.map(({ id, durationSeconds }, position) =>
+      ({ photoId: id, durationSeconds, position })));
+  });
   res.status(204).end();
 });

@@ -16,7 +16,7 @@ const actions: Record<string, string> = { invite: 'Einladung erstellen', revoke:
 const allowed: Record<string, string[]> = { received: ['invite', 'request_changes', 'reject'], initial_review: ['invite', 'request_changes', 'enterprise_offer', 'reject'], invited: ['invite', 'revoke', 'enterprise_offer', 'reject'],
   submitted: ['request_changes', 'enterprise_offer', 'reject', 'approve'], awaiting_final: ['request_changes', 'reject', 'approve'], changes_requested: ['invite', 'enterprise_offer', 'reject'] };
 type Row = { id: string; businessName: string; ownerName: string; city: string; teamSize: string; status: string };
-type Detail = { billingTestEnabled: boolean; payment?: { id: string; planCode: string; amountCents: number; method: string; status: string; providerIntentId?: string }; reviewer: string | null; application: Row & { contactEmail: string; agreementVersion?: string; agreementAcceptedAt?: string; enterpriseOffer?: { amountCents: number; locationLimit: number }; initial: Record<string, string | string[] | number>; details: Record<string, string> | null; organizationId: string | null };
+type Detail = { billingTestEnabled: boolean; scheduledBilling?: boolean; payment?: { id: string; planCode: string; amountCents: number; method: string; status: string; providerIntentId?: string }; reviewer: string | null; application: Row & { contactEmail: string; agreementVersion?: string; agreementAcceptedAt?: string; enterpriseOffer?: { amountCents: number; locationLimit: number }; initial: Record<string, string | string[] | number>; details: Record<string, string> | null; organizationId: string | null };
   timeline: { mailTemplate?: string; mailDelivery?: string; platformStaffId?: string; id: string; actorId: string | null; action: string; fromStatus: string | null; toStatus: string; note: string | null; createdAt: string }[] };
 const labels: Record<string, string> = {
   legalName: 'Rechtlicher Name', legalForm: 'Rechtsform', representative: 'Vertretungsberechtigte Person', street: 'Straße',
@@ -78,6 +78,7 @@ export function ApplicationQueue({ internal = false }: { internal?: boolean }) {
 function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: string; internal: boolean }) {
   const qc = useQueryClient();
   const [action, setAction] = useState('');
+  const [demoPlanCode, setDemoPlanCode] = useState('');
   const [note, setNote] = useState('');
   const [language, setLanguage] = useState('de');
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -89,14 +90,14 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
   const [offer, setOffer] = useState({ amount: "", locations: "" });
   const detail = useQuery({ queryKey: [endpoint, id], queryFn: ({ signal }) => getBookingData<Detail>(endpoint + '/' + id, signal) });
   const change = useMutation({ mutationFn: () => sendBookingData<{ invitationPath?: string; delivery?: string }>(
-    endpoint + '/' + id + '/actions', { action, ...(internal ? { language, requestId } : {}), note: note.trim() || undefined, offer: action === "enterprise_offer" ? {
+    endpoint + '/' + id + '/actions', { action, ...(internal ? { language, requestId } : {}), demoPlanCode: action === 'approve' && demoPlanCode ? demoPlanCode : undefined, note: note.trim() || undefined, offer: action === "enterprise_offer" ? {
       amountCents: Math.round(Number(offer.amount.replace(",", ".")) * 100), locationLimit: Number(offer.locations),
     } : undefined }),
     onSuccess: async () => { setAction(''); setNote(''); preview.reset(); setRequestId(crypto.randomUUID()); await qc.invalidateQueries({ queryKey: [endpoint] }); },
   });
   const invitation = change.data?.invitationPath ? window.location.origin + basePath + change.data.invitationPath : undefined;
   if (!detail.data) return detail.isPending ? <p role="status">Antrag wird geladen …</p> : <FormStatus error={errorText(detail.error)} />;
-  const { application: row, timeline, payment, billingTestEnabled } = detail.data;
+  const { application: row, timeline, payment, billingTestEnabled, scheduledBilling } = detail.data;
   const options = internal
     ? (allowed[row.status] ?? []).filter((item) => ['invite', 'request_changes', 'reject', 'approve'].includes(item))
     : [...(allowed[row.status] ?? []), 'claim'];
@@ -121,7 +122,7 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
       <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(row.details).filter(([, value]) => value).map(([name, value]) =>
         <div key={name}><dt className="font-medium">{labels[name] ?? name}</dt><dd className="break-words">{value}</dd></div>)}</dl>
     </section>}
-    {!internal && row.details && ["submitted", "awaiting_final", "approved"].includes(row.status) && <CompanyTrialEvidence applicationId={id} />}
+    {(!internal || row.initial.plan === "demo") && row.details && ["submitted", "awaiting_final", "approved"].includes(row.status) && <CompanyTrialEvidence applicationId={id} internal={internal} />}
     {row.enterpriseOffer && <p>Enterprise-Angebot · {(row.enterpriseOffer.amountCents / 100).toLocaleString("de-DE")} € · {row.enterpriseOffer.locationLimit} Standorte</p>}
     {payment && <p className="mb-3 break-words text-sm">Stripe-Testzahlung · {payment.planCode} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(payment.amountCents / 100)} · {payment.method === 'card' ? 'Karte' : 'SEPA'} · {payment.status}<br />{payment.providerIntentId ?? payment.id}</p>}
     {!!options.length && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!internal || preview.data) change.mutate(); }}>
@@ -137,7 +138,14 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
         <Field id="enterprise-locations" label="Standorte"><input id="enterprise-locations" className={inputCls} type="number" min={1} max={1000} required
           value={offer.locations} onChange={(e) => setOffer({ ...offer, locations: e.target.value })} /></Field>
       </div>}
-      {action === 'approve' && <p>{billingTestEnabled || payment ? 'Die Freigabe löst die vereinbarte Stripe-Testzahlung aus. Das Dashboard ist sofort zugänglich. Veröffentlichung und kostenpflichtige Funktionen warten auf die Zahlungsbestätigung.' : 'Die Freigabe erteilt dem verifizierten Geschäftskonto Zugriff auf einen unveröffentlichten Betrieb.'}</p>}
+      {row.initial.plan === 'demo' && <p>Beantragt: Demo · 0 €</p>}
+      {action === 'approve' && row.initial.plan === 'demo' && internal && <Field id="application-demo-plan" label="Demo-Paket">
+        <select id="application-demo-plan" required className={inputCls} value={demoPlanCode} onChange={(event) => setDemoPlanCode(event.target.value)}>
+          <option value="">Paket auswählen</option><option value="starter">Starter</option><option value="professional">Business</option>
+          <option value="business_pro">Business Pro</option><option value="enterprise">Enterprise</option>
+        </select>
+      </Field>}
+      {action === 'approve' && row.initial.plan !== 'demo' && <p>{scheduledBilling ? "Mit der Freigabe beginnen sieben kostenlos kündbare Tage. Die Erstzahlung wird für danach eingeplant." : billingTestEnabled || payment ? 'Die Freigabe löst die vereinbarte Stripe-Testzahlung aus. Das Dashboard ist sofort zugänglich. Veröffentlichung und kostenpflichtige Funktionen warten auf die Zahlungsbestätigung.' : 'Die Freigabe erteilt dem verifizierten Geschäftskonto Zugriff auf einen unveröffentlichten Betrieb.'}</p>}
       {internal && <>
         <label className="grid gap-1 text-sm">Sprache der E-Mail
           <select className={inputCls} value={language} onChange={(event) => { setLanguage(event.target.value); preview.reset(); }}>

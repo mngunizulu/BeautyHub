@@ -14,10 +14,10 @@ export function companyEvidenceFingerprint(type: "register" | "name_address", fi
   return createHmac("sha256", Buffer.from(key, "hex")).update(JSON.stringify([type, "DE", ...values])).digest("hex");
 }
 
-export async function assertCompanyTrialAvailable(tx: BookingTransaction, applicationId: string) {
+export async function assertCompanyTrialAvailable(tx: BookingTransaction, applicationId: string, explicitDemo = false) {
   if (process.env.BEAUTYHUB_ENFORCE_COMPANY_TRIALS !== "1") return;
   const [plan] = await tx.select({ trialDays: saasPlans.trialDays }).from(saasPlans).where(eq(saasPlans.code, "professional")).for("share");
-  if (plan?.trialDays === 0) return;
+  if (!explicitDemo && plan?.trialDays === 0) return;
 
   const [verification] = await tx.select({ companyId: companyTrialVerifications.companyId, updatedAt: businessApplications.updatedAt,
     verifiedAt: companyTrialVerifications.verifiedAt })

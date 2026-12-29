@@ -306,6 +306,40 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     }
   });
 
+  it("cancels a scheduled business subscription without payment inside the free period and stops renewals after the period", async () => {
+    const [account] = await db.select().from(users).where(eq(users.externalIdentityId, owner));
+    for (const free of [true, false]) {
+      const org = await legacyWorkspace(owner, { name: "Scheduled billing cancellation QA", categoryId });
+      orgIds.push(org.id);
+      const [application] = await db.insert(businessApplications).values({ organizationId: org.id, status: "approved",
+        businessName: "Scheduled billing QA", city: "Essen", ownerName: "QA", teamSize: "1",
+        contactEmail: "billing-qa@example.invalid", businessUserId: account!.id,
+        initial: { postalCode: "45127", country: "DE", categoryIds: [categoryId] } }).returning();
+      const ends = new Date(Date.now() + (free ? 1 : -1) * 86400000);
+      const [payment] = await db.insert(businessApplicationPayments).values({
+        applicationId: application!.id, businessUserId: account!.id, status: "queued", planCode: "starter",
+        amountCents: 4999, method: "card", scheduledBilling: true, freePeriodEndsAt: ends,
+        firstDueAt: ends, nextAttemptAt: ends, renewalConsentAt: new Date(),
+      }).returning();
+      const path = "/api/business-applications/" + application!.id + "/payment/cancel-scheduled";
+      try {
+        expect((await authed("post", path, outsider)).status).toBe(404);
+        expect((await authed("post", path)).status).toBe(204);
+        expect((await authed("post", path)).status).toBe(204);
+        const [current] = await db.select().from(businessApplicationPayments).where(eq(businessApplicationPayments.id, payment!.id));
+        expect(current).toMatchObject({ status: free ? "cancelled" : "queued", providerIntentId: null });
+        if (free) expect(current?.nextAttemptAt).toBeNull();
+        else expect(current?.nextAttemptAt).toEqual(ends);
+        expect(current?.renewalStoppedAt).toBeInstanceOf(Date);
+      } finally {
+        await db.delete(businessApplications).where(eq(businessApplications.id, application!.id));
+        await db.delete(saasChanges).where(eq(saasChanges.organizationId, org.id));
+        await db.delete(saasSubscriptions).where(eq(saasSubscriptions.organizationId, org.id));
+        await db.delete(memberships).where(eq(memberships.organizationId, org.id));
+      }
+    }
+  });
+
   it("charges only newly approved Stripe-test applications and activates only after card or SEPA settlement", async () => {
     const queue = "/api/admin/business-applications";
     const webhook = "/api/webhooks/stripe-test-applications";
@@ -3335,6 +3369,13 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         expect((await authed("get", orgPath("/audit-history"), worker).set(headers)).status).toBe(403);
         const audit = await authed("get", orgPath("/audit-history"), owner).set(headers);
         expect(audit.status).toBe(200);
+        expect(audit.body.length).toBeGreaterThan(6);
+        const page = await authed("get", orgPath("/audit-history"), owner).set(headers).query({ limit: 6 });
+        expect(page.status).toBe(200);
+        expect(page.body).toEqual(audit.body.slice(0, 6));
+        const older = await authed("get", orgPath("/audit-history"), owner).set(headers).query({ limit: 6, before: page.body[4].id });
+        expect(older.status).toBe(200);
+        expect(older.body).toEqual(audit.body.slice(5, 11));
         expect(audit.body.filter((entry: { targetId: string; action: string }) =>
           entry.targetId === `${member!.id}/${locationId}/reports.read` && entry.action === "staff.permission_granted")).toHaveLength(1);
         expect((await changeReport(locationId, "reports.read", false)).status).toBe(204);
@@ -3807,6 +3848,30 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     } finally {
       await db.delete(locations).where(inArray(locations.id, fixtures.map(({ id }) => id)));
     }
+  });
+
+  it("filters address suggestions by postcode and signs only unambiguous building coordinates", async () => {
+    const { suggestAddresses, confirmsBuilding } = await import("../services/geocoding");
+    const search = { street: "Kettwiger Straße", houseNumber: "2", postalCode: "45127" };
+    const exact = { street: search.street, housenumber: "2", postcode: "45127", city: "Essen", suburb: "Stadtkern",
+      country_code: "de", result_type: "building", formatted: "Kettwiger Straße 2, Essen", lat: 51.45, lon: 7.01,
+      rank: { confidence_building_level: 0.9 } };
+    const street = { ...exact, result_type: "street", housenumber: undefined };
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ results: [exact, street, { ...exact, postcode: "45128" }] }))
+      .mockResolvedValueOnce(Response.json({ results: [exact, { ...exact, lat: 51.46 }] }))
+      .mockResolvedValueOnce(Response.json({ results: [street] }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubEnv("GEOAPIFY_API_KEY", "synthetic-geocoding-key");
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const first = await suggestAddresses(orgId, search);
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatchObject({ city: "Essen", district: "Stadtkern", position: { latitude: 51.45, longitude: 7.01 } });
+      expect(confirmsBuilding(orgId, { ...search, city: "Essen" }, 51.45, 7.01, first[0]!.position!.token)).toBe(true);
+      expect((await suggestAddresses(orgId, search)).every(({ position }) => !position)).toBe(true);
+      expect((await suggestAddresses(orgId, { ...search, houseNumber: "" }))[0]?.position).toBeUndefined();
+      await expect(suggestAddresses(orgId, search)).rejects.toMatchObject({ status: 503 });
+    } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
   });
 
   it("accepts only matching building-level geocodes and binds confirmation to the address", async () => {

@@ -4,7 +4,7 @@ import { FormStatus, PrimaryButton, inputCls } from '@/components/forms';
 import { errorText } from '@/lib/api';
 import { sendBookingData } from '@/lib/booking';
 
-export function CompanyTrialEvidence({ applicationId }: { applicationId: string }) {
+export function CompanyTrialEvidence({ applicationId, internal = false }: { applicationId: string; internal?: boolean }) {
   const [type, setType] = useState('register');
   const save = useMutation({
     mutationFn: (data: FormData) => {
@@ -12,7 +12,7 @@ export function CompanyTrialEvidence({ applicationId }: { applicationId: string 
         ? { type, office: data.get('office'), registerType: data.get('registerType'), number: data.get('number') }
         : { type, legalForm: data.get('legalForm'), fullNames: String(data.get('names') ?? '').split(/\r?\n/).map((name) => name.trim()).filter(Boolean) };
       return sendBookingData<{ historyReviewed: boolean; trialUsed: boolean }>(
-        '/api/admin/business-applications/' + applicationId + '/company-trial-evidence',
+        (internal ? '/api/ops/business-applications/' : '/api/admin/business-applications/') + applicationId + '/company-trial-evidence',
         { evidence, history: data.get('history'), confirmed: data.has('confirmed') }, 'PUT',
       );
     },

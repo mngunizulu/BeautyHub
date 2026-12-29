@@ -769,3 +769,85 @@ Das frühere lokale Setup bleibt verfügbar. Für die spätere Aktivierung auf R
 - Der Integrationstest prüft die Ablehnung ohne frische Anmeldung, die sofortige Sperre des gelöschten Privatkontos, den dauerhaften Clerk-Löschauftrag und den CSV-Export ohne Kontokennung.
 - Der Test prüft die Ablehnung für fremde Betriebsnutzer, die sofortige Sperre des Betriebsdashboards und die Entfernung aus dem öffentlichen Auftritt. Nur der Plattform-Owner kann die Termine bearbeiten. Der Abschluss mit offenen Terminen und eine wiederholte Stornierung werden abgelehnt. Der aufgelöste Termin und die interne Freigabe bleiben nachvollziehbar.
 - Clerk wurde an der Identitätsgrenze simuliert. Ein echter Clerk-Löschvorgang, Live-E-Mail-Versand und Stripe-Erstattungen waren nicht Teil der Prüfung. Kein Render-Deployment.
+
+### Lokale Browser-Abnahme mit Clerk Development
+
+- Chromium gegen `http://localhost:18194` verwendete drei neu angelegte Clerk-Development-Konten für Privatkunde, Betriebsinhaber und Plattform-Owner. Das Backend lief mit einer separaten lokalen PostgreSQL-Datenbank.
+- Privatkonto unter **Mein Konto → Deine Daten**. Abbrechen ließ das Konto aktiv (Profil-API HTTP 200). Die anschließende Bestätigung mit freiwilligem Grund meldete HTTP 204. Die Profil-API wies den weiteren Zugriff mit HTTP 401 ab. Die echte Clerk-Backend-API bestätigte nach dem Hintergrundlauf HTTP 404 für genau dieses Testkonto.
+- Betriebsinhaber unter **Meine Betriebe → Organisation**. Die Bestätigung führte zur Ansicht **Betrieb stillgelegt**. Das zuvor erreichbare öffentliche Profil meldete HTTP 404. Der vorhandene bestätigte Termin blieb bestehen. Der Betriebsinhaber erhielt beim Zugriff auf das Management Center HTTP 403.
+- Plattform-Owner unter **Stilllegungen und Löschfeedback**. Der CSV-Download startete. Der Abschluss war mit offenem Termin in der Oberfläche ausgeblendet und wurde von der API mit HTTP 409 abgewiesen. Der Termin wurde einzeln storniert und blieb mit diesem Status gespeichert. Der Abschluss wurde nach Bestätigung der Abwicklung mit HTTP 204 quittiert und im Verlauf der abgeschlossenen Fälle angezeigt.
+- Die Testkonten und zugehörigen lokalen Testdaten wurden bereinigt. Der verwendete Termin war als manueller Gasttermin angelegt. Zustellung einer Storno-E-Mail und externe Erstattungen waren daher nicht Teil dieser Browser-Abnahme. Kein Render-Deployment.
+
+## Betriebsdashboard und Galerietexte
+
+- Das sichtbare Zeilenumbruch-Artefakt in der Terminübersicht wurde entfernt. Galerie und Preisseite unterscheiden sechs Uploads pro Standort und vier öffentlich auswählbare Galeriefotos.
+- Der Mitarbeitenden-Audit zeigt fünf Einträge je Seite. Ein zusätzlicher Datensatz signalisiert, ob eine ältere Seite verfügbar ist. Der Integrationstest prüft Sortierung, Seitenwechsel ohne Überschneidung und die bestehende Rollenprüfung.
+- Lokal mit PostgreSQL geprüft. 107 Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## Adressvorschläge für Betriebsstandorte
+
+- Lokales Chromium mit Mobil-Viewport und temporärem Clerk-Betriebsinhaber. Nach Eingabe von PLZ und Straßenfragment übernahm die Auswahl Straße, Ort und Stadtteil ohne Kartenposition. Ein eindeutiger Treffer mit Hausnummer übernahm die Koordinaten. Beim Speichern akzeptierte das echte lokale Backend die signierten Koordinaten und PostgreSQL speicherte sie mit Gebäudequalität.
+- Eine Änderung der Straße verwarf die zuvor übernommenen Koordinaten. Bei simulierter Nichterreichbarkeit blieb die Adresse manuell bearbeitbar. Die Testdaten und das Clerk-Testkonto wurden bereinigt.
+- Ohne lokal konfigurierten Geoapify-Schlüssel nutzte der Browser synthetische Antworten. Der Backend-Test prüfte an der Provider-Grenze die PLZ-Filterung, mehrdeutige Gebäude, Signatur und Ausfall. 108 automatisierte Tests, Typprüfung und ESLint bestanden. Kein Render-Deployment.
+
+## 0-Euro-Demo für Betriebsanträge
+
+- Migration 0093 im isolierten lokalen Stack angewendet. Im Chromium-Browser mit temporären Clerk-Development-Konten setzte der Plattform-Owner die Demo-Standarddauer auf neun Tage. Preisseite und Betriebsantrag zeigten dieselbe Dauer. Der Erstantrag wurde mit Demo-Tarif gespeichert, per internem Link eingeladen und als Vollantrag ohne Einrichtung einer Zahlungsmethode eingereicht.
+- Der Plattform-Owner gab für den Antrag Starter frei. Das Dashboard zeigte neun verbleibende Tage. Die Tarif-API wies Marketing als Upgrade aus. Der freigegebene Betrieb hatte keinen Zahlungsvorgang.
+- Das Ende der Demo wurde in der isolierten Testdatenbank simuliert. Der zuvor sichtbare Standort war öffentlich nicht mehr erreichbar. Der Inhaber fragte Business an und die Auswahl erschien im Management Center. Die Datenbank enthielt weiterhin weder einen Zahlungsvorgang noch ein kostenpflichtiges Abo.
+- Die Testkonten, die befristete Testeinstellung und der Testbetrieb wurden bereinigt. Test-E-Mails liefen im Capture-Modus. 108 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## 7 Tage kostenlose Kündigung und monatlicher Abrechnungstag
+
+- Migration 0094 ergänzt die Abrechnungsdaten additiv. Neue Testautorisierungen verwenden das Verfahren bei `BEAUTYHUB_STRIPE_TEST_SCHEDULED_BILLING=1` mit lokaler Stripe-Sandbox-Origin. Verlängerungen setzen die separate Zustimmung sowie `BEAUTYHUB_STRIPE_TEST_RENEWALS=1` voraus. Für die lokale SEPA-Vorabinformation wird `BEAUTYHUB_BOOKING_EMAIL_MODE=capture` verwendet.
+- Sieben Tage ab Admin-Freigabe kann der Inhaber ohne Belastung kündigen. Danach bleibt die Erstzahlung fällig und die Verlängerung wird gestoppt. Die bestehende Freigaberegel für Veröffentlichung bis zur bestätigten Erstzahlung gilt weiterhin.
+- Mastercard und SEPA in der echten Stripe-Sandbox gegen isoliertes lokales PostgreSQL geprüft. Die Anwendungsuhr wurde bis zur Fälligkeit simuliert. Vor dem Fälligkeitstermin gab es jeweils null PaymentIntents. Trotz paralleler Ausführungsversuche entstand je Methode genau ein erster PaymentIntent. Mastercard meldete Erfolg. Eine weitere simulierte Monatsfälligkeit führte zu genau einer Verlängerung am individuellen Kalendertag. SEPA blieb nach Einreichung in Bearbeitung.
+- Für SEPA wurde die erste Vorabinformation lokal aufgezeichnet und der Versuch bis zum Ablauf von sieben Tagen serverseitig gesperrt. Kein E-Mail-Liveversand. Die endgültige SEPA-Bestätigung und der vollständige Ablauf im Browser waren nicht Teil dieses Tests.
+- Die lokale Testsuite prüft zusätzlich kostenlose und spätere Kündigung, Wiederholung, Fremdzugriff, Monatsende, Schaltjahr und Sommerzeit. 111 Tests, TypeScript und ESLint bestanden. Keine Bestandsbetriebe belastet, kein Render-Deployment.
+
+## Kartenpflicht pro Betrieb und separate Speicherzustimmung
+
+- Migration 0095 im lokalen PostgreSQL-Stack angewendet. Der Inhaber änderte im Chromium-Browser die Kartenpflicht für den Betrieb. Ohne Kartenpflicht gelang die Buchung trotz hinterlegter Ausfallgebühr ohne Zahlungsmethode und ohne Autorisierung einer Kartenbelastung. Allgemeine Stornobedingungen waren sichtbar.
+- Mit Kartenpflicht blieb die Buchung ohne Karte gesperrt. Eine Mastercard wurde im echten Stripe-Sandbox-Checkout ohne Zustimmung zur dauerhaften Wiederverwendung hinterlegt. Die Karte war für eine Buchung bei diesem Betrieb verfügbar, erschien nicht in der allgemeinen Liste der Zahlungsmethoden, und eine Wiederverwendung wurde serverseitig abgelehnt. Die Gebühr von 25 Euro bei Nichterscheinen wurde beim Termin separat bestätigt.
+- Eine zweite Testkartenhinterlegung mit ausdrücklich gewählter Speicherzustimmung erschien als wiederverwendbare Karte im Konto. Die Buchung damit gelang. Stripe enthielt für beide Testkundenreferenzen null PaymentIntents. Testdaten wurden bereinigt.
+- 111 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## Nächster Termin im Privatkonto
+
+- Lokales Chromium mit Mobil-Viewport und einem temporären Clerk-Privatkonto. Fünf synthetische Termine deckten zwei zukünftige bestätigte, einen zukünftigen stornierten sowie zwei vergangene Termine ab.
+- Die Standardansicht zeigte den zeitlich nächsten bestätigten Termin zuerst. Weitere zukünftige Termine waren chronologisch sortiert. Alle vier Statusfilter funktionierten. Unter Storniert erschien kein Hinweis auf einen nächsten Termin.
+- Der Bereich für Terminpakete war aus dem Privatkonto entfernt. Mitgliedschaften und Badges sind separat in MEMBERSHIP_BADGES_PLAN.md geplant.
+- Der Testaccount und die zugehörigen lokalen Daten wurden bereinigt. 111 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## Rotierendes Startseitenbanner
+
+- Migration 0096 im separaten lokalen Docker-Stack angewendet. Ein temporärer Clerk-Plattform-Owner lud im Management Center zwei PNG-Testbilder hoch, änderte ihre Reihenfolge und speicherte unterschiedliche Anzeigedauern von drei und fünf Sekunden.
+- Auf der öffentlichen Startseite in Chromium wurden beide Bilder in der gespeicherten Reihenfolge angezeigt. Automatischer Wechsel, Pause und manueller Wechsel funktionierten. Im mobilen Browser mit reduzierter Bewegung blieb das erste Bild stehen und konnte manuell gewechselt werden.
+- Ein einzelnes Bannerbild wurde ohne Rotationssteuerung gezeigt. Nach Entfernen aller Bilder griff das Standardmotiv. Unveröffentlichte Bilder waren über die öffentliche Bild-URL nicht abrufbar. Die Testbilder und das temporäre Konto wurden bereinigt.
+- 111 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## Private Kunden-Badges
+
+- Migration 0097 in der isolierten lokalen Datenbank angewendet. Im Chromium-Browser prüfte ein Betriebsinhaber die Auswirkungen bei fünf beziehungsweise vier abgeschlossenen Besuchen. Die Vorschau änderte keine Regel. Ein Kunde erfüllte die Regel mit vier Besuchen an zwei Filialen. Storno, Nichterscheinen, ein älterer Besuch, der Besuch eines anderen Betriebs sowie mehrere Leistungen pro Besuch änderten das Ergebnis nicht.
+- Die Vorschau einer Verschärfung zeigte den Verlust eines Badges. Nach simulierter Alterung eines Besuchs verschwand das Stammkunden-Badge automatisch aus dem Privatkonto. Manuelles Vergeben und Entziehen eines VIP-Badges waren in der mobilen Kontoansicht sichtbar und wurden im Audit erfasst.
+- Ein fremdes Kundenkonto sah keine Badges. Anonymer Zugriff auf die private Ansicht und VIP-Vergabe an einen fremden Betriebskunden wurden abgelehnt. Die Testkonten und lokalen Testdaten wurden bereinigt.
+- 111 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## Privates Kundenprofilfoto
+
+- Migration 0098 im isolierten lokalen Stack angewendet. Chromium mit Mobil-Viewport und zwei temporären Clerk-Privatkonten prüfte Vorschau vor dem Speichern, Verwerfen, Ersetzen, Abbruch des Löschdialogs und bestätigtes Löschen. Gespeicherte Fotos blieben nach Neuladen sichtbar. Nach dem Löschen meldete die Foto-API HTTP 404.
+- Das Displaybild wurde als quadratisches WebP mit 512 Pixeln bereitgestellt. Ein zu kleines Bild wurde serverseitig abgelehnt. Anonyme Anfragen wurden abgewiesen. Das zweite Konto konnte das Bild auch mit der Kunden-ID des ersten Kontos nicht abrufen. Der Bildendpunkt lieferte Cache-Control no-store und eine Same-Origin-Richtlinie.
+- Beide Testkonten und ihre lokalen Testdaten wurden bereinigt. 111 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## Öffentliche Kundenprofile und einzelne Freigaben
+
+- Migration 0099 im isolierten lokalen Stack angewendet. Chromium mit zwei temporären Clerk-Privatkonten und einem anonymen Browser prüfte die privaten Voreinstellungen sowie die ausdrückliche Aktivierung mit eigenem Anzeigenamen und eigenem Profil-Link.
+- Im Browser wurde zunächst ausschließlich VIP freigegeben. Danach wurden das Foto und Stammkund:in freigegeben und VIP widerrufen. Der öffentliche Endpunkt lieferte nur Anzeigename, Fotostatus und freigegebene Badge-Bezeichnungen mit Betrieb. Unveröffentlichte Bilder blieben über die öffentliche Foto-URL unerreichbar.
+- Fotoersatz widerrief die bisherige Fotofreigabe. Ein älterer Freigabestand konnte das neue Foto nicht freigeben. Ein nicht mehr verdientes Badge verschwand aus dem öffentlichen Profil. Die vollständige Deaktivierung blieb anschließend möglich. Profil- und Foto-Endpunkt meldeten HTTP 404.
+- Testkonten und lokale Testdaten wurden bereinigt. 111 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## Club-Mitgliedschaften und Club-Badges
+
+- Migration 0100 im isolierten lokalen Stack angewendet. In Chromium legte ein Betriebsinhaber einen Club mit Badge und einer 30-Tage-Laufzeit an und lud einen vorhandenen Betriebskunden ein. Eine wiederholte Einladung erzeugte keinen zweiten Eintrag. Anonyme Anfragen, Zugriff auf das Betriebsmodul durch ein Privatkonto und eine Einladung für ein fremdes Betriebskonto wurden abgelehnt.
+- Im mobilen Kundenkonto war die Einladung vor der Annahme sichtbar. Das Badge erschien nach Annahme und die Laufzeit wurde gespeichert. Der Kunde gab das Badge separat für sein öffentliches Profil frei. Beim Austritt verschwand es aus beiden Ansichten. Nach erneuter Einladung und Annahme war das Badge wieder privat. Das Beenden der Mitgliedschaft durch den Betrieb wurde ebenfalls geprüft.
+- Testkonten und zugehörige lokale Daten wurden bereinigt. 111 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.

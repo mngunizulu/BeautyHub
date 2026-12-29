@@ -46,10 +46,13 @@ export function StaffPermissions({ workspace }: { workspace: BusinessWorkspace }
 
 export function BusinessAudit({ workspace }: { workspace: BusinessWorkspace }) {
   const [before, setBefore] = useState('');
-  const path = '/api/organizations/' + workspace.id + '/audit-history' + (before ? '?' + new URLSearchParams({ before }) : '');
+  const pageSize = 5;
+  const params = new URLSearchParams({ limit: String(pageSize + 1) });
+  if (before) params.set('before', before);
+  const path = '/api/organizations/' + workspace.id + '/audit-history?' + params;
   const history = useQuery({ queryKey: [path], queryFn: ({ signal }) => getBookingData<AuditItem[]>(path, signal) });
   const names = new Map(workspace.memberships.map((member) => [member.userId, member.displayName]));
-  const rows = history.data ?? [];
+  const rows = history.data?.slice(0, pageSize) ?? [];
   return <Panel title="Auditverlauf">
     {history.isPending && <p role="status">Verlauf wird geladen …</p>}
     {history.data?.length === 0 && <p>Keine weiteren Einträge.</p>}
@@ -60,7 +63,7 @@ export function BusinessAudit({ workspace }: { workspace: BusinessWorkspace }) {
     </li>)}</ul>
     <div className="flex gap-3">
       {before && <button className="underline" onClick={() => setBefore('')}>Neueste Einträge</button>}
-      {rows.length === 50 && <button className="underline" onClick={() => setBefore(rows[49]!.id)}>Ältere Einträge</button>}
+      {history.data && history.data.length > pageSize && <button type="button" className="underline" onClick={() => setBefore(rows[pageSize - 1]!.id)}>Ältere Einträge</button>}
     </div>
     <FormStatus error={history.error ? errorText(history.error) : null} />
   </Panel>;

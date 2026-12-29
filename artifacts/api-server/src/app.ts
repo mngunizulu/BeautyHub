@@ -34,6 +34,7 @@ app.use(
     },
   }),
 );
+app.use("/profil/:id", (_req, res, next) => { res.set("X-Robots-Tag", "noindex, nofollow"); next(); });
 const frontend = process.env.BEAUTYHUB_FRONTEND_DIR;
 if (frontend) {
   const assets = express.static(frontend, { index: false, redirect: false });

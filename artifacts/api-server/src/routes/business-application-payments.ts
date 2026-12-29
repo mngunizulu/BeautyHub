@@ -1,3 +1,7 @@
+import { lockSaasOrganization } from "../services/saas-subscriptions";
+import { stopLocalTestRenewals } from "../services/business-test-renewal";
+import { scheduledBillingEnabled } from "../services/billing-schedule";
+import { organizations, saasSubscriptions } from "@workspace/db";
 import { localEmailBillingConfig, quotaSessionId, refreshEmailCheckout } from "../services/email-quota-payments";
 import { localTestRenewalsEnabled } from "../services/business-test-renewal";
 import { onboardingOffers } from "../services/onboarding-offers";
@@ -23,15 +27,16 @@ applicationPaymentsRouter.use(path, requireAuthentication);
 applicationPaymentsRouter.get(path, async (req, res) => {
   const id = uuid(req.params.id);
   const userId = req.identity!.id;
-  const [application] = await db.select({ status: applications.status, enterpriseOffer: applications.enterpriseOffer }).from(applications)
+  const [application] = await db.select({ initial: applications.initial, status: applications.status, enterpriseOffer: applications.enterpriseOffer }).from(applications)
     .where(and(eq(applications.id, id), eq(applications.businessUserId, userId)));
   if (!application) throw new HttpError(404, "Betriebsantrag nicht gefunden.");
   const [payment] = await db.select({ planCode: payments.planCode, amountCents: payments.amountCents,
-    method: payments.method, status: payments.status, renewalConsentAt: payments.renewalConsentAt }).from(payments).where(eq(payments.applicationId, id));
-  const enabled = !!stripeTestConfig();
+    method: payments.method, status: payments.status, renewalConsentAt: payments.renewalConsentAt, scheduledBilling: payments.scheduledBilling,
+    freePeriodEndsAt: payments.freePeriodEndsAt, firstDueAt: payments.firstDueAt, sepaNoticeSentAt: payments.sepaNoticeSentAt, subscriptionCancelledAt: payments.subscriptionCancelledAt }).from(payments).where(eq(payments.applicationId, id));
+  const enabled = application.initial.plan !== "demo" && !!stripeTestConfig();
   const plans = enabled && application.status === "submitted" && !payment
     ? await onboardingOffers(application.enterpriseOffer) : [];
-  res.json({ enabled, renewalAvailable: localTestRenewalsEnabled(), plans, payment, applicationStatus: application.status });
+  res.json({ enabled, scheduledBillingAvailable: scheduledBillingEnabled(), renewalAvailable: localTestRenewalsEnabled(), plans, payment, applicationStatus: application.status });
 });
 
 applicationPaymentsRouter.post(path + "/setup", rateLimit({ windowMs: 3600000, limit: 12, keyGenerator: (req) => req.identity!.id }), async (req, res) => {
@@ -41,13 +46,13 @@ applicationPaymentsRouter.post(path + "/setup", rateLimit({ windowMs: 3600000, l
   if (!config) throw new HttpError(503, "Stripe-Testmodus ist nicht eingerichtet.");
   const data = input(z.strictObject({ requestId: z.uuid(), planCode: z.enum(["starter", "professional", "business_pro", "enterprise"]),
     expectedAmountCents: z.number().int().positive(), method: z.enum(["card", "sepa_debit"]),
-    acceptFirstPaymentAfterApproval: z.literal(true), acceptTestRenewals: z.literal(true).optional() }), req.body);
+    acceptFirstPaymentAfterApproval: z.literal(true), acceptScheduledBilling: z.literal(true).optional(), acceptTestRenewals: z.literal(true).optional() }), req.body);
   if (data.acceptTestRenewals && !localTestRenewalsEnabled()) {
     throw new HttpError(409, "Testverlängerungen sind hier deaktiviert.");
   }
   const payment = await db.transaction(async (tx) => {
     const [app] = await tx.select().from(applications).where(and(eq(applications.id, id), eq(applications.businessUserId, user.id))).for("update");
-    if (!app || app.status !== "submitted" || app.organizationId || user.deletionRequestedAt)
+    if (!app || app.initial.plan === "demo" || app.status !== "submitted" || app.organizationId || user.deletionRequestedAt)
       throw new HttpError(409, "Die Einrichtung ist nur für einen eingereichten neuen Antrag verfügbar.");
     const [previous] = await tx.select().from(payments).where(eq(payments.applicationId, id));
     if (previous) {
@@ -56,10 +61,12 @@ applicationPaymentsRouter.post(path + "/setup", rateLimit({ windowMs: 3600000, l
         throw new HttpError(409, "Für diesen Antrag ist bereits eine andere Zahlungseinrichtung vorhanden.");
       return previous;
     }
+    const scheduledBilling = scheduledBillingEnabled();
+    if (scheduledBilling && !data.acceptScheduledBilling) throw new HttpError(400, "Bitte bestätige zuerst die neue Abrechnungsregel.");
     const plan = (await onboardingOffers(app.enterpriseOffer, tx)).find(({ code }) => code === data.planCode);
     if (!plan || plan.amountCents !== data.expectedAmountCents) throw new HttpError(409, "Der Tarifpreis hat sich geändert. Bitte bestätige ihn erneut.");
     const [record] = await tx.insert(payments).values({ applicationId: id, businessUserId: user.id,
-      planCode: plan.code, amountCents: plan.amountCents, locationLimit: plan.locationLimit, method: data.method, renewalConsentAt: data.acceptTestRenewals ? new Date() : null }).returning();
+      planCode: plan.code, amountCents: plan.amountCents, locationLimit: plan.locationLimit, method: data.method, scheduledBilling, renewalConsentAt: data.acceptTestRenewals ? new Date() : null }).returning();
     await tx.insert(events).values({ applicationId: id, actorId: user.id, action: "stripe_test_setup", fromStatus: "submitted", toStatus: "submitted" });
     return record!;
   });
@@ -147,5 +154,29 @@ applicationPaymentsRouter.post("/webhooks/stripe-test-applications", async (req,
     const matched = z.object({ id: z.string(), metadata: z.object({ beautyhub_payment: z.uuid() }) }).safeParse(event.data.object);
     if (matched.success) await refreshTestPayment(matched.data.id);
   }
+  res.status(204).end();
+});
+
+applicationPaymentsRouter.post(path + "/cancel-scheduled", async (req, res) => {
+  const id = uuid(req.params.id);
+  const userId = req.identity!.id;
+  await db.transaction(async (tx) => {
+    const [app] = await tx.select().from(applications)
+      .where(and(eq(applications.id, id), eq(applications.businessUserId, userId))).for("update");
+    if (!app || app.status !== "approved" || !app.organizationId) throw new HttpError(404, "Betriebsabo nicht gefunden.");
+    const [payment] = await tx.select().from(payments).where(eq(payments.applicationId, id)).for("update");
+    if (!payment?.scheduledBilling || !payment.freePeriodEndsAt) throw new HttpError(409, "Für dieses Abo gilt die Standardkündigung.");
+    if (payment.subscriptionCancelledAt) return;
+    const now = new Date();
+    await lockSaasOrganization(tx, app.organizationId);
+    await stopLocalTestRenewals(tx, app.organizationId, now);
+    const free = now < payment.freePeriodEndsAt && !payment.firstAttemptAt;
+    await tx.update(payments).set({ subscriptionCancelledAt: now, renewalStoppedAt: now,
+      ...(free ? { status: "cancelled" as const, nextAttemptAt: null } : {}) }).where(eq(payments.id, payment.id));
+    if (free) await tx.update(organizations).set({ firstPaymentPending: false, suspendedAt: now }).where(eq(organizations.id, app.organizationId));
+    await tx.update(saasSubscriptions).set({ cancelAtPeriodEnd: true }).where(eq(saasSubscriptions.organizationId, app.organizationId));
+    await tx.insert(events).values({ applicationId: id, actorId: userId,
+      action: free ? "cancelled_in_free_period" : "cancelled_at_period_end", fromStatus: "approved", toStatus: "approved" });
+  });
   res.status(204).end();
 });

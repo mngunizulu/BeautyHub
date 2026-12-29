@@ -17,3 +17,8 @@
 - [ ] Review historical company evidence before enabling trial enforcement outside isolated tests. Confirm any changed or conflicting identifiers manually. [Phase 7 plan](PHASE_7_TRIAL_DUPLICATES.md)
 
 Privacy notice draft for the preview: artifacts/beautyhub/public/datenschutz-preview-v0-1.html. Operator and contact details are supplied. Confirm active vendors, transfers and retention before publishing the approved version.
+
+## Freigegebene Vorgaben für die Abo-Abrechnung
+
+- Individueller monatlicher Abrechnungstag je Betrieb.
+- Sieben Tage Vorabfrist für die erste SEPA-Abbuchung. Bei der Umsetzung die Frist auf die tatsächliche Vorabinformation beziehen und die vereinbarte Frist bei der Vertragsgestaltung berücksichtigen.

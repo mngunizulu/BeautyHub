@@ -77,8 +77,15 @@ export function canAddSaasLocation(state: ReturnType<typeof effectiveSaasState>,
 export async function requireLocationCapacity(tx: BookingTransaction, organizationId: string) {
   await lockSaasOrganization(tx, organizationId);
   await applyDueSaasDowngrade(tx, organizationId);
-  const [business] = await tx.select({ pending: organizations.firstPaymentPending, contractLocationLimit: organizations.contractLocationLimit }).from(organizations).where(eq(organizations.id, organizationId));
+  const [business] = await tx.select({ pending: organizations.firstPaymentPending, demoPlan: organizations.demoPlanCode, demoEnds: organizations.demoAccessEndsAt, demoOnly: organizations.demoApplicationOnly, contractLocationLimit: organizations.contractLocationLimit }).from(organizations).where(eq(organizations.id, organizationId));
   if (business?.pending) throw new HttpError(409, "Weitere Standorte sind nach bestätigter Erstzahlung möglich.", "FIRST_PAYMENT_PENDING");
+  if (business?.demoPlan && business.demoEnds && +business.demoEnds > Date.now()) {
+    const [plan] = await tx.select({ limit: saasPlans.locationLimit }).from(saasPlans).where(eq(saasPlans.code, business.demoPlan));
+    const [usage] = await tx.select({ total: count() }).from(locations).where(and(eq(locations.organizationId, organizationId), locationWithinSaasPlan()));
+    if (plan && (usage?.total ?? 0) < plan.limit) return;
+    throw new HttpError(409, "Das Standortlimit des Demo-Pakets ist erreicht.", "SAAS_LOCATION_LIMIT");
+  }
+  if (business?.demoOnly) throw new HttpError(409, "Die Demo ist abgelaufen.", "DEMO_EXPIRED");
   const [entry] = await tx.select({ subscription: saasSubscriptions, limit: saasPlans.locationLimit })
     .from(saasSubscriptions).innerJoin(saasPlans, eq(saasPlans.code, saasSubscriptions.planCode))
     .where(eq(saasSubscriptions.organizationId, organizationId));

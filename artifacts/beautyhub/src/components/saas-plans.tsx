@@ -14,7 +14,7 @@ type View = {
   activeLocations: { id: string; name: string; city: string; newBookingsBlockedAt: string | null }[];
   renewalRecoveryEnabled?: boolean;
   renewal?: { id: string; status: 'queued' | 'processing' | 'paid' | 'failed' | 'review'; amountCents: number; dueAt: string };
-  locationLimit: number | null; canAddLocation: boolean; firstPaymentPending?: boolean; demoAccessEndsAt?: string | null;
+  locationLimit: number | null; canAddLocation: boolean; firstPaymentPending?: boolean; demoAccessEndsAt?: string | null; demoOnly?: boolean; demoPlanCode?: Plan['code']; demoRequestedPlanCode?: Plan['code'];
   entitlements?: { marketingCampaigns: FeatureAccess; loyaltyProgram: FeatureAccess; staffAnalytics?: FeatureAccess;
     advancedExports?: FeatureAccess; multiLocationAnalytics?: FeatureAccess;
     advancedCrmFilters?: FeatureAccess; staffCrmDelegation?: FeatureAccess };
@@ -39,7 +39,12 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
       sendBookingData(path + '/changes', { ...request.change, requestId: request.requestId }),
     onSuccess: async () => { await query.refetch(); setSelection(undefined); },
   });
+  const demoRequest = useMutation({
+    mutationFn: (planCode: Plan['code']) => sendBookingData(path + '/demo-plan', { planCode }, 'PUT'),
+    onSuccess: () => query.refetch(),
+  });
   const view = query.data;
+  const demoDays = view?.demoAccessEndsAt ? Math.max(0, Math.ceil((+new Date(view.demoAccessEndsAt) - Date.now()) / 86400000)) : 0;
   const current = view?.current;
   const plan = view?.plans.find(({ code }) => code === current?.planCode);
   const isDowngrade = (offer: Plan) => !!current && ['active', 'trial'].includes(current.state)
@@ -75,7 +80,12 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
       {view.canAddLocation === false && <p className="text-sm">
         Im aktuellen Tarif kannst du keinen weiteren Standort anlegen.
       </p>}
-      {view.demoAccessEndsAt && <p>Demo-Zugang aktiv bis {date(view.demoAccessEndsAt)}.</p>}
+      {view.demoAccessEndsAt && demoDays > 0 && <p>Demo mit {view.plans.find(({ code }) => code === view.demoPlanCode)?.name ?? 'Business Pro'} · noch {demoDays} {demoDays === 1 ? 'Tag' : 'Tage'} · bis {date(view.demoAccessEndsAt)}.</p>}
+      {view.demoOnly && demoDays === 0 && <div role="status" className="rounded-xl border p-3">
+        <p>Deine Demo ist abgelaufen. Möchtest du Bookity-Partner werden? Wähle dein Paket und sende uns deine Anfrage.</p>
+        {view.demoRequestedPlanCode && <p>Angefragt: {view.plans.find(({ code }) => code === view.demoRequestedPlanCode)?.name}</p>}
+        <FormStatus error={demoRequest.error ? errorText(demoRequest.error) : null} />
+      </div>}
       {view.entitlements && <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
         <div><dt>Marketingkampagnen</dt><dd>{featureAccessLabels[view.entitlements.marketingCampaigns]}</dd></div>
         <div><dt>Treueprogramm</dt><dd>{featureAccessLabels[view.entitlements.loyaltyProgram]}</dd></div>
@@ -103,7 +113,10 @@ export function BusinessSaasPlan({ organizationId }: { organizationId: string })
             Enterprise-Konditionen anfragen
           </Link>}
           {isDowngrade(offer) && <p className="text-sm">Wechsel zum Ende der laufenden Periode.</p>}
-          {offer.code !== 'enterprise' && <PrimaryButton type="button" variant="ghost" testId={'select-saas-' + offer.code}
+          {view.demoOnly && demoDays === 0 && <PrimaryButton type="button" testId={'request-demo-plan-' + offer.code}
+            pending={demoRequest.isPending} disabled={view.demoRequestedPlanCode === offer.code}
+            onClick={() => demoRequest.mutate(offer.code)}>Tarif anfragen</PrimaryButton>}
+          {!view.demoOnly && offer.code !== 'enterprise' && <PrimaryButton type="button" variant="ghost" testId={'select-saas-' + offer.code}
             disabled={view?.firstPaymentPending || save.isPending || (current?.state === 'active' && current.planCode === offer.code)}
             onClick={() => choose({ action: 'activate', planCode: offer.code, expectedCents: offer.monthlyCents,
               excludedLocationIds: current?.pendingPlanCode === offer.code

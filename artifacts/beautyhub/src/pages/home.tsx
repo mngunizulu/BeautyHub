@@ -2,6 +2,7 @@ import { categoryLabel, useLanguage } from '@/lib/language';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getBookingData } from '@/lib/booking';
+import { HomepageBanner } from '@/components/homepage-banner';
 import { homepageImagesPath, type HomepagePlacement } from '@/lib/homepage-images';
 import { Link, useLocation } from 'wouter';
 import { ArrowRight, ArrowUpRight, Brush, CalendarDays, Check, Diamond, ShieldCheck, Droplet, Flower2, Hand, Heart, Paintbrush, Scissors, Search, Sparkles, UserRound, type LucideIcon } from 'lucide-react';
@@ -59,12 +60,14 @@ export default function Home() {
   const images = useQuery({ queryKey: [homepageImagesPath], queryFn: ({ signal }) => getBookingData<HomepagePlacement[]>(homepageImagesPath, signal) });
   const placements = new Map(images.data?.map((photo) => [photo.target, photo]));
   const hero = placements.get('hero');
+  const slides = images.data?.flatMap(({ target, durationSeconds, id, alt }) =>
+    target === 'hero-slide' && durationSeconds !== undefined ? [{ id, durationSeconds, alt }] : []) ?? [];
   const s = summary.data;
   return (
     <>
       <section className="market-hero relative isolate overflow-hidden">
-        <img src={hero ? homepageImagesPath + '/' + hero.id : art('hero')}
-          alt={hero?.alt ?? ''} fetchPriority="high" className="market-hero-image" />
+        <HomepageBanner key={JSON.stringify(slides.map(({ id, durationSeconds }) => [id, durationSeconds]))}
+          slides={slides} hero={hero} fallback={art('hero')} />
         <div className="market-hero-inner mx-auto max-w-7xl px-5">
           <div className="relative max-w-[42rem]">
             <p className="market-kicker">{t("Beauty & Wellness in deiner Nähe", "Beauty & wellness near you")}</p>

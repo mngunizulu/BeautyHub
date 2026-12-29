@@ -1,4 +1,5 @@
-import { homepageImagesPath, type HomepagePlacement } from '@/lib/homepage-images';
+import { HomepageBannerEditor } from '@/components/homepage-banner-editor';
+import { homepageImagesPath, type HomepagePlacement, type HomepageSlide } from '@/lib/homepage-images';
 import { useId, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { customFetch, useListCategories } from '@workspace/api-client-react';
@@ -7,13 +8,12 @@ import { errorText } from '@/lib/api';
 import { getBookingData, sendBookingData } from '@/lib/booking';
 
 type Photo = { id: string; alt: string };
-const adminPath = '/api/admin/homepage-gallery';
-
-export default function PlatformHomepageGallery() {
+export default function PlatformHomepageGallery({ internal = false }: { internal?: boolean } = {}) {
+  const adminPath = internal ? '/api/ops/homepage-gallery' : '/api/admin/homepage-gallery';
   const qc = useQueryClient();
-  const categories = useListCategories();
+  const categories = useListCategories({ query: { enabled: !internal } });
   const gallery = useQuery({ queryKey: [adminPath], queryFn: ({ signal }) =>
-    getBookingData<{ photos: Photo[]; placements: HomepagePlacement[] }>(adminPath, signal) });
+    getBookingData<{ photos: Photo[]; placements: HomepagePlacement[]; slides: HomepageSlide[] }>(adminPath, signal) });
   const refresh = () => Promise.all([
     qc.invalidateQueries({ queryKey: [adminPath] }),
     qc.invalidateQueries({ queryKey: [homepageImagesPath] }),
@@ -45,8 +45,8 @@ export default function PlatformHomepageGallery() {
     reset();
     upload.mutate({ photo, alt: String(data.get('alt') ?? '') }, { onSuccess: () => form.reset() });
   };
-  return <div className="mx-auto max-w-5xl space-y-5 px-5 py-10">
-    <h1 className="font-display text-4xl">Startseitengalerie</h1>
+  return <div className={internal ? "space-y-5" : "mx-auto max-w-5xl space-y-5 px-5 py-10"}>
+    {internal ? <h2 className="font-display text-3xl">Startseitenbanner</h2> : <h1 className="font-display text-4xl">Startseitengalerie</h1>}
     <p className="text-sm text-muted-foreground">JPEG, PNG oder WebP bis 3 MiB und 640 × 360 bis 3840 × 3840 Pixel. Fotos werden erst nach der Zuordnung öffentlich.</p>
     {gallery.isPending ? <p role="status">Galerie wird geladen …</p> : gallery.isError ?
       <button type="button" className="underline" onClick={() => void gallery.refetch()}>Galerie erneut laden</button> : <>
@@ -68,14 +68,15 @@ export default function PlatformHomepageGallery() {
             onClick={() => { reset(); remove.mutate(id); }}>Entfernen</button>
         </li>)}
       </ul>
+      {internal ? <HomepageBannerEditor photos={gallery.data.photos} slides={gallery.data.slides} endpoint={adminPath} refresh={refresh} /> :
       <div className="grid gap-3 sm:grid-cols-2">
         {[{ target: 'hero', label: 'Hauptbild der Startseite' },
           ...(categories.data ?? []).map(({ slug, name }) => ({ target: 'category:' + slug, label: name }))].map(({ target, label }) =>
           <PlacementSelect key={target} label={label} photos={gallery.data.photos}
             current={gallery.data.placements.find((entry) => entry.target === target)?.id ?? ''}
             disabled={busy} onChange={(photoId) => { reset(); assign.mutate({ target, photoId: photoId || null }); }} />)}
-      </div>
-      {categories.isError && <button type="button" className="underline" onClick={() => void categories.refetch()}>Kategorien erneut laden</button>}
+      </div>}
+      {!internal && categories.isError && <button type="button" className="underline" onClick={() => void categories.refetch()}>Kategorien erneut laden</button>}
     </>}
   </div>;
 }

@@ -16,8 +16,8 @@ const statuses: Record<string, [string, string]> = {
   submitted: ['Vollantrag eingereicht', 'Full application submitted'], awaiting_final: ['Endprüfung ausstehend', 'Awaiting final approval'], changes_requested: ['Rückfrage', 'Changes requested'],
   withdrawn: ['Zurückgezogen', 'Withdrawn'], rejected: ['Abgelehnt', 'Rejected'], approved: ['Freigegeben', 'Approved'],
 };
-type Application = { id: string; businessName: string; status: string; organizationId?: string | null; canWithdraw?: boolean; canSetUpPayment?: boolean; feedback?: string | null };
-type FormInfo = { id: string; businessName: string; ownerName: string; postalCode: string; city: string; street?: string; houseNumber?: string; phone?: string; details?: Record<string, string> | null };
+type Application = { isDemo?: boolean; id: string; businessName: string; status: string; organizationId?: string | null; canWithdraw?: boolean; canSetUpPayment?: boolean; feedback?: string | null };
+type FormInfo = { isDemo?: boolean; id: string; businessName: string; ownerName: string; postalCode: string; city: string; street?: string; houseNumber?: string; phone?: string; details?: Record<string, string> | null };
 
 export function MyBusinessApplications() {
   const { t } = useLanguage();
@@ -41,6 +41,8 @@ export function MyBusinessApplications() {
 
 export function BusinessApplicationForm() {
   const { t, language } = useLanguage();
+  const [preferredPlan, setPreferredPlan] = useState(new URLSearchParams(location.search).get("tarif") === "demo" ? "demo" : "");
+  const demo = useQuery({ queryKey: ['public-demo'], queryFn: ({ signal }) => getBookingData<{ days: number }>('/api/business-plans/demo', signal) });
   const plans = useQuery({ queryKey: ['public-business-plans'], queryFn: ({ signal }) =>
     getBookingData<{ code: string; name: string; monthlyCents: number | null; emailLimit: number | null }[]>('/api/business-plans', signal) });
 
@@ -91,7 +93,8 @@ export function BusinessApplicationForm() {
             <label htmlFor="apply-plan" className="font-medium">{t('Gewünschter Tarif (optional)', 'Preferred plan (optional)')}</label>
             <Link href="/preise" target="_blank" rel="noopener" className="underline">{t('Preise', 'Pricing')}</Link>
           </div>
-          <select name="plan" id="apply-plan" className={inputCls}><option value="">{t('Noch unentschieden', 'Undecided')}</option>
+          <select name="plan" id="apply-plan" className={inputCls} value={preferredPlan} onChange={(event) => setPreferredPlan(event.target.value)}><option value="">{t('Noch unentschieden', 'Undecided')}</option>
+            {demo.data && <option value="demo">{t("Demo", "Demo")} · 0 € · {demo.data.days} {t("Tage", "days")}</option>}
             {plans.data?.map((plan) => <option key={plan.code} value={plan.code}>{plan.name} · {plan.monthlyCents === null
               ? t('Auf Anfrage', 'On request') : formatCents(plan.monthlyCents, language) + ' / ' + t('Monat', 'month')}
               {plan.emailLimit !== null && ' · ' + plan.emailLimit.toLocaleString(language) + ' ' + t('E-Mails', 'emails')}</option>)}</select>
@@ -143,7 +146,8 @@ export function FullBusinessApplication() {
       : !isSignedIn ? <p><Link className="underline" href={'/sign-in?redirect_url=' + encodeURIComponent(destination)}>{t('Mit der eingeladenen E-Mail anmelden', 'Sign in with the invited email')}</Link>
         {' · '}<button className="underline" disabled={register.isPending} onClick={() => register.mutate()}>{t('Geschäftskonto registrieren', 'Register business account')}</button>
         {register.error && <span className="block" role="alert">{errorText(register.error)}</span>}</p>
-      : submit.data ? <p role="status">{t('Vollantrag eingereicht. Vorgangsnummer', 'Full application submitted. Reference')} <strong className="break-all">{submit.data.id}</strong><br /><Link className="underline" href={'/betriebsantrag/zahlung/' + submit.data.id}>{t('Tarif und Test-Zahlungsmethode', 'Plan and test payment method')}</Link></p>
+      : submit.data ? <p role="status">{t('Vollantrag eingereicht. Vorgangsnummer', 'Full application submitted. Reference')} <strong className="break-all">{submit.data.id}</strong><br />{submit.data.isDemo ? t('Dein kostenloser Demo-Antrag wird geprüft.', 'Your free demo application is under review.') :
+        <Link className="underline" href={'/betriebsantrag/zahlung/' + submit.data.id}>{t('Tarif und Test-Zahlungsmethode', 'Plan and test payment method')}</Link>}</p>
       : form.data ? <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => {
         event.preventDefault(); submit.mutate(Object.fromEntries([...new FormData(event.currentTarget).entries()].filter(([name]) => name !== 'confirmBusinessAccount' && name !== 'previewTerms')));
       }}>
@@ -158,7 +162,7 @@ export function FullBusinessApplication() {
           {t('Ich möchte dieses Konto nach der Freigabe als Geschäftskonto nutzen. Wenn ich bereits privat buche, verwende ich dafür ein separates Konto.', 'I want to use this account as a business account after approval. If I already book as a customer, I use a separate account for that.')}
         </label>
         <label className="flex items-start gap-2 text-sm sm:col-span-2"><input className="mt-1" required type="checkbox" name="previewTerms" />
-          Ich akzeptiere die Bedingungen der Geschäftsvorschau. Der Betrieb bleibt bis zur Freigabe gesperrt. Die einmalige Testzahlung wird im nächsten Schritt separat autorisiert; es gibt keine automatische Verlängerung. Die Antragsdaten dienen der Prüfung und Einrichtung.
+          Ich akzeptiere die Bedingungen der Geschäftsvorschau. Der Betrieb bleibt bis zur Freigabe gesperrt. {form.data.isDemo ? 'Die Demo kostet 0 € und endet automatisch.' : 'Die einmalige Testzahlung wird im nächsten Schritt separat autorisiert. Es gibt keine automatische Verlängerung.'} Die Antragsdaten dienen der Prüfung und Einrichtung.
         </label>
         <div><PrimaryButton pending={submit.isPending} testId="submit-full-business-application">{t('Zur Prüfung einreichen', 'Submit for review')}</PrimaryButton></div>
         <FormStatus error={submit.error ? errorText(submit.error) : undefined} />

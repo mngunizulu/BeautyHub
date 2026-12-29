@@ -1,3 +1,7 @@
+import { CustomerPublicProfileSettings } from '@/components/customer-public-profile-settings';
+import { CustomerProfilePhoto } from '@/components/customer-profile-photo';
+import { MyClubMemberships } from '@/components/customer-clubs';
+import { MyCustomerBadges } from '@/components/customer-badges';
 import { ErasureDialog } from '@/components/account-erasure';
 import { useAccountDomain } from "@/lib/account-domain";
 import { MyBusinessApplications } from "@/components/business-application";
@@ -15,7 +19,6 @@ import {
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Check, Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
 import { ErrorState } from '@/components/site';
-import { CustomerPackages } from '@/components/service-packages';
 import { LoyaltyBalances } from '@/components/loyalty';
 import { BusinessMarketingPreferences } from '@/components/marketing';
 import { AccountBookings } from '@/components/booking';
@@ -53,11 +56,14 @@ export default function AccountPage() {
       {p.deletionRequested && <p className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm" data-testid="text-deletion-pending">Deine Löschanfrage liegt vor und wird geprüft. Bis zur Bearbeitung bleibt dein Konto nutzbar.</p>}
       <div className="mt-10 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-6">
+          {domain.data && domain.data.domain !== "business" && <CustomerProfilePhoto />}
           <ProfileForm />
           {domain.data && domain.data.domain !== "business" && <>
           <AccountBookings />
+          <MyClubMemberships />
+          <MyCustomerBadges />
+          <CustomerPublicProfileSettings />
           <LoyaltyBalances />
-          <CustomerPackages />
           <BusinessMarketingPreferences />
           <FavoritesPanel />
           </>}
@@ -201,12 +207,15 @@ function PaymentPanel() {
   const pm = useListMyPaymentMethods({ query: { queryKey: getListMyPaymentMethodsQueryKey() } });
   const path = '/api/me/payment-methods/stripe-test';
   const config = useQuery({ queryKey: [path], queryFn: () => getBookingData<{ enabled: boolean }>(path) });
-  const sessionId = new URLSearchParams(location.search).get('card_setup');
+  const params = new URLSearchParams(location.search);
+  const sessionId = params.get('card_setup');
+  const requestedSlug = params.get('buchung');
+  const bookingSlug = requestedSlug && /^[a-z0-9-]{1,100}$/.test(requestedSlug) ? requestedSlug : undefined;
   const [accepted, setAccepted] = useState(false);
   const [requestId] = useState(() => crypto.randomUUID());
   const complete = useQuery({ queryKey: [path, 'complete', sessionId], enabled: !!sessionId, retry: false,
     queryFn: async () => { await sendBookingData(path + '/complete', { sessionId }); return true; } });
-  const start = useMutation({ mutationFn: () => sendBookingData<{ url: string }>(path + '/setup', { requestId, acceptCardSetup: true }),
+  const start = useMutation({ mutationFn: () => sendBookingData<{ url: string }>(path + '/setup', { requestId, acceptCardSetup: true, saveForFuture: accepted, bookingSlug }),
     onSuccess: ({ url }) => location.assign(url) });
   const refresh = pm.refetch;
   useEffect(() => {
@@ -234,19 +243,24 @@ function PaymentPanel() {
           <ul className="space-y-2 text-sm">{methods.map((m) => <li key={m.id} className="rounded-xl border border-border px-3 py-2">{m.provider === 'beautyhub-simulated' ? 'Simulierte Zahlungsmethode' : m.provider === 'stripe-test-customer-card' ? m.status === 'active' ? t('Stripe-Testkarte hinterlegt', 'Stripe test card saved') : t('Karteneinrichtung ausstehend', 'Card setup pending') : `${m.provider} · ${m.status}`}</li>)}</ul>
         ) : <p className="text-sm text-muted-foreground">Keine Zahlungsreferenzen vorhanden.</p>}
       </div>
+      {bookingSlug && <p className="mt-3 text-sm">{t(
+        'Ohne Auswahl zum Speichern ist die Karte nur für eine Buchung bei diesem Betrieb verfügbar.',
+        'Without permission to save, the card is available for one booking with this business.')}{' '}
+        <Link className="underline" href={'/salons/' + bookingSlug}>{t('Zurück zur Buchung', 'Back to booking')}</Link>
+      </p>}
       {complete.isFetching && <p role="status">{t('Stripe-Einrichtung wird geprüft …', 'Checking Stripe setup…')}</p>}
       <FormStatus error={complete.error || start.error || config.error ? errorText(complete.error || start.error || config.error) : undefined} />
       {config.data?.enabled && !pm.isPending && !hasCard && !complete.isFetching && <form className="mt-4 space-y-3" onSubmit={(event) => {
         event.preventDefault();
-        if (accepted && !start.isPending) start.mutate();
+        if ((accepted || bookingSlug) && !start.isPending) start.mutate();
       }}>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={accepted}
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" required={!bookingSlug} checked={accepted}
           onChange={(event) => setAccepted(event.target.checked)} />
-          {t('Ich möchte diese Karte im Stripe-Testmodus für mögliche Gebühren bei Nichterscheinen hinterlegen.',
-            'I want to save this card in Stripe test mode for possible no-show fees.')}
+          {t('Ich möchte diese Karte bei Stripe für spätere Buchungen speichern.',
+            'I want to save this card with Stripe for future bookings.')}
         </label>
-        <PrimaryButton testId="add-stripe-test-card" disabled={!accepted} pending={start.isPending}>
-          {t('Testkarte bei Stripe hinterlegen', 'Save a test card with Stripe')}
+        <PrimaryButton testId="add-stripe-test-card" disabled={!accepted && !bookingSlug} pending={start.isPending}>
+          {t('Weiter zu Stripe', 'Continue to Stripe')}
         </PrimaryButton>
       </form>}
     </Panel>

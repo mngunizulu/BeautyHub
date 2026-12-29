@@ -1,3 +1,4 @@
+import { demoDuration } from "../services/demo-access";
 import { beginEmailCheckout, emailBillingView, quotaSessionId, refreshEmailCheckout, resumeEmailCheckout } from "../services/email-quota-payments";
 import { emailQuotaView } from "../services/email-quota";
 import { publishedTariffs, tariffCodes } from "../services/tariff-catalog";
@@ -21,6 +22,8 @@ const business = "/organizations/:organizationId/saas";
 const admin = "/admin/saas-plans";
 const code = z.enum(["starter", "professional", "business_pro", "enterprise"]);
 const listPlans = () => db.select().from(saasPlans).orderBy(asc(saasPlans.monthlyCents), asc(saasPlans.code));
+
+saasRouter.get("/business-plans/demo", async (_req, res) => { res.json({ days: await demoDuration() }); });
 
 saasRouter.get("/business-plans", async (_req, res) => {
   const [plans, catalog] = await Promise.all([listPlans(), publishedTariffs()]);
@@ -65,13 +68,13 @@ saasRouter.get(business, async (req, res) => {
   const organizationId = tenantId(req);
   const view = await db.transaction(async (tx) => {
     const [entry] = await tx.select({
-      current: saasSubscriptions, demoAccessEndsAt: organizations.demoAccessEndsAt, firstPaymentPending: organizations.firstPaymentPending, contractLocationLimit: organizations.contractLocationLimit, keepsLegacyFeatures: organizations.keepsLegacyFeatures,
+      current: saasSubscriptions, demoAccessEndsAt: organizations.demoAccessEndsAt, demoPlanCode: organizations.demoPlanCode, demoOnly: organizations.demoApplicationOnly, demoRequestedPlanCode: organizations.demoRequestedPlanCode, firstPaymentPending: organizations.firstPaymentPending, contractLocationLimit: organizations.contractLocationLimit, keepsLegacyFeatures: organizations.keepsLegacyFeatures,
     }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
       .where(eq(organizations.id, organizationId));
     const current = entry?.current ? effectiveSaasSubscription(entry.current) : null;
     const demoAccessEndsAt = !entry?.firstPaymentPending && entry?.demoAccessEndsAt && entry.demoAccessEndsAt > new Date() ? entry.demoAccessEndsAt : null;
     const catalog = await publishedTariffs(tx);
-    const entitlements = saasEntitlements(entry?.keepsLegacyFeatures ?? false, current, demoAccessEndsAt, catalog, entry?.firstPaymentPending);
+    const entitlements = saasEntitlements(entry?.keepsLegacyFeatures ?? false, current, demoAccessEndsAt, catalog, entry?.firstPaymentPending, entry?.demoPlanCode);
     const activeLocations = await tx.select({ id: locations.id, name: locations.name, city: locations.city, newBookingsBlockedAt: locations.newBookingsBlockedAt }).from(locations)
       .where(and(eq(locations.organizationId, organizationId), locationWithinSaasPlan())).orderBy(asc(locations.name), asc(locations.id));
     const history = await tx.select().from(saasChanges).where(eq(saasChanges.organizationId, organizationId))
@@ -82,12 +85,12 @@ saasRouter.get(business, async (req, res) => {
       .orderBy(desc(businessTestRenewals.dueAt)).limit(1) : [];
     const subscription = current ? { ...current, state: effectiveSaasState(current) } : null;
     const locationCount = activeLocations.length;
-    const locationLimit = (current?.planCode === entry?.current?.planCode ? entry?.contractLocationLimit : null) ?? plans.find((plan) => plan.code === subscription?.planCode)?.locationLimit ?? null;
-    const canAddLocation = entry?.firstPaymentPending ? false : subscription && locationLimit !== null
+    const locationLimit = demoAccessEndsAt && entry?.demoPlanCode ? plans.find((plan) => plan.code === entry.demoPlanCode)?.locationLimit ?? null : (current?.planCode === entry?.current?.planCode ? entry?.contractLocationLimit : null) ?? plans.find((plan) => plan.code === subscription?.planCode)?.locationLimit ?? null;
+    const canAddLocation = entry?.firstPaymentPending ? false : demoAccessEndsAt && entry?.demoPlanCode ? locationCount < (locationLimit ?? 0) : entry?.demoOnly ? false : subscription && locationLimit !== null
       ? canAddSaasLocation(subscription.state, locationCount, locationLimit) && (!current?.pendingPlanCode ||
           activeLocations.filter(({ newBookingsBlockedAt }) => !newBookingsBlockedAt).length < (plans.find(({ code }) => code === current.pendingPlanCode)?.locationLimit ?? 0))
       : true;
-    return { renewalRecoveryEnabled: localTestRenewalsEnabled(), current: subscription, activeLocations, demoAccessEndsAt, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans: plans.map((plan) => ({ ...plan, ...catalog[plan.code] })), renewal };
+    return { renewalRecoveryEnabled: localTestRenewalsEnabled(), current: subscription, activeLocations, demoAccessEndsAt: entry?.demoAccessEndsAt, demoPlanCode: entry?.demoPlanCode, demoOnly: entry?.demoOnly, demoRequestedPlanCode: entry?.demoRequestedPlanCode, firstPaymentPending: entry?.firstPaymentPending ?? false, locationCount, locationLimit, canAddLocation, entitlements, history, plans: plans.map((plan) => ({ ...plan, ...catalog[plan.code] })), renewal };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json({ ...view, currency: "EUR" });
 });
@@ -114,7 +117,8 @@ saasRouter.post(business + "/changes", async (req, res) => {
   ]), req.body);
   await db.transaction(async (tx) => {
     await lockSaasOrganization(tx, organizationId);
-    const [organization] = await tx.select({ pending: organizations.firstPaymentPending }).from(organizations).where(eq(organizations.id, organizationId));
+    const [organization] = await tx.select({ pending: organizations.firstPaymentPending, demoOnly: organizations.demoApplicationOnly }).from(organizations).where(eq(organizations.id, organizationId));
+    if (organization?.demoOnly) throw new HttpError(409, "Bitte wähle nach Ablauf der Demo einen Tarif zur Kontaktaufnahme.", "DEMO_PLAN_REQUIRED");
     if (organization?.pending) throw new HttpError(409, "Tarifänderung nach bestätigter Erstzahlung möglich.", "FIRST_PAYMENT_PENDING");
     const excludedIds = change.action === "activate" ? [...(change.excludedLocationIds ?? [])].sort() : [];
     if (new Set(excludedIds).size !== excludedIds.length) throw new HttpError(400, "Standorte können nur einmal ausgewählt werden.");
@@ -190,4 +194,17 @@ saasRouter.put(admin + "/:code", async (req, res) => {
   const [plan] = await db.update(saasPlans).set(data).where(eq(saasPlans.code, planCode)).returning();
   if (!plan) throw new HttpError(404, "Tarif nicht gefunden.");
   res.json(plan);
+});
+
+saasRouter.put(business + "/demo-plan", async (req, res) => {
+  const organizationId = tenantId(req);
+  const { planCode } = input(z.strictObject({ planCode: code }), req.body);
+  await db.transaction(async (tx) => {
+    const [organization] = await tx.select().from(organizations).where(eq(organizations.id, organizationId)).for("update");
+    if (!organization?.demoApplicationOnly || !organization.demoAccessEndsAt || +organization.demoAccessEndsAt > Date.now()) {
+      throw new HttpError(409, "Die Tarifauswahl öffnet nach Ablauf der Demo.");
+    }
+    await tx.update(organizations).set({ demoRequestedPlanCode: planCode }).where(eq(organizations.id, organizationId));
+  });
+  res.status(204).end();
 });

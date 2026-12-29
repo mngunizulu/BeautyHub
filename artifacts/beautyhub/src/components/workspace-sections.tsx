@@ -158,6 +158,30 @@ export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel
     mutationFn: (candidate: typeof address) => sendBookingData<{ matches: { latitude: number; longitude: number; label: string; quality: 'building'; token: string }[] }>(
       `/api/organizations/${ws.id}/geocode`, candidate),
   });
+  const suggestionParams = new URLSearchParams({ postalCode: f.postalCode, street: f.street.trim(), houseNumber: f.houseNumber.trim() }).toString();
+  const [debouncedAddress, setDebouncedAddress] = useState('');
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  useEffect(() => {
+    if (!suggestionsOpen) return;
+    const timer = window.setTimeout(() => setDebouncedAddress(suggestionParams), 400);
+    return () => window.clearTimeout(timer);
+  }, [suggestionParams, suggestionsOpen]);
+  type Suggestion = typeof address & { district: string; label: string; position?: { latitude: number; longitude: number; token: string } };
+  const lookupEnabled = perms.canEdit && show('address') && suggestionsOpen && /^\d{5}$/.test(f.postalCode)
+    && f.street.trim().length >= 3 && debouncedAddress === suggestionParams;
+  const suggestions = useQuery({
+    queryKey: ['address-suggestions', ws.id, debouncedAddress], enabled: lookupEnabled,
+    queryFn: ({ signal }) => getBookingData<Suggestion[]>(`/api/organizations/${ws.id}/address-suggestions?${debouncedAddress}`, signal),
+    staleTime: 60_000, retry: false,
+  });
+  const changeAddress = (patch: Partial<typeof address>) => {
+    setF((current) => ({ ...current, ...patch }));
+    setSuggestionsOpen(true);
+    if (acceptedGeocode) {
+      setAcceptedGeocode(undefined);
+      setLat(''); setLng('');
+    }
+  };
   const currentGeocode = geocode.variables && JSON.stringify(geocode.variables) === addressKey;
 
   const num = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
@@ -201,11 +225,32 @@ export function LocationEditor({ ws, perms, location, part, onSaved, submitLabel
           <div className="grid gap-4 sm:grid-cols-6">
             <Field id={`loc-${id}-name`} label="Name des Standorts" error={t('name')} className="sm:col-span-4"><input id={`loc-${id}-name`} value={f.name} maxLength={120} onChange={(e) => setF({ ...f, name: e.target.value })} className={inputCls} data-testid="input-location-name" /></Field>
             <Field id={`loc-${id}-country`} label="Land" className="sm:col-span-2"><select id={`loc-${id}-country`} value="DE" className={inputCls} disabled data-testid="select-location-country"><option value="DE">Deutschland</option></select></Field>
-            <Field id={`loc-${id}-street`} label="Straße" className="sm:col-span-4"><input id={`loc-${id}-street`} value={f.street} maxLength={150} onChange={(e) => setF({ ...f, street: e.target.value })} className={inputCls} data-testid="input-location-street" /></Field>
-            <Field id={`loc-${id}-house`} label="Hausnummer" className="sm:col-span-2"><input id={`loc-${id}-house`} value={f.houseNumber} maxLength={20} onChange={(e) => setF({ ...f, houseNumber: e.target.value })} className={inputCls} data-testid="input-location-house-number" /></Field>
-            <Field id={`loc-${id}-postal`} label="Postleitzahl" error={t('postalCode')} className="sm:col-span-2"><input id={`loc-${id}-postal`} inputMode="numeric" value={f.postalCode} maxLength={5} onChange={(e) => setF({ ...f, postalCode: e.target.value.replace(/\D/g, '') })} className={inputCls} data-testid="input-location-postal-code" /></Field>
+            <Field id={`loc-${id}-street`} label="Straße" className="sm:col-span-4"><input id={`loc-${id}-street`} value={f.street} maxLength={150} onChange={(e) => changeAddress({ street: e.target.value })} className={inputCls} data-testid="input-location-street" /></Field>
+            <Field id={`loc-${id}-house`} label="Hausnummer" className="sm:col-span-2"><input id={`loc-${id}-house`} value={f.houseNumber} maxLength={20} onChange={(e) => changeAddress({ houseNumber: e.target.value })} className={inputCls} data-testid="input-location-house-number" /></Field>
+            <Field id={`loc-${id}-postal`} label="Postleitzahl" error={t('postalCode')} className="sm:col-span-2"><input id={`loc-${id}-postal`} inputMode="numeric" value={f.postalCode} maxLength={5} onChange={(e) => changeAddress({ postalCode: e.target.value.replace(/\D/g, '') })} className={inputCls} data-testid="input-location-postal-code" /></Field>
             <Field id={`loc-${id}-city`} label="Stadt" className="sm:col-span-2"><input id={`loc-${id}-city`} value={f.city} maxLength={100} onChange={(e) => setF({ ...f, city: e.target.value })} placeholder="z. B. Essen" className={inputCls} data-testid="input-location-city" /></Field>
             <Field id={`loc-${id}-district`} label="Stadtteil" className="sm:col-span-2"><input id={`loc-${id}-district`} value={f.district} maxLength={100} onChange={(e) => setF({ ...f, district: e.target.value })} className={inputCls} data-testid="input-location-district" /></Field>
+            {perms.canEdit && <div className="space-y-2 sm:col-span-6">
+              <p className="text-xs text-muted-foreground">Für Vorschläge werden PLZ, Straße und eine eingetragene Hausnummer an Geoapify gesendet.</p>
+              {lookupEnabled && suggestions.isFetching && <p role="status">Adressvorschläge werden geladen …</p>}
+              {lookupEnabled && suggestions.isError && <p role="status">Adressvorschläge sind gerade nicht verfügbar. Du kannst die Adresse von Hand eingeben.</p>}
+              {lookupEnabled && suggestions.data?.length === 0 && <p role="status">Keine passenden Adressvorschläge gefunden.</p>}
+              {lookupEnabled && !!suggestions.data?.length && <ul aria-label="Adressvorschläge" className="max-h-48 space-y-1 overflow-y-auto">
+                {suggestions.data.map(({ label, district, position, ...match }) => <li key={JSON.stringify([match, district])}>
+                  <button type="button" className="w-full rounded-lg border px-3 py-2 text-left text-sm hover:bg-secondary" onClick={() => {
+                    setF((current) => ({ ...current, ...match, district }));
+                    setSuggestionsOpen(false);
+                    geocode.reset();
+                    setAcceptedGeocode(position ? { ...position, key: JSON.stringify({
+                      street: match.street, houseNumber: match.houseNumber, postalCode: match.postalCode, city: match.city,
+                    }) } : undefined);
+                    setLat(position ? String(position.latitude) : '');
+                    setLng(position ? String(position.longitude) : '');
+                    if (position) setCoordinateDetailsOpen(true);
+                  }}>{label}{position ? ' · Kartenposition übernehmen' : ''}</button>
+                </li>)}
+              </ul>}
+            </div>}
             {!!postalPlaces.data?.length && <Field id={`loc-${id}-postal-suggestions`} label="Ortsvorschläge aus dem Bookity-Katalog" className="sm:col-span-6">
               <p className="mb-1 text-xs text-muted-foreground">Optional. Übernimmt Stadt und Stadtteil aus vorhandenen Katalogeinträgen. Du kannst beide Felder auch direkt eingeben.</p>
               <select id={`loc-${id}-postal-suggestions`} className={inputCls} value=""

@@ -74,11 +74,13 @@ const verificationInput = z.strictObject({
 });
 const verificationPath = "/admin/business-applications/:id/company-trial-evidence";
 
-companyTrialPreviewRouter.put(verificationPath, async (req, res) => {
+companyTrialPreviewRouter.put([verificationPath, verificationPath.replace("/admin/", "/ops/")], async (req, res) => {
   res.set("Cache-Control", "no-store");
-  const user = await loadIdentity(req, { provision: false });
-  if (!user) throw new HttpError(401, "Bitte melde dich an.", "AUTHENTICATION_REQUIRED");
-  if (!user.isPlatformAdmin) throw new HttpError(403, "Administratorzugriff erforderlich.", "FORBIDDEN");
+  // The operations router has already enforced the internal onboarding role.
+  const staffId: string | undefined = res.locals.platformStaff?.id;
+  const user = staffId ? undefined : await loadIdentity(req, { provision: false });
+  if (!staffId && !user) throw new HttpError(401, "Bitte melde dich an.", "AUTHENTICATION_REQUIRED");
+  if (!staffId && !user?.isPlatformAdmin) throw new HttpError(403, "Administratorzugriff erforderlich.", "FORBIDDEN");
 
   const id = input(z.uuid(), req.params.id);
   const { evidence, history } = input(verificationInput, req.body);
@@ -119,11 +121,11 @@ companyTrialPreviewRouter.put(verificationPath, async (req, res) => {
     const historyReviewed = company!.historyReviewed || !!consumedAt || history === "unused";
     const verifiedAt = new Date();
     await tx.update(companyTrialIdentities).set({ consumedAt, historyReviewed }).where(eq(companyTrialIdentities.id, company!.id));
-    const verification = { companyId: company!.id, evidenceType: evidence.type, verifiedBy: user.id, verifiedAt };
+    const verification = { companyId: company!.id, evidenceType: evidence.type, verifiedBy: user?.id ?? null, verifiedAt };
     await tx.insert(companyTrialVerifications).values({ applicationId: id, ...verification })
       .onConflictDoUpdate({ target: companyTrialVerifications.applicationId, set: verification });
     if (!prior || prior.verifiedAt < application.updatedAt || company!.historyReviewed !== historyReviewed || !company!.consumedAt && consumedAt) {
-      await tx.insert(businessApplicationEvents).values({ applicationId: id, actorId: user.id, action: "company_trial_evidence_verified",
+      await tx.insert(businessApplicationEvents).values({ applicationId: id, actorId: user?.id, platformStaffId: staffId, action: "company_trial_evidence_verified",
         fromStatus: application.status, toStatus: application.status });
     }
     return { companyId: company!.id, historyReviewed, trialUsed: !!consumedAt };

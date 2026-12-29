@@ -1,3 +1,5 @@
+import { freeBillingPeriod, nextBillingMonth, scheduledBillingEnabled } from "./billing-schedule";
+import { configuredBookingEmailProvider } from "./booking-email-delivery";
 import { and, eq, inArray, lte, or, isNull, notExists } from "drizzle-orm";
 import { businessApplications as applications, businessApplicationEvents as events, businessApplicationPayments as payments, businessClosures, db, organizations, users } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
@@ -17,7 +19,7 @@ export async function reconcileTestPayment(intent: TestPaymentIntent) {
     const [application] = await tx.select().from(applications).where(eq(applications.id, lookup.applicationId)).for("update");
     const [payment] = await tx.select().from(payments).where(eq(payments.id, id)).for("update");
     if (!application || !payment || application.status !== "approved" || !(payment.approvedBy || payment.approvedByStaff) ||
-      !payment.firstAttemptAt || payment.status === "paid") return;
+      !payment.firstAttemptAt || payment.status === "paid" || payment.status === "cancelled") return;
     if (payment.providerIntentId && payment.providerIntentId !== intent.id ||
         payment.providerCustomerId !== intent.customer || payment.amountCents !== intent.amount) {
       throw new HttpError(409, "Stripe-Testzahlung stimmt nicht mit dem freigegebenen Antrag überein.");
@@ -27,7 +29,9 @@ export async function reconcileTestPayment(intent: TestPaymentIntent) {
       : (intent.status === "requires_action" || (intent.status === "requires_payment_method" && intent.last_payment_error?.code === "authentication_required")) ? "action_required"
       : intent.status === "requires_payment_method" || intent.status === "canceled" ? "failed" : "review";
     if (status === "paid" && application.organizationId) {
-      await activateFirstBusinessPlan(tx, application.organizationId, { code: payment.planCode, amountCents: payment.amountCents, requestId: payment.id });
+      await activateFirstBusinessPlan(tx, application.organizationId, { code: payment.planCode, amountCents: payment.amountCents, requestId: payment.id,
+        periodEndsAt: payment.firstDueAt ? nextBillingMonth(payment.firstDueAt, payment.firstDueAt) : undefined,
+        cancelAtPeriodEnd: !!payment.subscriptionCancelledAt });
       await tx.update(organizations).set({ firstPaymentPending: false }).where(eq(organizations.id, application.organizationId));
     } else if (status === "paid") {
       if (!application.details || application.businessUserId !== payment.businessUserId || !payment.businessUserId)
@@ -56,9 +60,11 @@ export async function refreshTestPayment(id: string) {
 export async function runNextTestApplicationPayment(now = new Date()) {
   if (!stripeTestConfig()) return false;
   const job = await db.transaction(async (tx) => {
-    const [row] = await tx.select({ payment: payments }).from(payments)
+    const [row] = await tx.select({ payment: payments, recipient: users.email, verified: users.emailVerified }).from(payments)
       .innerJoin(applications, eq(applications.id, payments.applicationId))
+      .leftJoin(users, eq(users.id, payments.businessUserId))
       .where(and(eq(applications.status, "approved"), eq(payments.status, "queued"),
+        scheduledBillingEnabled() ? undefined : eq(payments.scheduledBilling, false),
         notExists(tx.select({ id: businessClosures.organizationId }).from(businessClosures)
           .where(eq(businessClosures.organizationId, applications.organizationId))),
         or(isNull(payments.nextAttemptAt), lte(payments.nextAttemptAt, now))))
@@ -70,6 +76,35 @@ export async function runNextTestApplicationPayment(now = new Date()) {
       await tx.update(payments).set({ status: "review", nextAttemptAt: null }).where(eq(payments.id, payment.id));
       await tx.insert(events).values({ applicationId: payment.applicationId, action: "stripe_test_review", fromStatus: "approved", toStatus: "approved" });
       return undefined;
+    }
+    if (payment.scheduledBilling) {
+      if (!payment.freePeriodEndsAt || !payment.firstDueAt) throw new Error("Missing first billing schedule.");
+      if (payment.method === "sepa_debit" && !payment.sepaNoticeSentAt) {
+        const recipient = row.verified ? row.recipient : null;
+        const provider = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE === "capture" ? configuredBookingEmailProvider() : undefined;
+        const due = new Date(Math.max(+payment.freePeriodEndsAt, +now + freeBillingPeriod + 60000));
+        const amount = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(payment.amountCents / 100);
+        const date = new Intl.DateTimeFormat("de-DE", { timeZone: "Europe/Berlin", dateStyle: "long", timeStyle: "short" }).format(due);
+        try {
+          if (!provider || !recipient) throw new Error("SEPA notice capture unavailable");
+          await provider("sepa-first-debit-" + payment.id, {
+            to: recipient, subject: "Bookity · Vorabinformation zur ersten SEPA-Testabbuchung",
+            text: `Wir reichen die erste SEPA-Testabbuchung über ${amount} am ${date} (deutsche Zeit) ein. Referenz: ${payment.id}.`,
+            html: "", calendar: "",
+          });
+          await tx.update(payments).set({ sepaNoticeSentAt: now, firstDueAt: due, nextAttemptAt: due }).where(eq(payments.id, payment.id));
+          await tx.insert(events).values({ applicationId: payment.applicationId, action: "sepa_first_notice_recorded", fromStatus: "approved", toStatus: "approved" });
+        } catch {
+          await tx.update(payments).set({ nextAttemptAt: new Date(+now + 5 * 60000) }).where(eq(payments.id, payment.id));
+        }
+        return undefined;
+      }
+      const notBefore = Math.max(+payment.freePeriodEndsAt, +payment.firstDueAt,
+        payment.sepaNoticeSentAt ? +payment.sepaNoticeSentAt + freeBillingPeriod : 0);
+      if (+now < notBefore) {
+        await tx.update(payments).set({ nextAttemptAt: new Date(notBefore) }).where(eq(payments.id, payment.id));
+        return undefined;
+      }
     }
     await tx.update(payments).set({ firstAttemptAt: payment.firstAttemptAt ?? now, nextAttemptAt: new Date(+now + 60000) })
       .where(eq(payments.id, payment.id));

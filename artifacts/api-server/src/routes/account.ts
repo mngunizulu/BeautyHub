@@ -1,3 +1,5 @@
+import { bookingLocation } from "../services/booking-availability";
+import { gt, isNull, or } from "drizzle-orm";
 import { assertProfileCapacity, assertTariffAccess, loadTariffAccess } from "../services/saas-entitlements";
 import { rateLimit } from "express-rate-limit";
 import { beginCustomerCardSetup, cardSetupSessionId, customerCardSetupEnabled, finishCustomerCardSetup } from "../services/stripe-customer-card";
@@ -79,9 +81,16 @@ router.post("/me/deletion-requests/withdraw", async (req, res) => {
   });
   res.status(204).end();
 });
+const bookingSlugInput = z.string().regex(/^[a-z0-9-]{1,100}$/);
 router.get("/me/payment-methods", requireAccountDomain("consumer"), async (req, res): Promise<void> => {
+  const slug = req.query.bookingSlug === undefined ? undefined : input(bookingSlugInput, req.query.bookingSlug);
+  const booking = slug ? await db.transaction((tx) => bookingLocation(tx, slug)) : undefined;
   res.json(await db.select({ id: paymentReferences.id, provider: paymentReferences.provider, status: paymentReferences.status })
-    .from(paymentReferences).where(eq(paymentReferences.userId, req.identity!.id)));
+    .from(paymentReferences).where(and(eq(paymentReferences.userId, req.identity!.id), or(
+      isNull(paymentReferences.bookingCardExpiresAt),
+      booking ? and(eq(paymentReferences.bookingOrganizationId, booking.organizationId),
+        eq(paymentReferences.status, "active"), gt(paymentReferences.bookingCardExpiresAt, new Date())) : undefined,
+    ))));
 });
 const cardSetupPath = "/me/payment-methods/stripe-test";
 const limitCardSetup = rateLimit({ windowMs: 3600000, limit: 15, keyGenerator: (req) => req.identity!.id });
@@ -90,9 +99,14 @@ router.get(cardSetupPath, requireAccountDomain("consumer"), (_req, res) => {
   res.json({ enabled: customerCardSetupEnabled() });
 });
 router.post(cardSetupPath + "/setup", requireAccountDomain("consumer"), limitCardSetup, async (req, res) => {
-  const { requestId } = input(z.strictObject({ requestId: z.uuid(), acceptCardSetup: z.literal(true) }), req.body);
+  const { requestId, saveForFuture, bookingSlug } = input(z.strictObject({
+    requestId: z.uuid(), acceptCardSetup: z.literal(true), saveForFuture: z.boolean(), bookingSlug: bookingSlugInput.optional(),
+  }), req.body);
   res.setHeader("Cache-Control", "no-store");
-  res.json(await beginCustomerCardSetup(req.identity!, requestId));
+  const location = bookingSlug ? await db.transaction((tx) => bookingLocation(tx, bookingSlug)) : undefined;
+  if (location?.cardRequired === false) throw new HttpError(409, "Für diese Buchung ist keine Karte erforderlich.");
+  res.json(await beginCustomerCardSetup(req.identity!, requestId, saveForFuture,
+    location && bookingSlug ? { slug: bookingSlug, organizationId: location.organizationId } : undefined));
 });
 router.post(cardSetupPath + "/complete", requireAccountDomain("consumer"), limitCardSetup, async (req, res) => {
   const { sessionId } = input(z.strictObject({ sessionId: cardSetupSessionId }), req.body);

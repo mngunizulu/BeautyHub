@@ -98,9 +98,9 @@ function GalleryEditor({ organizationId, locationId, slug }: { organizationId: s
   return (
     <div className="mt-4 space-y-4">
       <div className="space-y-1 text-sm text-muted-foreground">
-        <p>Bis zu 6 Fotos pro Standort. Wähle unten bis zu vier Fotos für die öffentliche Galerie aus.</p>
+        <p>Du kannst pro Standort bis zu 6 Fotos hochladen. Davon kannst du bis zu 4 in der öffentlichen Galerie anzeigen.</p>
         <p>JPEG, PNG oder WebP bis 3 MiB. Mindestens 640 × 360, höchstens 3840 × 3840 Pixel. Für Titelbilder empfehlen wir 1280 × 720 Pixel (16:9).</p>
-        {gallery.data && <p>{photos.length} von 6 Fotos</p>}
+        {gallery.data && <p>Hochgeladen: {photos.length} / 6</p>}
       </div>
       <form onSubmit={submit} className="grid gap-3">
         <Field id="gallery-photo" label="Foto">
@@ -168,6 +168,7 @@ function PublicGallerySelection({ organizationId, locationId, photos, refresh }:
   });
   return <section className="space-y-3 border-t border-border pt-4">
     <h3 className="font-display text-2xl">Öffentliche Galerie</h3>
+    <p className="text-sm text-muted-foreground">Für die öffentliche Galerie ausgewählt: {chosen.length} / 4</p>
     {selection.data?.photoIds === null && <p>Die bisherige Galerie gilt bis zum Speichern einer neuen Auswahl.</p>}
     {selection.data && <>
       <div className="grid gap-2 sm:grid-cols-2">
@@ -187,7 +188,7 @@ function PublicGallerySelection({ organizationId, locationId, photos, refresh }:
         </li>)}
       </ol>
       <PrimaryButton type="button" testId="save-public-gallery" pending={save.isPending} disabled={save.isPending}
-        onClick={() => save.mutate(chosen)}>Galerieauswahl speichern ({chosen.length}/4)</PrimaryButton>
+        onClick={() => save.mutate(chosen)}>Galerieauswahl speichern</PrimaryButton>
     </>}
     <FormStatus error={save.error || selection.error ? errorText(save.error ?? selection.error) : null}
       success={save.isSuccess ? 'Galerieauswahl gespeichert.' : null} />

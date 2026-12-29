@@ -18,7 +18,7 @@ type Business = {
   id: string; name: string; plan: string | null; payment: string; subscriptionState: string | null; locationCount: number;
   invoiceId: string | null; dueOn: string | null; invoiceReference: string | null; daysOverdue: number | null;
   paymentSignal: keyof typeof signals;
-  firstPaymentPending: boolean; demoActive: boolean; demoAccessEndsAt: string | null;
+  firstPaymentPending: boolean; demoActive: boolean; demoAccessEndsAt: string | null; demoPlanCode?: string; demoRequest?: string; demoApplicationOnly?: boolean;
 };
 const signals = {
   unknown: { label: "Keine offene Rechnung erfasst", color: "bg-gray-400" },
@@ -27,7 +27,7 @@ const signals = {
   red: { label: "Stark überfällig", color: "bg-red-600" },
 };
 const dueDate = new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", dateStyle: "medium" });
-type Page = { rows: Business[]; hasMore: boolean; previewDays: number };
+type Page = { rows: Business[]; hasMore: boolean; previewDays: number; canEditDemoDuration: boolean };
 const options = (values: Record<string, string>, all: string) => <>
   <option value="">{all}</option>
   {Object.entries(values).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
@@ -41,8 +41,14 @@ export function OperationsBusinesses({ canGrant, canExport }: { canGrant: boolea
   const params = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
   const query = useQuery({ queryKey: [path, filters, offset], queryFn: ({ signal }) =>
     getBookingData<Page>(path + '?' + params + '&offset=' + offset, signal) });
+  const [demoPackage, setDemoPackage] = useState('business_pro');
+  const [days, setDays] = useState<number>();
+  const duration = useMutation({
+    mutationFn: (value: number) => sendBookingData(path + '/demo-settings', { days: value }, 'PUT'),
+    onSuccess: async () => { setDays(undefined); await query.refetch(); },
+  });
   const grant = useMutation({
-    mutationFn: (row: NonNullable<typeof selected>) => sendBookingData(path + '/' + row.id + '/demo/' + row.requestId, {}, 'PUT'),
+    mutationFn: (row: NonNullable<typeof selected>) => sendBookingData(path + '/' + row.id + '/demo/' + row.requestId, { planCode: demoPackage }, 'PUT'),
     onSuccess: async () => { setSelected(undefined); await query.refetch(); },
   });
   const [invoiceBusiness, setInvoiceBusiness] = useState<string>();
@@ -68,6 +74,16 @@ export function OperationsBusinesses({ canGrant, canExport }: { canGrant: boolea
     },
   });
   return <Panel title="Betriebe und Abrechnung">
+    {query.data?.canEditDemoDuration && <form className="mb-5 flex flex-wrap items-end gap-3" onSubmit={(event) => {
+      event.preventDefault(); if (days !== undefined) duration.mutate(days);
+    }}>
+      <label className="grid gap-1 text-sm">Demo-Standarddauer (Tage)
+        <input type="number" min={1} max={90} required className={inputCls}
+          value={days ?? query.data.previewDays} onChange={(event) => setDays(event.target.valueAsNumber || undefined)} />
+      </label>
+      <PrimaryButton testId="save-demo-duration" pending={duration.isPending} disabled={days === undefined}>Standarddauer speichern</PrimaryButton>
+      <FormStatus error={duration.error ? errorText(duration.error) : null} success={duration.isSuccess ? 'Standarddauer gespeichert.' : null} />
+    </form>}
     <form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={(event) => {
       event.preventDefault();
       setFilters(values); setOffset(0); setSelected(undefined);
@@ -126,13 +142,20 @@ export function OperationsBusinesses({ canGrant, canExport }: { canGrant: boolea
           <PrimaryButton testId="ops-save-invoice" pending={invoice.isPending}>Rechnung speichern</PrimaryButton>
           <button type="button" className="underline" disabled={invoice.isPending} onClick={() => setInvoiceBusiness(undefined)}>Abbrechen</button>
         </form>}
-        {row.demoActive && row.demoAccessEndsAt && <p className="font-medium">Demo aktiv bis {date.format(new Date(row.demoAccessEndsAt))}</p>}
-        {canGrant && !row.demoActive && !row.firstPaymentPending && selected?.id !== row.id &&
+        {row.demoActive && row.demoAccessEndsAt && <p className="font-medium">Demo {plans[row.demoPlanCode ?? 'business_pro']} aktiv bis {date.format(new Date(row.demoAccessEndsAt))}</p>}
+        {row.demoRequest && <p>Nach Demo angefragt: {plans[row.demoRequest]}</p>}
+        {canGrant && !row.demoApplicationOnly && !row.demoActive && !row.firstPaymentPending && selected?.id !== row.id &&
           <button type="button" className="underline" disabled={grant.isPending} onClick={() => {
             grant.reset(); setSelected({ id: row.id, name: row.name, requestId: crypto.randomUUID() });
           }}>Demo-Zugang vergeben</button>}
         {selected?.id === row.id && <div className="space-y-2">
           <p>Demo-Zugang für {selected.name} für {query.data?.previewDays} Tage freischalten?</p>
+          <label className="grid gap-1 text-sm">Demo-Paket
+            <select className={inputCls} value={demoPackage} disabled={grant.isPending} onChange={(event) => setDemoPackage(event.target.value)}>
+              {Object.entries(plans).filter(([code]) => code !== 'demo' && code !== 'none').map(([code, name]) =>
+                <option key={code} value={code}>{name}</option>)}
+            </select>
+          </label>
           <PrimaryButton type="button" testId="ops-confirm-demo" pending={grant.isPending} onClick={() => grant.mutate(selected)}>Demo freischalten</PrimaryButton>
           <button type="button" className="ml-3 underline" disabled={grant.isPending} onClick={() => { grant.reset(); setSelected(undefined); }}>Abbrechen</button>
         </div>}

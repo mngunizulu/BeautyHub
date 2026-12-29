@@ -1,3 +1,6 @@
+import { CustomerClubSettings } from '@/components/customer-clubs';
+import { CustomerBadgeSettings } from '@/components/customer-badges';
+import { BookingCardSettings } from '@/components/booking-card-settings';
 import { BusinessClosureStatus, ErasureDialog } from '@/components/account-erasure';
 import { CustomerWinback } from '@/components/customer-winback';
 import { EmailBillingPanel } from '@/components/email-billing';
@@ -68,8 +71,8 @@ export default function WorkspacePage() {
   const ws = q.data;
   const onboardingPath = '/api/organizations/' + organizationId + '/onboarding-status';
   const onboarding = useQuery({ queryKey: [onboardingPath], enabled: !!ws,
-    queryFn: ({ signal }) => getBookingData<{ pending: boolean; applicationId?: string; paymentStatus?: string; plan?: string }>(onboardingPath, signal),
-    refetchInterval: (entry) => entry.state.data?.pending ? 5000 : false });
+    queryFn: ({ signal }) => getBookingData<{ pending: boolean; demoEndsAt?: string | null; demoOnly?: boolean; applicationId?: string; paymentStatus?: string; freePeriodEndsAt?: string | null; plan?: string }>(onboardingPath, signal),
+    refetchInterval: (entry) => entry.state.data?.pending ? 5000 : entry.state.data?.demoEndsAt ? 30000 : false });
 
   const tariffPath = '/api/organizations/' + organizationId + '/tariff-access';
   const tariff = useQuery({ queryKey: [tariffPath], enabled: !!ws,
@@ -104,6 +107,8 @@ export default function WorkspacePage() {
   const requested = new URLSearchParams(search).get('bereich') as SectionKey | null;
   const valid = SECTIONS.filter((s) => !onboarding.data?.pending || !["marketing", "lager"].includes(s.key)).filter((s) => !('edit' in s) || perms.canEdit || s.key === 'kunden' || s.key === 'berichte' && readable.size > 0 || s.key === 'kalender' && (statusLocations.size > 0 || paymentLocations.size > 0)).map((s) => s.key) as SectionKey[];
   const section: SectionKey = requested && valid.includes(requested) ? requested : perms.canEdit && !anyPublished ? 'einrichtung' : 'uebersicht';
+  const demoEndsAt = onboarding.data?.demoEndsAt;
+  const demoDays = demoEndsAt ? Math.max(0, Math.ceil((+new Date(demoEndsAt) - Date.now()) / 86400000)) : 0;
   const go = (k: SectionKey) => navigate(`/unternehmen/${ws.id}?bereich=${k}`, { replace: true });
 
   return (
@@ -116,9 +121,12 @@ export default function WorkspacePage() {
           <h1 className="mt-1 font-display text-4xl sm:text-5xl" data-testid="text-workspace-name">{ws.name}</h1>
         </div>
         {ws.isDemo && <DemoBadge />}
+        {demoDays > 0 && <p role="status" className="rounded-xl border px-3 py-2">Demo · noch {demoDays} {demoDays === 1 ? 'Tag' : 'Tage'}</p>}
+        {perms.isOwner && onboarding.data?.demoOnly && demoDays === 0 &&
+          <Link className="underline" href={`/unternehmen/${ws.id}?bereich=organisation`}>Demo abgelaufen · Tarif auswählen</Link>}
       </header>
       {onboarding.data?.pending && <p role="status" className="mt-4 rounded-xl border border-border p-3">
-        {onboarding.data.paymentStatus === 'failed' ? 'Erstzahlung fehlgeschlagen.' : 'Erstzahlung noch nicht bestätigt.'}
+        {onboarding.data.paymentStatus === 'failed' ? 'Erstzahlung fehlgeschlagen.' : onboarding.data.freePeriodEndsAt && +new Date(onboarding.data.freePeriodEndsAt) > Date.now() ? 'Kostenlose Kündigungsfrist läuft.' : 'Erstzahlung noch nicht bestätigt.'}
         {' '}Veröffentlichung, Online-Neubuchungen und kostenpflichtige Funktionen werden nach Zahlungsbestätigung verfügbar.
         {onboarding.data.applicationId && perms.isOwner && <Link className="ml-2 underline"
           href={'/betriebsantrag/zahlung/' + onboarding.data.applicationId}>Zum Zahlungsstatus</Link>}
@@ -150,7 +158,7 @@ export default function WorkspacePage() {
           {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={perms.canEdit ? ws : { ...ws, locations: ws.locations.filter(({ id }) => readable.has(id)) }} />}
           {section === 'marketing' && <div className="space-y-6"><EmailQuotaPanel organizationId={ws.id} /><TariffFeature feature="marketingCampaigns" label="Marketingkampagnen"><MarketingCampaigns organizationId={ws.id} /></TariffFeature><TariffFeature feature="customerWinback" label="Automatische Kundenrückgewinnung"><CustomerWinback organizationId={ws.id} /></TariffFeature><TariffFeature feature="loyaltyProgram" label="Treueprogramm"><LoyaltySettings organizationId={ws.id} /></TariffFeature><TariffFeature feature="bundleSales" label="Mehrleistungs-Pakete"><BusinessBookingBundles workspace={ws} /></TariffFeature><TariffFeature feature="packageSales" label="Leistungspakete mit Nutzungsguthaben"><BusinessPackages organizationId={ws.id} services={ws.services} /></TariffFeature><TariffFeature feature="reviews" label="Bewertungsverwaltung"><BusinessReviews organizationId={ws.id} /></TariffFeature></div>}
           {section === 'kunden' && (perms.canEdit
-            ? <div className="space-y-6"><CustomerBookingBlocks organizationId={ws.id} />
+            ? <div className="space-y-6"><CustomerClubSettings key={ws.id + "-clubs"} organizationId={ws.id} /><CustomerBadgeSettings key={ws.id} organizationId={ws.id} /><CustomerBookingBlocks organizationId={ws.id} />
               <PrivateCrm organizationId={ws.id} locations={perms.isOwner ? ws.locations : undefined} /></div>
             : <div className="space-y-6"><BranchCrm organizationId={ws.id} hideForbidden={allowed('crm.edit').size > 0} />
               {allowed('crm.edit').size > 0 && <DelegatedContacts organizationId={ws.id} />}</div>)}
@@ -165,6 +173,7 @@ export default function WorkspacePage() {
           {section === 'kalender' && <BusinessCalendar workspace={perms.canEdit ? ws : { ...ws, locations: ws.locations.filter(({ id }) => statusLocations.has(id) || paymentLocations.has(id)) }}
             statusLocations={statusLocations} paymentLocations={paymentLocations} />}
           {section === 'buchung' && <div className="space-y-6">
+            {perms.isOwner && <BookingCardSettings key={ws.id} organizationId={ws.id} />}
             <LocationPartSection ws={ws} perms={perms} part="booking" title="Buchungseinstellungen" kicker="Pro Standort" />
             {perms.canEdit && <BookingSettings workspace={ws} />}
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Fachkraftpreise öffnen</Link>}

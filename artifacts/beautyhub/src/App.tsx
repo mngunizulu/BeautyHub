@@ -24,6 +24,7 @@ const BusinessApplicationTracking = lazy(() => import('@/components/business-app
 const AnmeldenRedirect = lazy(() => import('@/pages/auth').then(({ AnmeldenRedirect }) => ({ default: AnmeldenRedirect })));
 const SignInPage = lazy(() => import('@/pages/auth').then(({ SignInPage }) => ({ default: SignInPage })));
 const PostSignIn = lazy(() => import('@/pages/auth').then(({ PostSignIn }) => ({ default: PostSignIn })));
+const CustomerPublicProfile = lazy(() => import('@/pages/customer-public-profile'));
 const BusinessPricing = lazy(() => import('@/pages/business-pricing'));
 const Faq = lazy(() => import('@/pages/faq'));
 const SignUpPage = lazy(() => import('@/pages/auth').then(({ SignUpPage }) => ({ default: SignUpPage })));
@@ -115,6 +116,7 @@ function Router({ loading }: { loading?: ReactNode }) {
             <Route path="/admin/betriebsantraege" component={AdminBusinessApplications} />
             <Route path="/admin/tarife" component={AdminPlans} />
             <Route path="/admin/bewertungen" component={ReviewModeration} />
+            <Route path="/profil/:id" component={CustomerPublicProfile} />
             <Route path="/konto" component={Account} />
             <Route path="/unternehmen" component={Organizations} />
             <Route path="/unternehmen/:organizationId" component={Workspace} />

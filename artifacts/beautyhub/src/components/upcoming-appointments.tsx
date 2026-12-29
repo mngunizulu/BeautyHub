@@ -59,7 +59,8 @@ export function UpcomingAppointments({ organizationId }: { organizationId: strin
           <div><dt className="text-sm text-muted-foreground">Voraussichtlicher Umsatz</dt><dd className="font-display text-3xl">{formatCents(query.data.expectedCents)}</dd></div>
         </dl>
         <p className="mt-2 text-sm text-muted-foreground">Summe der gebuchten Leistungen vor Abzug bereits geleisteter Zahlungen.</p>
-        </>}`n        {!appointments.length ? <p className="mt-4">Keine passenden Termine.</p>
+        </>}
+        {!appointments.length ? <p className="mt-4">Keine passenden Termine.</p>
           : <ul className="mt-3 grid gap-2">
             {appointments.map((booking) => <li key={booking.id} className="market-appointment flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">

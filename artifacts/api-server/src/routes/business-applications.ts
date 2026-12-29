@@ -1,3 +1,7 @@
+import { freeBillingPeriod } from "../services/billing-schedule";
+import { demoDuration } from "../services/demo-access";
+import { tariffCodes } from "../services/tariff-catalog";
+import { platformBusinessAudit } from "@workspace/db";
 import { applicationMailActions, applicationTemplateVersion, renderApplicationMail } from "../services/application-mail";
 import { assertCompanyTrialAvailable } from "../services/company-trials";
 import { clerkBusinessInvitation } from "../services/business-enrollment";
@@ -29,7 +33,7 @@ const firstForm = z.strictObject({
   requestId: z.uuid(), businessName: field(), city: field(), ownerName: field(), postalCode: postal, country: z.literal("DE"),
   categoryIds: z.array(z.uuid()).min(1).max(10), teamSize: z.enum(["1", "2-4", "5-7", "8+"]),
   phone: optional(40).refine((value) => !value || /^[+0-9 ()/.-]{6,40}$/.test(value)),
-  plan: z.enum(["starter", "professional", "business_pro", "enterprise"]).optional(), source: optional(), businessEmail: z.email().max(254).transform((email) => email.toLowerCase()).optional(),
+  plan: z.enum(["starter", "professional", "business_pro", "enterprise", "demo"]).optional(), source: optional(), businessEmail: z.email().max(254).transform((email) => email.toLowerCase()).optional(),
 });
 const agreementVersion = "business-preview-2026-12-17";
 const fullForm = z.strictObject({
@@ -94,7 +98,7 @@ businessApplicationsRouter.post(path, rateLimit({ windowMs: 3600000, limit: 12, 
 businessApplicationsRouter.get(path, async (req, res) => {
   const id = req.identity!.id;
   res.json(await db.select({ ...visible,
-    canSetUpPayment: sql<boolean>`(${applications.businessUserId} = ${id} and ${applications.status} in ('submitted', 'awaiting_final', 'approved'))`,
+    canSetUpPayment: sql<boolean>`(${applications.businessUserId} = ${id} and coalesce(${applications.initial}->>'plan','') <> 'demo' and ${applications.status} in ('submitted', 'awaiting_final', 'approved'))`,
     canWithdraw: sql<boolean>`(${applications.applicantId} = ${id} and ${applications.status} not in ('approved', 'rejected', 'withdrawn'))`,
     feedback: sql<string | null>`case when ${applications.status} in ('changes_requested', 'rejected') then (
       select decision.note from business_application_events decision
@@ -125,7 +129,7 @@ businessApplicationsRouter.post(path + "/open", async (req, res) => {
   const [row] = await db.select().from(applications).where(eq(applications.invitationHash, digest(token)));
   if (!row || row.status !== "invited" || !row.invitationExpiresAt || +row.invitationExpiresAt <= Date.now()) throw notFound();
   if (identity.accountDomain !== "business" || !identity.emailVerified || identity.email !== (row.initial.businessEmail ?? row.contactEmail) || identity.deletionRequestedAt) throw new HttpError(403, "Bitte melde dich mit der eingeladenen, verifizierten E-Mail-Adresse an.");
-  res.json({ id: row.id, businessName: row.businessName, ownerName: row.ownerName, city: row.city, postalCode: row.initial.postalCode, street: row.initial.street, houseNumber: row.initial.houseNumber, phone: row.initial.phone, details: row.details });
+  res.json({ id: row.id, businessName: row.businessName, ownerName: row.ownerName, city: row.city, postalCode: row.initial.postalCode, street: row.initial.street, houseNumber: row.initial.houseNumber, phone: row.initial.phone, isDemo: row.initial.plan === "demo", details: row.details });
 });
 
 businessApplicationsRouter.post(path + "/submit", async (req, res) => {
@@ -141,7 +145,7 @@ businessApplicationsRouter.post(path + "/submit", async (req, res) => {
     const [updated] = await tx.update(applications).set({ details, businessUserId: identity.id, status, agreementVersion, agreementAcceptedAt: new Date(),
       invitationHash: null, invitationExpiresAt: null, updatedAt: new Date() }).where(eq(applications.id, row.id)).returning(visible);
     const eventId = await append(tx, row.id, identity.id, "submitted", "invited", status);
-    return { ...updated!, eventId };
+    return { ...updated!, eventId, isDemo: row.initial.plan === "demo" };
   });
   res.json(result);
 });
@@ -164,8 +168,8 @@ businessApplicationsRouter.get([admin + "/:id", ops + "/:id"], async (req, res) 
   const { row, reviewer } = entry;
   const timeline = await db.select().from(events).where(eq(events.applicationId, id)).orderBy(desc(events.createdAt), desc(events.id)).limit(100);
   const { invitationHash: _invitationHash, trackingHash: _trackingHash, ...application } = row;
-  const [payment] = await db.select({ status: payments.status, amountCents: payments.amountCents, planCode: payments.planCode, method: payments.method, id: payments.id, providerIntentId: payments.providerIntentId }).from(payments).where(eq(payments.applicationId, id));
-  res.json({ application, timeline, reviewer, payment, billingTestEnabled: !!stripeTestConfig() });
+  const [payment] = await db.select({ status: payments.status, amountCents: payments.amountCents, planCode: payments.planCode, method: payments.method, id: payments.id, providerIntentId: payments.providerIntentId, scheduledBilling: payments.scheduledBilling }).from(payments).where(eq(payments.applicationId, id));
+  res.json({ application, timeline, reviewer, payment, billingTestEnabled: !!stripeTestConfig(), scheduledBilling: payment?.scheduledBilling });
 });
 
 businessApplicationsRouter.post(ops + "/:id/mail-preview", async (req, res) => {
@@ -185,9 +189,9 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
   const id = uuid(req.params.id);
   const staffId: string | undefined = res.locals.platformStaff?.id;
   const actorId = req.identity?.id ?? null;
-  const { action, note, offer, language, requestId } = input(z.strictObject({
+  const { action, note, offer, language, requestId, demoPlanCode } = input(z.strictObject({
     action: z.enum(["invite", "revoke", "request_changes", "reject", "approve", "claim", "enterprise_offer"]),
-    requestId: z.uuid().optional(), language: z.enum(["de", "en"]).optional(),
+    demoPlanCode: z.enum(tariffCodes).optional(), requestId: z.uuid().optional(), language: z.enum(["de", "en"]).optional(),
     note: optional(1000), offer: z.strictObject({ amountCents: z.number().int().min(1).max(10000000), locationLimit: z.number().int().min(1).max(1000) }).optional(),
   }), req.body);
   const mailAction = applicationMailActions.find((item) => item === action);
@@ -256,12 +260,22 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
       }
       const account = await activateBusinessIdentity(tx, row.businessUserId);
       const [payment] = await tx.select().from(payments).where(eq(payments.applicationId, id)).for("update");
-      if (payment || row.agreementVersion) {
+      if (row.initial.plan === "demo") {
+        if (!staffId || !requestId || !demoPlanCode || payment) throw new HttpError(409, "Wähle im Management Center das Demo-Paket.");
+        await assertCompanyTrialAvailable(tx, id, true);
+        const endsAt = new Date(Date.now() + await demoDuration(tx) * 86400000);
+        organizationId = await provisionBusiness(tx, { name: row.businessName, categoryId: row.initial.categoryIds[0]!,
+          categoryIds: row.initial.categoryIds, address: row.details, demo: { code: demoPlanCode, endsAt } }, account, actorId);
+        await tx.insert(platformBusinessAudit).values({ id: requestId, organizationId, staffId, action: "demo_granted", demoEndsAt: endsAt, demoPlanCode });
+      } else if (payment || row.agreementVersion) {
         if (!stripeTestConfig() || payment?.status !== "ready" || !payment.providerMethodId ||
             payment.businessUserId !== account.id || row.organizationId) throw new HttpError(409, "Vor Freigabe muss das Geschäftskonto die Test-Zahlungsmethode und den Tarif bestätigen.");
         organizationId = await provisionBusiness(tx, { name: row.businessName, categoryId: row.initial.categoryIds[0]!,
           categoryIds: row.initial.categoryIds, address: row.details, pendingPayment: true, locationLimit: payment.locationLimit ?? undefined }, account, actorId);
-        await tx.update(payments).set({ status: "queued", approvedBy: actorId, approvedByStaff: staffId }).where(eq(payments.id, payment.id));
+        const freePeriodEndsAt = payment.scheduledBilling ? new Date(Date.now() + freeBillingPeriod) : null;
+        await tx.update(payments).set({ status: "queued", approvedBy: actorId, approvedByStaff: staffId,
+          freePeriodEndsAt, firstDueAt: freePeriodEndsAt,
+          nextAttemptAt: payment.method === "card" ? freePeriodEndsAt : null }).where(eq(payments.id, payment.id));
       } else {
         await assertCompanyTrialAvailable(tx, id);
         const [categoryId] = row.initial.categoryIds;

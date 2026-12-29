@@ -58,7 +58,7 @@ packagesRouter.get(account, async (req, res) => {
 async function publicPackageOffers(slug?: string) {
   const rows = await db.select({ id: servicePackages.id, kind: servicePackages.kind, name: servicePackages.name, service: services.name, business: organizations.name,
     visits: servicePackages.visits, priceCents: servicePackages.priceCents, validDays: servicePackages.validDays,
-    subscription: saasSubscriptions, pending: organizations.firstPaymentPending, demo: organizations.demoAccessEndsAt, catalog: tariffCatalog.published })
+    subscription: saasSubscriptions, pending: organizations.firstPaymentPending, demo: organizations.demoAccessEndsAt, demoPlan: organizations.demoPlanCode, catalog: tariffCatalog.published })
     .from(servicePackages).innerJoin(services, eq(services.id, servicePackages.serviceId))
     .innerJoin(locations, eq(locations.id, services.locationId))
     .innerJoin(organizations, eq(organizations.id, servicePackages.organizationId))
@@ -66,8 +66,8 @@ async function publicPackageOffers(slug?: string) {
     .leftJoin(tariffCatalog, eq(tariffCatalog.id, 1))
     .where(and(catalogScope, slug ? eq(locations.slug, slug) : undefined))
     .orderBy(asc(organizations.name), asc(servicePackages.name), asc(servicePackages.id));
-  return rows.flatMap(({ subscription, pending, demo, catalog, ...row }) =>
-    saasEntitlements(false, subscription, demo, catalog ?? defaultTariffs, pending).packageSales === "upgrade" ? [] : [row]);
+  return rows.flatMap(({ subscription, pending, demo, demoPlan, catalog, ...row }) =>
+    saasEntitlements(false, subscription, demo, catalog ?? defaultTariffs, pending, demoPlan).packageSales === "upgrade" ? [] : [row]);
 }
 packagesRouter.get(account + "/offers", async (_req, res) => {
   res.json(await publicPackageOffers());

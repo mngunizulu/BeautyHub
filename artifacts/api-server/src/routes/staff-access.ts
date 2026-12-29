@@ -80,11 +80,14 @@ staffAccessRouter.put(path + "/:memberId/:locationId/:permission", requireAuthen
 
 staffAccessRouter.get(root + "/audit-history", requireAuthentication, requireOrganization, allowRoles("owner"), async (req, res) => {
   const organizationId = tenantId(req);
-  const { before } = input(z.strictObject({ before: z.uuid().optional() }), req.query);
+  const { before, limit } = input(z.strictObject({
+    before: z.uuid().optional(),
+    limit: z.string().regex(/^(?:[1-9]|[1-4][0-9]|50)$/).transform(Number).optional(),
+  }), req.query);
   res.json(await db.select({ id: auditEvents.id, action: auditEvents.action, targetId: auditEvents.targetId,
     actorId: auditEvents.actorId, createdAt: auditEvents.createdAt }).from(auditEvents)
     .where(and(eq(auditEvents.organizationId, organizationId), before ? sql`(${auditEvents.createdAt}, ${auditEvents.id}) < (
       SELECT cursor.created_at, cursor.id FROM audit_events cursor WHERE cursor.id = ${before} AND cursor.organization_id = ${organizationId}
     )` : undefined))
-    .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id)).limit(50));
+    .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id)).limit(limit ?? 50));
 });

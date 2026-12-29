@@ -15,20 +15,20 @@ export function assertLocationAcceptsNewBookings(location: { newBookingsBlockedA
 }
 
 export async function bookingLocation(tx: BookingTransaction, slug: string, lock = false, existingBooking = false) {
-  const query = tx.select({ location: locations, suspended: organizations.suspendedAt, paymentPending: organizations.firstPaymentPending }).from(locations)
+  const query = tx.select({ location: locations, suspended: organizations.suspendedAt, paymentPending: organizations.firstPaymentPending, cardRequired: organizations.bookingCardRequired }).from(locations)
     .innerJoin(organizations, eq(organizations.id, locations.organizationId)).where(eq(locations.slug, slug));
   const [row] = await query;
   if (!row?.location.published || row.suspended || row.paymentPending) throw new HttpError(404, "Studio nicht gefunden.");
   if (!lock) {
     if (!existingBooking) assertLocationAcceptsNewBookings(row.location);
-    return row.location;
+    return { ...row.location, cardRequired: row.cardRequired };
   }
-  const [business] = await tx.select({ suspendedAt: organizations.suspendedAt, paymentPending: organizations.firstPaymentPending }).from(organizations)
+  const [business] = await tx.select({ suspendedAt: organizations.suspendedAt, paymentPending: organizations.firstPaymentPending, cardRequired: organizations.bookingCardRequired }).from(organizations)
     .where(eq(organizations.id, row.location.organizationId)).for("share");
   const [current] = await tx.select().from(locations).where(eq(locations.id, row.location.id)).for("update");
   if (!business || business.suspendedAt || business.paymentPending || !current?.published) throw new HttpError(404, "Studio nicht gefunden.");
   if (!existingBooking) assertLocationAcceptsNewBookings(current);
-  return current;
+  return { ...current, cardRequired: business.cardRequired };
 }
 
 type EmptyReason = "outside_window" | "closed" | "no_staff" | "no_assignment" | "no_working_hours" |

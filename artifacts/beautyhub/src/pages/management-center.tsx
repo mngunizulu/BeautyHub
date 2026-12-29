@@ -3,6 +3,7 @@ import { OperationsTariffs } from '@/components/operations-tariffs';
 import { BrandLogo } from '@/components/brand-logo';
 import SupportPage from '@/pages/support';
 import { OperationsBusinesses } from '@/components/operations-businesses';
+import PlatformHomepageGallery from '@/pages/platform-homepage-gallery';
 import { ApplicationQueue } from '@/pages/platform-business-applications';
 import { useState, type FormEvent } from 'react';
 import { SignIn, useAuth, useClerk, useUser } from '@clerk/react';
@@ -56,7 +57,7 @@ export default function ManagementCenter() {
 }
 
 function Dashboard({ staff }: { staff: Staff }) {
-  const [tab, setTab] = useState<'team' | 'audit' | 'applications' | 'businesses' | 'support' | 'tariffs' | 'erasure'>(staff.isOwner ? 'team' : staff.roles.includes('onboarding') ? 'applications' : staff.roles.includes('support') ? 'support' : 'businesses');
+  const [tab, setTab] = useState<'team' | 'audit' | 'applications' | 'businesses' | 'support' | 'tariffs' | 'erasure' | 'banner'>(staff.isOwner ? 'team' : staff.roles.includes('onboarding') ? 'applications' : staff.roles.includes('support') ? 'support' : 'businesses');
   const canReview = staff.isOwner || staff.roles.includes('onboarding');
   const canExport = staff.isOwner || staff.roles.includes('billing');
   const canSupport = staff.isOwner || staff.roles.includes('support');
@@ -69,9 +70,11 @@ function Dashboard({ staff }: { staff: Staff }) {
         {(canReview || canExport) && <button type="button" aria-pressed={tab === 'businesses'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('businesses')}>Betriebe und Abrechnung</button>}
         {canExport && <button type="button" aria-pressed={tab === 'tariffs'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('tariffs')}>Tarife und Funktionsrechte</button>}
         {canSupport && <button type="button" aria-pressed={tab === 'support'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('support')}>Support</button>}
+        {staff.isOwner && <button type="button" aria-pressed={tab === 'banner'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('banner')}>Startseitenbanner</button>}
         {staff.isOwner && <><button type="button" aria-pressed={tab === 'erasure'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('erasure')}>Stilllegungen und Löschfeedback</button><button type="button" aria-pressed={tab === 'team'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('team')}>Team</button>
         <button type="button" aria-pressed={tab === 'audit'} className="rounded-full border px-4 py-2 aria-pressed:bg-secondary" onClick={() => setTab('audit')}>Auditverlauf</button></>}
       </nav>
+      {staff.isOwner && tab === 'banner' && <PlatformHomepageGallery internal />}
       {staff.isOwner && tab === 'erasure' && <OperationsErasure />}
       {tab === 'applications' && canReview && <ApplicationQueue internal />}
       {tab === 'tariffs' && canExport && <OperationsTariffs isOwner={staff.isOwner} />}

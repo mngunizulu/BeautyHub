@@ -1,3 +1,7 @@
+import { customerClubsRouter } from "./customer-clubs";
+import { customerPublicProfileRouter } from "./customer-public-profile";
+import { customerProfilePhotoRouter } from "./customer-profile-photo";
+import { customerBadgesRouter } from "./customer-badges";
 import { erasureRouter } from "./erasure";
 import { operationsRouter } from "./operations";
 import { publicBusinessIntakeRouter } from "./public-business-intake";
@@ -68,6 +72,8 @@ router.use(publicBusinessIntakeRouter);
 router.use(businessApplicationsRouter);
 router.use(applicationPaymentsRouter);
 router.use(customerBookingBlocksRouter);
+router.use(customerBadgesRouter);
+router.use(customerClubsRouter);
 router.use(homepageGalleryRouter);
 router.use(platformOverviewRouter);
 router.use(supportRouter);
@@ -77,6 +83,8 @@ router.use(saasRouter);
 router.use(reviewModerationRouter);
 router.use(galleryRouter);
 router.use(favoritesRouter);
+router.use(customerProfilePhotoRouter);
+router.use(customerPublicProfileRouter);
 router.use(accountRouter);
 router.use(organizationsRouter);
 

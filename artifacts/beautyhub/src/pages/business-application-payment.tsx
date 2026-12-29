@@ -13,8 +13,8 @@ const labels: Record<string, string> = {
   paid: 'Testzahlung bestätigt. Der Betriebszugang ist freigeschaltet.', review: 'Testzahlung muss geprüft werden.',
 };
 type Plan = { code: string; name: string; amountCents: number; locationLimit: number; emailLimit: number | null };
-type Payment = { planCode: string; amountCents: number; method: 'card' | 'sepa_debit'; status: string; renewalConsentAt?: string | null };
-type Reply = { enabled: boolean; renewalAvailable?: boolean; plans: Plan[]; payment?: Payment; applicationStatus: string };
+type Payment = { scheduledBilling?: boolean; freePeriodEndsAt?: string; firstDueAt?: string; sepaNoticeSentAt?: string; subscriptionCancelledAt?: string; planCode: string; amountCents: number; method: 'card' | 'sepa_debit'; status: string; renewalConsentAt?: string | null };
+type Reply = { enabled: boolean; scheduledBillingAvailable?: boolean; renewalAvailable?: boolean; plans: Plan[]; payment?: Payment; applicationStatus: string };
 type StripeActionResult = Promise<{ error?: { message?: string } }>;
 type StripeFactory = (key: string) => {
   handleNextAction: (args: { clientSecret: string }) => StripeActionResult;
@@ -59,6 +59,7 @@ export default function BusinessApplicationPayment() {
   const start = useMutation({ mutationFn: (plan: Pick<Plan, 'code' | 'amountCents'>) => sendBookingData<{ url: string }>(
     path + '/setup', { planCode: plan.code, expectedAmountCents: plan.amountCents,
       method: info.data?.payment?.method ?? method, requestId: generate, acceptFirstPaymentAfterApproval: true,
+      acceptScheduledBilling: (info.data?.payment ? info.data.payment.scheduledBilling : info.data?.scheduledBillingAvailable) ? true : undefined,
       acceptTestRenewals: (info.data?.payment ? !!info.data.payment.renewalConsentAt : renewals) ? true : undefined }),
     onSuccess: ({ url }) => location.assign(url),
   });
@@ -73,16 +74,29 @@ export default function BusinessApplicationPayment() {
     if (result.error) throw new Error('Die Testzahlung konnte nicht bestätigt werden.');
     await sendBookingData(path + '/recover');
   }, onSettled: () => info.refetch() });
+  const cancel = useMutation({
+    mutationFn: () => sendBookingData(path + '/cancel-scheduled'),
+    onSuccess: () => info.refetch(),
+  });
   const payment = info.data?.payment;
+  const scheduled = payment ? payment.scheduledBilling : info.data?.scheduledBillingAvailable;
+  const billingDate = (value: string) => new Date(value).toLocaleString('de-DE', { timeZone: 'Europe/Berlin' });
   const plan = payment ? { code: payment.planCode, amountCents: payment.amountCents } : info.data?.plans.find((item) => item.code === planCode);
   const canSetUp = info.data?.enabled && info.data.applicationStatus === 'submitted' && (!payment || payment.status === 'setup');
-  const error = confirmation.error ?? info.error ?? start.error ?? confirm.error;
+  const error = confirmation.error ?? info.error ?? start.error ?? confirm.error ?? cancel.error;
   return <main className="mx-auto max-w-3xl space-y-4 px-5 py-10">
     <Link href="/konto" className="underline">Zu meinen Anträgen</Link>
     <Panel title="Tarif und Test-Zahlungsmethode">
       {(info.isPending || (sessionId && confirmation.isPending)) && <p role="status">Zahlungsstatus wird geprüft …</p>}
       {info.data && !info.data.enabled && !payment && <p>Der Stripe-Testmodus ist in dieser Umgebung nicht eingerichtet.</p>}
-      {payment && <p role="status" className="mb-3">{labels[payment.status] ?? payment.status} · {formatCents(payment.amountCents)}</p>}
+      {payment && <p role="status" className="mb-3">{payment.status === 'cancelled' ? 'Kostenlos gekündigt' : scheduled && payment.status === 'queued' ? 'Erste Testzahlung eingeplant' : labels[payment.status] ?? payment.status} · {formatCents(payment.amountCents)}</p>}
+      {payment?.freePeriodEndsAt && <p>Kostenlose Kündigung bis {billingDate(payment.freePeriodEndsAt)}.</p>}
+      {payment?.firstDueAt && payment.status !== 'cancelled' && <p>Erste Testabbuchung frühestens am {billingDate(payment.firstDueAt)}.</p>}
+      {payment?.method === 'sepa_debit' && payment.freePeriodEndsAt && payment.status !== 'cancelled' &&
+        <p>{payment.sepaNoticeSentAt ? 'Erste SEPA-Vorabinformation erfasst.' : 'SEPA-Vorabinformation ausstehend.'}</p>}
+      {payment?.subscriptionCancelledAt && payment.status !== 'cancelled' && <p>Kündigung zum Ende des bezahlten Zeitraums vorgemerkt.</p>}
+      {payment?.freePeriodEndsAt && !payment.subscriptionCancelledAt && <PrimaryButton type="button" testId="cancel-scheduled-billing"
+        pending={cancel.isPending} onClick={() => { if (window.confirm('Betriebsabo kündigen?')) cancel.mutate(); }}>Abo kündigen</PrimaryButton>}
       {canSetUp && !(sessionId && confirmation.isPending) && <form className="space-y-3" onSubmit={(event) => {
         event.preventDefault();
         if (plan && accepted) start.mutate(plan);
@@ -106,7 +120,9 @@ export default function BusinessApplicationPayment() {
         </>}
         {plan && <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" required
           checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
-          Ich autorisiere nach der Admin-Freigabe eine einmalige Stripe-Testzahlung über {formatCents(plan.amountCents)} für den ersten Tarifmonat.
+          {scheduled
+            ? <>Ich autorisiere eine Stripe-Testzahlung über {formatCents(plan.amountCents)} für den ersten Tarifmonat. Die ersten sieben Tage ab Freigabe sind kostenlos kündbar. Bei SEPA erfolgt der erste Einzug frühestens sieben Tage nach der Vorabinformation.</>
+            : <>Ich autorisiere nach der Admin-Freigabe eine einmalige Stripe-Testzahlung über {formatCents(plan.amountCents)} für den ersten Tarifmonat.</>}
         </label>}
         {plan && !payment && info.data?.renewalAvailable && <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={renewals} onChange={(event) => setRenewals(event.target.checked)} />

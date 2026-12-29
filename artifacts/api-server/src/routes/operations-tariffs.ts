@@ -78,7 +78,7 @@ operationsTariffsRouter.get(path + "/impact", async (req, res) => {
       return [...flags, ...caps];
     });
     const businesses = await tx.select({ id: organizations.id, name: organizations.name, subscription: saasSubscriptions,
-      demo: organizations.isDemo, demoEnds: organizations.demoAccessEndsAt,
+      demo: organizations.isDemo, demoEnds: organizations.demoAccessEndsAt, demoPlan: organizations.demoPlanCode,
       legacy: organizations.keepsLegacyFeatures, pendingPayment: organizations.firstPaymentPending }).from(organizations)
       .leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
       .where(after ? lt(organizations.id, after) : undefined).orderBy(desc(organizations.id)).limit(26);
@@ -86,10 +86,10 @@ operationsTariffsRouter.get(path + "/impact", async (req, res) => {
       .filter(([feature, dependency]) => draft[code].enabled.includes(feature) && !draft[code].enabled.includes(dependency))
       .map(([feature, dependency]) => ({ code, feature: tariffFeatures.find(([id]) => id === feature)![1],
         dependency: tariffFeatures.find(([id]) => id === dependency)![1] })));
-    return { revision: row.revision, changes, issues, businesses: businesses.slice(0, 25).map(({ id, name, subscription, demo, demoEnds, legacy, pendingPayment }) => ({
-        id, name, code: subscription?.planCode ?? null, demo, demoEnds, pendingPayment,
-        access: saasEntitlements(legacy, subscription, demoEnds, current, pendingPayment),
-        nextAccess: saasEntitlements(legacy, subscription, demoEnds, draft, pendingPayment),
+    return { revision: row.revision, changes, issues, businesses: businesses.slice(0, 25).map(({ id, name, subscription, demo, demoEnds, demoPlan, legacy, pendingPayment }) => ({
+        id, name, code: subscription?.planCode ?? null, demo, demoEnds, demoPlan, pendingPayment,
+        access: saasEntitlements(legacy, subscription, demoEnds, current, pendingPayment, demoPlan),
+        nextAccess: saasEntitlements(legacy, subscription, demoEnds, draft, pendingPayment, demoPlan),
       })),
       nextCursor: businesses.length > 25 ? businesses[24]!.id : null };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });

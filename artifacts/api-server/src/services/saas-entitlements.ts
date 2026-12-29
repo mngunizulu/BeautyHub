@@ -12,17 +12,17 @@ type Access = "included" | "legacy" | "upgrade";
 type Subscription = typeof saasSubscriptions.$inferSelect;
 const legacyFeatures = new Set<TariffFeature>(["marketingCampaigns", "loyaltyProgram", "staffAnalytics", "multiLocationAnalytics", "advancedCrmFilters"]);
 
-function effectiveCode(subscription: Subscription | null, demoAccessEndsAt?: Date | null, pending = false) {
+function effectiveCode(subscription: Subscription | null, demoAccessEndsAt?: Date | null, pending = false, demoPlan?: typeof tariffCodes[number] | null) {
   if (pending) return null;
-  if (demoAccessEndsAt && demoAccessEndsAt > new Date()) return "business_pro";
+  if (demoAccessEndsAt && demoAccessEndsAt > new Date()) return demoPlan ?? "business_pro";
   const current = subscription ? effectiveSaasSubscription(subscription) : null;
   return current && ["active", "trial"].includes(effectiveSaasState(current))
     ? tariffCodes.find((code) => code === current.planCode) ?? null : null;
 }
 
 export function saasEntitlements(legacy: boolean, subscription: Subscription | null,
-  demoAccessEndsAt?: Date | null, catalog = defaultTariffs, pending = false) {
-  const code = effectiveCode(subscription, demoAccessEndsAt, pending);
+  demoAccessEndsAt?: Date | null, catalog = defaultTariffs, pending = false, demoPlan?: typeof tariffCodes[number] | null) {
+  const code = effectiveCode(subscription, demoAccessEndsAt, pending, demoPlan);
   const enabled = new Set(code ? catalog[code].enabled : []);
   return Object.fromEntries(tariffFeatures.map(([id, , , minimum]) => [
     id, minimum === 0 || enabled.has(id) ? "included" : !pending && legacy && legacyFeatures.has(id) ? "legacy" : "upgrade",
@@ -31,16 +31,16 @@ export function saasEntitlements(legacy: boolean, subscription: Subscription | n
 
 export async function loadTariffAccess(organizationId: string, database: Pick<BookingTransaction, "select"> = db) {
   const [entry] = await database.select({
-    legacy: organizations.keepsLegacyFeatures, pending: organizations.firstPaymentPending, demo: organizations.demoAccessEndsAt,
+    legacy: organizations.keepsLegacyFeatures, pending: organizations.firstPaymentPending, demo: organizations.demoAccessEndsAt, demoPlan: organizations.demoPlanCode,
     subscription: saasSubscriptions, contractLocationLimit: organizations.contractLocationLimit, published: tariffCatalog.published,
   }).from(organizations).leftJoin(saasSubscriptions, eq(saasSubscriptions.organizationId, organizations.id))
     .leftJoin(tariffCatalog, eq(tariffCatalog.id, 1)).where(eq(organizations.id, organizationId));
   const catalog: TariffConfiguration = entry?.published ?? defaultTariffs;
-  const code = effectiveCode(entry?.subscription ?? null, entry?.demo, entry?.pending);
+  const code = effectiveCode(entry?.subscription ?? null, entry?.demo, entry?.pending, entry?.demoPlan);
   const subscription = entry?.subscription ? effectiveSaasSubscription(entry.subscription) : null;
-  const locationCode = tariffCodes.find((plan) => plan === subscription?.planCode);
+  const locationCode = entry?.demoPlan && entry.demo && +entry.demo > Date.now() ? entry.demoPlan : tariffCodes.find((plan) => plan === subscription?.planCode);
   return { catalog, code, periodEndsAt: subscription?.periodEndsAt, locationCode, contractLocationLimit: entry?.subscription?.planCode === locationCode ? entry?.contractLocationLimit : null, entitlements: saasEntitlements(entry?.legacy ?? false,
-    entry?.subscription ?? null, entry?.demo, catalog, entry?.pending) };
+    entry?.subscription ?? null, entry?.demo, catalog, entry?.pending, entry?.demoPlan) };
 }
 
 export async function loadSaasEntitlements(organizationId: string) {

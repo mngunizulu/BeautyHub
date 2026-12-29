@@ -1,3 +1,4 @@
+import { nextBillingMonth } from "./billing-schedule";
 import { and, eq, inArray, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 import { businessApplications, businessApplicationPayments, businessTestRenewals, businessClosures, db, organizations, saasChanges, saasSubscriptions } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
@@ -121,7 +122,8 @@ export async function reconcileTestRenewal(intent: TestPaymentIntent, now = new 
       if (current && initial && current.state === "active" && !current.cancelAtPeriodEnd && !current.pendingPlanCode &&
           current.planCode === payment.planCode && +current.periodEndsAt === +job.dueAt) {
         const scheduled = nextMonth(job.dueAt, initial.createdAt);
-        const periodEndsAt = scheduled > now ? scheduled : nextMonth(now, initial.createdAt);
+        const next = payment.firstDueAt ? nextBillingMonth(job.dueAt, payment.firstDueAt) : scheduled;
+        const periodEndsAt = next > now ? next : payment.firstDueAt ? nextBillingMonth(now, payment.firstDueAt) : nextMonth(now, initial.createdAt);
         await tx.update(saasSubscriptions).set({ periodEndsAt }).where(eq(saasSubscriptions.organizationId, job.organizationId));
         await tx.insert(saasChanges).values({ organizationId: job.organizationId, requestId: job.id,
           action: "activate", planCode: current.planCode, amountCents: job.amountCents, periodEndsAt });

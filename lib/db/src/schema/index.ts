@@ -48,3 +48,7 @@ export * from "./email-quotas";
 export * from "./winback";
 
 export * from "./erasure";
+
+export * from "./customer-badges";
+
+export * from "./customer-clubs";

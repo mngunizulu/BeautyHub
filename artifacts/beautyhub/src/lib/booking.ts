@@ -22,7 +22,7 @@ export type BookingCartBundle = { id: string; name: string; priceCents: number; 
 export const noShowAuthorizationVersion = 'sandbox-no-show-v1';
 
 export interface Availability {
-  stripeCustomerCards?: boolean;
+  stripeCustomerCards?: boolean; cardRequired?: boolean | null;
   bundle?: Pick<BookingCartBundle, 'id' | 'name' | 'priceCents'> & { version: string };
   quote: BookingQuote;
   professionalChoice?: { individual: boolean; any: boolean };

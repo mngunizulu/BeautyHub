@@ -1,6 +1,6 @@
 import { clerkClient } from "@clerk/express";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
-import { accountErasureJobs, bookingEvents, bookingNotifications, businessMarketingPreferences, db,
+import { accountErasureJobs, bookingEvents, bookingNotifications, businessMarketingPreferences, customerClubMemberships, customerProfilePhotos, customerPublicProfiles, customerVipBadges, db,
   bookingWaitlist, erasedTestIdentities, erasureFeedback, favorites, marketingCapturedRecipients, memberships, paymentReferences, reservations, users } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { lockProviderIdentity, providerIdentityDigest } from "./identity";
@@ -24,6 +24,10 @@ export async function eraseConsumer(identity: typeof users.$inferSelect, reason:
     await tx.delete(bookingWaitlist).where(eq(bookingWaitlist.userId, current.id));
     await tx.delete(marketingCapturedRecipients).where(eq(marketingCapturedRecipients.userId, current.id));
     await tx.update(paymentReferences).set({ status: "revoked" }).where(eq(paymentReferences.userId, current.id));
+    await tx.delete(customerClubMemberships).where(eq(customerClubMemberships.userId, current.id));
+    await tx.delete(customerPublicProfiles).where(eq(customerPublicProfiles.userId, current.id));
+    await tx.delete(customerProfilePhotos).where(eq(customerProfilePhotos.userId, current.id));
+    await tx.delete(customerVipBadges).where(eq(customerVipBadges.userId, current.id));
     await tx.delete(favorites).where(eq(favorites.userId, current.id));
     await tx.delete(businessMarketingPreferences).where(eq(businessMarketingPreferences.userId, current.id));
     await tx.update(users).set({ externalIdentityId: `erased:${current.id}`, email: "", displayName: "Gelöschtes Konto",
