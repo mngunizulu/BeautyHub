@@ -1,4 +1,4 @@
-import { completed, listCustomerBadges, windowStart } from "../services/customer-badges";
+import { completed, listCustomerBadges, sharedCustomerBadges, windowStart } from "../services/customer-badges";
 import { and, asc, count, eq, exists, gte, ilike, isNull, sql } from "drizzle-orm";
 import { Router } from "express";
 import { z } from "zod/v4";
@@ -8,9 +8,9 @@ import { input, tenantId, uuid } from "../lib/input";
 import { allowRoles, requireAccountDomain, requireAuthentication, requireOrganization } from "../middlewares/authentication";
 
 const ruleInput = z.strictObject({
-  enabled: z.boolean(), visits: z.number().int().min(1).max(100), months: z.number().int().min(1).max(60),
+  enabled: z.boolean(), visits: z.number().int().min(1).max(100), months: z.number().int().min(1).max(60), motif: z.number().int().min(0).max(9).optional(),
 });
-const defaultRule = { enabled: false, visits: 5, months: 12 };
+const defaultRule = { enabled: false, visits: 5, months: 12, motif: 0 };
 const path = "/organizations/:organizationId/customer-badges";
 const eligibleCustomer = and(
   sql`${users.accountDomain} is distinct from 'business'`,
@@ -26,7 +26,7 @@ customerBadgesRouter.get(path, async (req, res) => {
     offset: z.coerce.number().int().min(0).max(10000).default(0),
   }), req.query);
   const [[rule], rows] = await Promise.all([
-    db.select({ enabled: customerBadgeRules.enabled, visits: customerBadgeRules.visits, months: customerBadgeRules.months })
+    db.select({ enabled: customerBadgeRules.enabled, visits: customerBadgeRules.visits, months: customerBadgeRules.months, motif: customerBadgeRules.motif })
       .from(customerBadgeRules).where(eq(customerBadgeRules.organizationId, orgId)),
     db.select({ id: users.id, name: users.displayName, email: users.email, vip: sql<boolean>`exists (
       select 1 from ${customerVipBadges}
@@ -36,7 +36,11 @@ customerBadgesRouter.get(path, async (req, res) => {
         .where(and(eq(reservations.userId, users.id), eq(locations.organizationId, orgId))))))
       .orderBy(asc(users.displayName), asc(users.id)).limit(21).offset(offset),
   ]);
-  res.json({ rule: rule ?? defaultRule, customers: rows.slice(0, 20), hasMore: rows.length > 20 });
+  const page = rows.slice(0, 20);
+  const shared = await db.transaction((tx) => sharedCustomerBadges(page.map(({ id }) => id), tx),
+    { isolationLevel: "repeatable read", accessMode: "read only" });
+  res.set("Cache-Control", "no-store").json({ rule: rule ?? defaultRule,
+    customers: page.map((row) => ({ ...row, sharedBadges: shared.get(row.id) ?? [] })), hasMore: rows.length > 20 });
 });
 
 customerBadgesRouter.post(path + "/preview", async (req, res) => {
@@ -76,9 +80,10 @@ customerBadgesRouter.put(path + "/rule", async (req, res) => {
       .where(and(eq(organizations.id, orgId), isNull(organizations.suspendedAt))).for("update");
     if (!org) throw new HttpError(409, "Dieser Betrieb ist derzeit gesperrt.");
     const [prior] = await tx.select().from(customerBadgeRules).where(eq(customerBadgeRules.organizationId, orgId));
-    if (prior?.enabled === rule.enabled && prior.visits === rule.visits && prior.months === rule.months) return;
-    await tx.insert(customerBadgeRules).values({ organizationId: orgId, ...rule })
-      .onConflictDoUpdate({ target: customerBadgeRules.organizationId, set: rule });
+    const motif = rule.motif ?? prior?.motif ?? defaultRule.motif;
+    if (prior?.enabled === rule.enabled && prior.visits === rule.visits && prior.months === rule.months && prior.motif === motif) return;
+    await tx.insert(customerBadgeRules).values({ organizationId: orgId, ...rule, motif })
+      .onConflictDoUpdate({ target: customerBadgeRules.organizationId, set: { ...rule, motif } });
     await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id,
       targetId: orgId, action: `customer.badge.rule.${rule.enabled ? "enabled" : "disabled"}.${rule.visits}.${rule.months}` });
   });
@@ -88,7 +93,7 @@ customerBadgesRouter.put(path + "/rule", async (req, res) => {
 customerBadgesRouter.put(path + "/vip/:userId", async (req, res) => {
   const orgId = tenantId(req);
   const userId = uuid(req.params.userId);
-  const { enabled } = input(z.strictObject({ enabled: z.boolean() }), req.body);
+  const { enabled, motif } = input(z.strictObject({ enabled: z.boolean(), motif: z.number().int().min(0).max(9).optional() }), req.body);
   await db.transaction(async (tx) => {
     const [org] = await tx.select({ id: organizations.id }).from(organizations)
       .where(and(eq(organizations.id, orgId), isNull(organizations.suspendedAt))).for("update");
@@ -98,7 +103,7 @@ customerBadgesRouter.put(path + "/vip/:userId", async (req, res) => {
         .where(and(eq(locations.organizationId, orgId), eq(reservations.userId, users.id)))))).for("share");
     if (!customer) throw new HttpError(404, "Kundenkonto für diesen Betrieb nicht gefunden.");
     const changed = enabled
-      ? await tx.insert(customerVipBadges).values({ organizationId: orgId, userId }).onConflictDoNothing().returning()
+      ? await tx.insert(customerVipBadges).values({ organizationId: orgId, userId, motif }).onConflictDoNothing().returning()
       : await tx.delete(customerVipBadges).where(and(eq(customerVipBadges.organizationId, orgId),
         eq(customerVipBadges.userId, userId))).returning();
     if (changed.length) await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id,

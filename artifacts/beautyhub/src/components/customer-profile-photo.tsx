@@ -1,3 +1,5 @@
+import { CustomerBadgeMark } from '@/components/badge-motifs';
+import { useMyCustomerBadges } from '@/components/customer-badges';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@clerk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,6 +33,7 @@ async function preparePhoto(file: File) {
 export function CustomerProfilePhoto() {
   const { t } = useLanguage();
   const { userId } = useAuth();
+  const badges = useMyCustomerBadges();
   const client = useQueryClient();
   const [draft, setDraft] = useState<Blob>();
   const [src, setSrc] = useState('');
@@ -74,8 +77,13 @@ export function CustomerProfilePhoto() {
   return <Panel title={t('Profilfoto', 'Profile photo')}>
     <p className="mb-3 text-sm text-muted-foreground">{t('Dein Foto ist standardmäßig privat. Die Freigabe steuerst du unter Öffentliches Profil.', 'Your photo is private by default. Manage sharing under Public profile.')}</p>
     <div className="flex flex-wrap items-center gap-4">
+      <div className="grid justify-items-center gap-2">
       {src ? <img src={src} data-testid="customer-profile-photo" alt={draft ? t('Vorschau des Profilfotos', 'Profile photo preview') : t('Dein Profilfoto', 'Your profile photo')}
         className="h-24 w-24 rounded-full object-cover" /> : <span className="grid h-24 w-24 place-items-center rounded-full bg-secondary" aria-hidden><UserRound /></span>}
+      {!!badges.data?.length && <div className="flex flex-wrap justify-center gap-1" data-testid="profile-photo-badges">
+        {badges.data.slice(0, 3).map((badge) => <CustomerBadgeMark key={badge.organizationId + badge.kind + (badge.clubId ?? '')} badge={badge} />)}
+      </div>}
+      </div>
       <label className="grid gap-1 text-sm">{t('Foto auswählen', 'Choose photo')}
         <input type="file" accept={imageTypes.join(',')} className={inputCls} disabled={busy}
           onChange={(event) => {

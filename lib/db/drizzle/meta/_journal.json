@@ -708,6 +708,34 @@
       "when": 1798127479288,
       "tag": "0100_customer_clubs",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798127479289,
+      "tag": "0101_club_pass_checkout",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1798127479290,
+      "tag": "0102_main_banner_slide",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798127479291,
+      "tag": "0103_customer_badge_motifs",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1798127479292,
+      "tag": "0104_subscription_invoices",
+      "breakpoints": true
     }
   ]
 }

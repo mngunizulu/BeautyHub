@@ -30,7 +30,7 @@ export function stripeTestConfig(): StripeTestConfig | undefined {
   return { key, webhook: webhook!, client: client!, origin: origin! };
 }
 
-export async function stripeRequest<T>(path: string, schema: z.ZodType<T>, fields?: Record<string, string>, idempotencyKey?: string) {
+export async function stripeRequest<T>(path: string, schema: z.ZodType<T>, fields?: Record<string, string>, idempotencyKey?: string, connectedAccount?: string) {
   const config = stripeTestConfig();
   if (!config) throw new HttpError(503, "Stripe-Testmodus ist nicht eingerichtet.");
   // Checkout setup uses the versioned payment_method_types contract.
@@ -38,7 +38,8 @@ export async function stripeRequest<T>(path: string, schema: z.ZodType<T>, field
     method: fields ? "POST" : "GET",
     headers: { "Stripe-Version": "2025-02-24.acacia", Authorization: "Bearer " + config.key,
       ...(fields ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
-      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+      ...(connectedAccount ? { "Stripe-Account": connectedAccount } : {}) },
     body: fields ? new URLSearchParams(fields) : undefined,
     signal: AbortSignal.timeout(8000), redirect: "error",
   });

@@ -63,11 +63,12 @@ export function configuredBookingEmailProvider(): BookingEmailProvider | undefin
     const from = process.env.BEAUTYHUB_BOOKING_EMAIL_FROM?.trim();
     const token = process.env.RESEND_API_KEY?.trim();
     if (!from || !token) throw new Error("Booking sender and Resend API key are required");
-    return async (key, { to, subject, text, html, calendar }) => {
+    return async (key, { to, subject, text, html, calendar, attachments = [] }) => {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         body: JSON.stringify({ from, to: [to], subject, text, ...(html ? { html } : {}),
-          ...(calendar ? { attachments: [{ filename: "bookity.ics", content: Buffer.from(calendar).toString("base64") }] } : {}),
+          ...(calendar || attachments.length ? { attachments: [...attachments,
+            ...(calendar ? [{ filename: "bookity.ics", content: Buffer.from(calendar).toString("base64") }] : [])] } : {}),
         }),
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, "Idempotency-Key": key },
         signal: AbortSignal.timeout(8000), redirect: "error",

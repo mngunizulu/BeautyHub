@@ -1,3 +1,4 @@
+import { deliverNextSubscriptionInvoice } from "../services/subscription-invoices";
 import { deliverNextWinbackEmail } from "../services/winback";
 import { deliverNextMarketingEmail } from "../services/marketing-email-delivery";
 import { applyDueSaasDowngrades } from "../services/saas-subscriptions";
@@ -17,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  db, pool, accountErasureJobs, businessClosures, erasureFeedback, emailQuotaUsage, winbackDeliveries, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+  db, pool, accountErasureJobs, businessClosures, erasureFeedback, emailQuotaUsage, winbackDeliveries, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, subscriptionInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, platformStaff, platformStaffAudit, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
@@ -480,6 +481,11 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         expect((await authed("get", "/api/organizations", actor).set(ip)).body).toEqual([expect.objectContaining({ id: approvedId })]);
         const delivered = await Promise.all([eventRequest(false, secret), eventRequest(false, secret)]);
         expect(delivered.map(({ status }) => status)).toEqual([204, 204]);
+        const invoicesForBusiness = () => db.select().from(subscriptionInvoices).where(eq(subscriptionInvoices.organizationId, approvedId));
+        const firstInvoices = await invoicesForBusiness();
+        expect(firstInvoices).toHaveLength(1);
+        expect(firstInvoices[0]).toMatchObject({ paymentIntentId: intentId, amountCents: 4999, state: "queued" });
+        expect(firstInvoices[0]?.content?.subarray(0, 5).toString()).toBe("%PDF-");
         const owned = (await authed("get", "/api/organizations", actor).set(ip)).body;
         expect(owned).toHaveLength(1);
         expect(owned[0].id).toBe(approvedId);
@@ -520,6 +526,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           .set("Stripe-Signature", "t=" + replayTime + ",v1=" + replaySignature).send(replayBody)).status).toBe(204);
         expect(await runNextTestRenewal()).toBe(false);
         expect(requests).toBe(1);
+        expect(await invoicesForBusiness()).toHaveLength(method === "card" ? 2 : 1);
         if (method === "sepa_debit") {
           const recovery = "/api/organizations/" + approvedId + "/saas/renewal";
           const setupRequest = { requestId: randomUUID(), renewalId: renewal!.id, expectedAmountCents: 4999,
@@ -573,10 +580,32 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           expect(+extended!.periodEndsAt).toBeGreaterThan(+dueAt);
         }
       }
+      const [deliveryFailure, otherDelivery] = await Promise.all([
+        deliverNextSubscriptionInvoice(async () => { throw new Error("Temporary mail error"); }),
+        deliverNextSubscriptionInvoice(captureBookingEmails(capture)),
+      ]);
+      expect(deliveryFailure && otherDelivery).toBe(true);
+      const archive = await db.select().from(subscriptionInvoices)
+        .where(inArray(subscriptionInvoices.paymentIntentId, ["pi_Card", "pi_RenewalCard", "pi_Sepa", "pi_Recovery"]));
+      expect(archive).toHaveLength(4);
+      expect(archive.filter(({ attempts, state }) => attempts === 1 && state === "queued")).toHaveLength(1);
+      const later = new Date(Date.now() + 5 * 60000);
+      for (let index = 0; index < 3; index++) expect(await deliverNextSubscriptionInvoice(captureBookingEmails(capture), later)).toBe(true);
+      expect(await deliverNextSubscriptionInvoice(captureBookingEmails(capture), later)).toBe(false);
+      const capturedInvoices = (await messages()).filter((message) => message.subject.includes("Testrechnung TEST-"));
+      expect(capturedInvoices).toHaveLength(4);
+      for (const invoice of archive) {
+        const number = "TEST-" + String(invoice.sequence).padStart(7, "0");
+        const message = capturedInvoices.find((value) => value.subject.endsWith(number));
+        expect(message).toMatchObject({ to: invoice.recipient, attachments: [{ filename: "Bookity-" + number + ".pdf", content: invoice.content!.toString("base64") }] });
+      }
       expect(await db.select().from(saasSubscriptions).where(inArray(saasSubscriptions.organizationId, [orgId, otherOrg]))).toEqual(snapshots);
       vi.stubEnv("BEAUTYHUB_STRIPE_TEST_SECRET_KEY", "sk_live_beautyhub_fixture");
       await expect(runNextTestApplicationPayment()).rejects.toThrow("Stripe-Testmodus");
     } finally {
+      if (process.env.BOOKITY_QA_KEEP_TEST_INVOICES !== "1") {
+        await db.delete(subscriptionInvoices).where(inArray(subscriptionInvoices.paymentIntentId, ["pi_Card", "pi_RenewalCard", "pi_Sepa", "pi_Recovery"]));
+      }
       await rm(capture, { recursive: true, force: true });
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
@@ -2486,7 +2515,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       ]));
       expect((await read(publicPath + "/" + photoId)).body).toEqual(photo);
       expect((await call("delete", path + "/" + photoId)).status).toBe(204);
-      expect((await read(publicPath)).body).toEqual([]);
+      expect((await read(publicPath)).body).toEqual([{ target: "hero-slide", id: "main", alt: "Bookity-Hauptbild", durationSeconds: 6 }]);
       expect((await read(publicPath + "/" + photoId)).status).toBe(404);
       photoId = undefined;
     } finally {

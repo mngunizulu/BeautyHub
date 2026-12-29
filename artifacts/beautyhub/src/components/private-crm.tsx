@@ -25,7 +25,7 @@ export function PrivateCrm({ organizationId, locations }: { organizationId: stri
   if (tariff?.entitlements.advancedCrmFilters !== 'upgrade' && /^\d{1,4}$/.test(minVisits)) params.set('minVisits', minVisits);
   const list = useQuery({ queryKey: [path, q, tag, minVisits], queryFn: ({ signal }) => getBookingData<Customer[]>(`${path}?${params}`, signal) });
   return <div className="space-y-6">
-    <Panel title="Private Kundenkartei">
+    <Panel title="Private Kundenkartei" className="mobile-workflow-panel">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field id="crm-search" label="Name, E-Mail oder Telefon">
           <input id="crm-search" type="search" className={inputCls} maxLength={100} value={q} onChange={(event) => setQ(event.target.value)} />
@@ -38,7 +38,7 @@ export function PrivateCrm({ organizationId, locations }: { organizationId: stri
             onChange={(event) => setMinVisits(event.target.value)} />
         </Field></TariffFeature>
       </div>
-      <button type="button" className="mt-4 underline" onClick={() => setSelected('new')}>Kundenprofil anlegen</button>
+      <button type="button" className="mt-4 min-h-11 underline" onClick={() => setSelected('new')}>Kundenprofil anlegen</button>
       {list.isPending ? <p role="status">Kunden werden geladen …</p>
         : list.isError ? <div className="mt-3">
           <FormStatus error={errorText(list.error)} />
@@ -46,10 +46,10 @@ export function PrivateCrm({ organizationId, locations }: { organizationId: stri
             : <button type="button" className="underline" onClick={() => list.refetch()}>Erneut laden</button>}
         </div>
         : !list.data.length ? <p className="mt-3">Keine passenden Kundenprofile.</p>
-        : <ul className="mt-3 divide-y divide-border">{list.data.map((customer) => <li key={customer.id} className="py-2">
-          <button type="button" className="underline" onClick={() => setSelected(customer)}>{customer.name}</button>
-          <span className="ml-3 text-sm text-muted-foreground">{customer.completedVisits ?? 0} abgeschlossene Besuche</span>
-          {!!customer.tags.length && <span className="ml-3 text-sm text-muted-foreground">{customer.tags.join(', ')}</span>}
+        : <ul className="mt-3 divide-y divide-border">{list.data.map((customer) => <li key={customer.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-2 [overflow-wrap:anywhere]">
+          <button type="button" className="min-h-11 max-w-full basis-full text-left underline sm:basis-auto" onClick={() => setSelected(customer)}>{customer.name}</button>
+          <span className="text-sm text-muted-foreground">{customer.completedVisits ?? 0} abgeschlossene Besuche</span>
+          {!!customer.tags.length && <span className="text-sm text-muted-foreground">{customer.tags.join(', ')}</span>}
         </li>)}</ul>}
     </Panel>
     {selected && <CustomerEditor key={selected === 'new' ? 'new' : `${selected.id}/${selected.revision}`}
@@ -76,7 +76,7 @@ function CustomerEditor({ path, customer, locations, onSave }: {
       tags: String(fields.get('tags')).split(',').map((tag) => tag.trim()).filter(Boolean),
     });
   };
-  return <Panel title={customer ? `Kundenprofil · ${customer.name}` : 'Neues Kundenprofil'}>
+  return <Panel className="mobile-workflow-panel" title={customer ? `Kundenprofil · ${customer.name}` : 'Neues Kundenprofil'}>
     <form className="space-y-3" onSubmit={submit}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field id="crm-name" label="Name"><input id="crm-name" name="name" className={inputCls} maxLength={100} defaultValue={customer?.name} required /></Field>

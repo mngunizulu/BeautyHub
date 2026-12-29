@@ -1,3 +1,4 @@
+import { deliverNextSubscriptionInvoice } from "./services/subscription-invoices";
 import { runAccountErasureMaintenance } from "./services/account-erasure";
 import { runNextTestRenewal } from "./services/business-test-renewal";
 import { applyDueSaasDowngrades } from "./services/saas-subscriptions";
@@ -34,6 +35,11 @@ const paymentTimer = setInterval(async () => {
   catch { logger.warn("Stripe test renewal could not be reconciled"); }
   try { await applyDueSaasDowngrades(); }
   catch { logger.warn("Scheduled SaaS downgrades could not be applied"); }
+  try {
+    const mode = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE;
+    if (emailProvider && (mode === "capture" || (mode === "resend" && process.env.BEAUTYHUB_SEND_STRIPE_TEST_INVOICES === "1")))
+      await deliverNextSubscriptionInvoice(emailProvider);
+  } catch { logger.warn("Subscription invoice email will retry"); }
   try { await deliverBusinessActivation(); }
   catch { logger.warn("Business activation email could not be delivered"); }
   try { await runAccountErasureMaintenance(); }

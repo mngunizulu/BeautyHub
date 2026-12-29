@@ -17,3 +17,9 @@
 
 - Lokal prüfen, dass Betreiber fremder Betriebe keine Mitgliedschaften verwalten können. Annahme, Austritt, Ablauf, doppelte Einladung und Widerruf der öffentlichen Sichtbarkeit im Browser testen.
 - Kostenpflichtige Kundenabos als spätere Erweiterung freigeben. Vorher Vertragsablauf, Zahlungsweg, Kündigung, Erstattungen und Buchungsrechte festlegen. Bestehende Terminpakete und Treueguthaben bleiben eigenständige Funktionen.
+
+## 4. Einmaliger Club-Pass im Stripe-Testmodus
+
+- Unter **Meine Betriebe → Kunden → Kundenclubs** schaltet der Inhaber den bezahlten Club-Pass je Club ein oder aus. Ohne Pass sind neue Einladungen kostenlos. Der Betrieb legt Gesamtpreis in Euro, Laufzeit in Tagen, seine Vertragsdaten und die enthaltenen Vorteile fest.
+- Preis, Laufzeit und Vertragsdaten werden je Einladung gespeichert. Änderungen am Angebot gelten ab der nächsten Einladung. Im Kundenkonto stehen die Konditionen vor dem Checkout. Die Mitgliedschaft und ihr Badge werden erst nach Zahlung aktiviert. Der Pass endet automatisch. Wiederkehrende Abbuchungen und automatische Buchungsrabatte sind spätere Schritte.
+- Lokal mit dem vorhandenen Stripe-Testschlüsselsatz, einer Loopback-Adresse in `BEAUTYHUB_STRIPE_TEST_APP_URL` und `BEAUTYHUB_STRIPE_TEST_CLUB_PASSES=1` aktivieren. Der Betrieb richtet unter **Stripe Connect einrichten** ein deutsches Sandbox-Händlerkonto ein. Der Karten-Checkout belastet dieses verbundene Konto direkt. Für die Webhook-Verarbeitung zusätzlich das Signaturgeheimnis eines Connect-Test-Webhooks in `BEAUTYHUB_STRIPE_TEST_CONNECT_WEBHOOK_SECRET` setzen. Der Endpunkt lautet `/api/webhooks/stripe-test-club-passes`. Die unterstützten Ereignisse sind `checkout.session.completed` und `checkout.session.expired`.

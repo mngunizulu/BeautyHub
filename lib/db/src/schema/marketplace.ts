@@ -43,8 +43,8 @@ export const homepagePhotoPlacements = pgTable("homepage_photo_placements", {
 });
 
 export const homepageBannerSlides = pgTable("homepage_banner_slides", {
-  photoId: uuid("photo_id").primaryKey().references(() => homepagePhotos.id, { onDelete: "cascade" }),
-  position: integer("position").notNull().unique(),
+  photoId: uuid("photo_id").unique().references(() => homepagePhotos.id, { onDelete: "cascade" }),
+  position: integer("position").primaryKey(),
   durationSeconds: integer("duration_seconds").notNull(),
 });
 

@@ -12,8 +12,8 @@ export function ManualAppointment({ workspace, onCreated }: { workspace: Busines
   const [visible, setVisible] = useState(false);
   const [locationId, setLocationId] = useState(workspace.locations[0]?.id ?? '');
   const location = workspace.locations.find((entry) => entry.id === locationId);
-  return <Panel title="Termin eintragen" actions={
-    <button type="button" className="underline" disabled={!location} aria-expanded={visible} onClick={() => setVisible(!visible)}>
+  return <Panel title="Termin eintragen" className="mobile-workflow-panel" actions={
+    <button type="button" className="min-h-11 underline" disabled={!location} aria-expanded={visible} onClick={() => setVisible(!visible)}>
       {visible ? 'Schließen' : 'Neuer Termin'}
     </button>
   }>

@@ -43,7 +43,7 @@ export function UpcomingAppointments({ organizationId }: { organizationId: strin
     status === 'business' || status === 'customer' || status === 'unknown'
       ? booking.status === 'cancelled' && (booking.statusOrigin ?? 'unknown') === status
       : booking.status === status);
-  return <Panel title={status === "upcoming" ? "Anstehende und laufende Termine" : "Termine"}>
+  return <Panel className="mobile-workflow-panel" title={status === "upcoming" ? "Anstehende und laufende Termine" : "Termine"}>
     <Field id="overview-appointment-status" label="Terminstatus">
       <select id="overview-appointment-status" className={inputCls} value={status} onChange={(e) => setStatus(e.target.value as keyof typeof statuses)}>
         {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -54,29 +54,29 @@ export function UpcomingAppointments({ organizationId }: { organizationId: strin
       : result.isError ? <button type="button" className="underline" onClick={() => void result.refetch()}>Termine erneut laden</button>
       : <>
         {status === 'upcoming' && query.data && <>
-        <dl className="grid gap-3 sm:grid-cols-2">
+        <dl className="grid grid-cols-2 gap-3 [overflow-wrap:anywhere]">
           <div><dt className="text-sm text-muted-foreground">Bestätigte Termine</dt><dd className="font-display text-3xl">{query.data.count}</dd></div>
           <div><dt className="text-sm text-muted-foreground">Voraussichtlicher Umsatz</dt><dd className="font-display text-3xl">{formatCents(query.data.expectedCents)}</dd></div>
         </dl>
         <p className="mt-2 text-sm text-muted-foreground">Summe der gebuchten Leistungen vor Abzug bereits geleisteter Zahlungen.</p>
         </>}
         {!appointments.length ? <p className="mt-4">Keine passenden Termine.</p>
-          : <ul className="mt-3 grid gap-2">
-            {appointments.map((booking) => <li key={booking.id} className="market-appointment flex flex-wrap items-start justify-between gap-3">
+          : <ul className="mt-3 grid grid-cols-1 gap-2">
+            {appointments.map((booking) => <li key={booking.id} className="market-appointment grid min-w-0 gap-3 [overflow-wrap:anywhere] sm:flex sm:flex-wrap sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <p className="font-medium">{appointmentLabel(booking.startsAt, booking.timezone)} · {booking.salon}</p>
                 <p className="text-sm text-muted-foreground">{[booking.customerName, booking.employeeName, booking.items.map(({ name }) => name).join(', ')].filter(Boolean).join(' · ')}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="market-status" data-status={booking.status}>{statusLabel[booking.status]}</span>
                 <span className="font-medium">{formatCents(booking.priceCents)}</span>
                 {booking.payment && <BookingPaymentStatus payment={booking.payment} />}
-                <BookingStatusActions booking={booking} path={path} />
               </div>
+              <div className="w-full"><BookingStatusActions booking={booking} path={path} /></div>
             </li>)}
           </ul>}
         {status === 'upcoming' && query.data && query.data.count > query.data.appointments.length && <p className="text-sm">Die nächsten {query.data.appointments.length} Termine werden angezeigt.</p>}
-        <Link className="mt-3 inline-block underline" href={`/unternehmen/${organizationId}?bereich=kalender`}>Zum Kalender</Link>
+        <Link className="mt-3 inline-flex min-h-11 items-center underline" href={`/unternehmen/${organizationId}?bereich=kalender`}>Zum Kalender</Link>
       </>}
   </Panel>;
 }

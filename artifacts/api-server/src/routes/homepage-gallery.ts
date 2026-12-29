@@ -20,10 +20,14 @@ const image = { mime: homepagePhotos.mime, content: homepagePhotos.content };
 const placements = () => db.select({ target: homepagePhotoPlacements.target, id: homepagePhotos.id, alt: homepagePhotos.alt })
   .from(homepagePhotoPlacements).innerJoin(homepagePhotos, eq(homepagePhotos.id, homepagePhotoPlacements.photoId));
 
-const slides = () => db.select({
-  id: homepagePhotos.id, alt: homepagePhotos.alt, durationSeconds: homepageBannerSlides.durationSeconds,
-}).from(homepageBannerSlides).innerJoin(homepagePhotos, eq(homepagePhotos.id, homepageBannerSlides.photoId))
-  .orderBy(asc(homepageBannerSlides.position));
+async function slides() {
+  const rows = await db.select({ id: homepagePhotos.id, alt: homepagePhotos.alt, durationSeconds: homepageBannerSlides.durationSeconds })
+    .from(homepageBannerSlides).leftJoin(homepagePhotos, eq(homepagePhotos.id, homepageBannerSlides.photoId))
+    .orderBy(asc(homepageBannerSlides.position));
+  const main = { id: "main", alt: "Bookity-Hauptbild", durationSeconds: 6 };
+  const ordered = rows.map((row) => row.id && row.alt ? { ...row, id: row.id, alt: row.alt } : { ...main, durationSeconds: row.durationSeconds });
+  return ordered.some(({ id }) => id === main.id) ? ordered : [main, ...ordered];
+}
 
 homepageGalleryRouter.get(publicPath, async (_req, res) => {
   const [assigned, banner] = await Promise.all([placements(), slides()]);
@@ -93,18 +97,20 @@ homepageGalleryRouter.delete([adminPath + "/:id", opsPath + "/:id"], async (req,
 
 homepageGalleryRouter.put(opsPath + "/banner", async (req, res) => {
   const { slides: requested } = input(z.strictObject({ slides: z.array(z.strictObject({
-    id: z.uuid(), durationSeconds: z.number().int().min(3).max(60),
-  })).max(8).refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length) }), req.body);
+    id: z.union([z.uuid(), z.literal("main")]), durationSeconds: z.number().int().min(3).max(60),
+  })).max(9).refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length) }), req.body);
+  const photosRequested = requested.filter(({ id }) => id !== "main");
+  if (photosRequested.length > 8) throw new HttpError(400, "Bis zu acht zusätzliche Bannerbilder sind möglich.");
   await db.transaction(async (tx) => {
-    if (requested.length) {
+    if (photosRequested.length) {
       const photos = await tx.select({ id: homepagePhotos.id }).from(homepagePhotos)
-        .where(inArray(homepagePhotos.id, requested.map(({ id }) => id))).orderBy(asc(homepagePhotos.id)).for("key share");
-      if (photos.length !== requested.length) throw new HttpError(409, "Ein Bannerfoto ist nicht mehr verfügbar.");
+        .where(inArray(homepagePhotos.id, photosRequested.map(({ id }) => id))).orderBy(asc(homepagePhotos.id)).for("key share");
+      if (photos.length !== photosRequested.length) throw new HttpError(409, "Ein Bannerfoto ist nicht mehr verfügbar.");
     }
     await tx.execute(sql`lock table homepage_banner_slides in share row exclusive mode`);
     await tx.delete(homepageBannerSlides);
     if (requested.length) await tx.insert(homepageBannerSlides).values(requested.map(({ id, durationSeconds }, position) =>
-      ({ photoId: id, durationSeconds, position })));
+      ({ photoId: id === "main" ? null : id, durationSeconds, position })));
   });
   res.status(204).end();
 });

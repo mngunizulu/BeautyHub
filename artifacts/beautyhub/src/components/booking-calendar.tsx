@@ -85,11 +85,11 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
     && (!selectedLocation || employee.locationId === selectedLocation));
   return <div className="space-y-6">
     {!delegate && <ManualAppointment workspace={workspace} onCreated={(value, locationId) => { setDate(value); setSelectedLocation(locationId); setEmployeeId(''); }} />}
-    <Panel title="Terminkalender">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Field id="calendar-date" label="Datum"><input id="calendar-date" type="date" className={inputCls} value={date}
+    <Panel title="Terminkalender" className="mobile-workflow-panel">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 [&>div]:min-w-0">
+        <Field id="calendar-date" label="Datum" className="col-span-2 sm:col-span-1"><input id="calendar-date" type="date" className={inputCls} value={date}
           onChange={(event) => { if (event.target.value) setDate(event.target.value); }} /></Field>
-        <Field id="calendar-period" label="Ansicht"><select id="calendar-period" className={inputCls} value={period} onChange={(e) => setPeriod(e.target.value)}>
+        <Field id="calendar-period" label="Ansicht" className="col-span-2 sm:col-span-1"><select id="calendar-period" className={inputCls} value={period} onChange={(e) => setPeriod(e.target.value)}>
           <option value="day">Tag</option><option value="week">Woche</option><option value="month">Monat</option>
         </select></Field>
         <Field id="calendar-location" label="Standort"><select id="calendar-location" className={inputCls} value={selectedLocation} onChange={(e) => { setSelectedLocation(e.target.value); setEmployeeId(''); }}>
@@ -104,7 +104,7 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
           </select>
         </Field>
       </div>
-      {period === 'day' && <Field id="calendar-status" label="Status" className="mt-3 max-w-xs">
+      {period === 'day' && <Field id="calendar-status" label="Status" className="mt-3 sm:max-w-xs">
         <select id="calendar-status" className={inputCls} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
           <option value="">Alle</option>
           {Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -152,28 +152,29 @@ export function BusinessCalendar({ workspace, statusLocations, paymentLocations 
             })}
           </div>
         </> : !dayColumns.size ? <p className="mt-4">Keine Termine an diesem Tag.</p>
-        : <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        : <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {Array.from(dayColumns, ([id, column]) => <section key={id} className="min-w-0">
-            <h3 className="mb-2 font-semibold">{column.name}</h3>
+            <h3 className="mb-2 font-semibold [overflow-wrap:anywhere]">{column.name}</h3>
             <ul className="grid gap-2">
               {column.appointments.map((booking) => (
-<li key={booking.id} className="market-appointment space-y-2" draggable={canMove(booking)}
+<li key={booking.id} className="market-appointment min-w-0 space-y-2 [overflow-wrap:anywhere]" draggable={canMove(booking)}
             onDragStart={(event) => { event.dataTransfer.setData('text/plain', booking.id); event.dataTransfer.effectAllowed = 'move'; setDragged(booking); }}
             onDragEnd={() => setDragged(undefined)}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-medium">{timeAt(booking.startsAt, booking.timezone)}–{timeAt(booking.endsAt, booking.timezone)} · {booking.salon}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="basis-full font-medium">{timeAt(booking.startsAt, booking.timezone)}–{timeAt(booking.endsAt, booking.timezone)} · {booking.salon}</p>
               <span className="market-status" data-status={booking.status}>{statusLabel[booking.status]}{booking.status === 'cancelled' && booking.statusOrigin && (booking.statusOrigin === 'customer' ? ' · durch Kund:in' : ' · durch Betrieb')}</span>
+              {booking.status === 'completed' && booking.payment && <BookingPaymentStatus payment={booking.payment} calendar />}
             </div>
             <p className="text-sm">{booking.items.map((item) => item.name).join(', ')}</p>
+            {(!delegate || paymentLocations?.has(booking.locationId)) && <AppointmentPayments booking={booking} calendarPath={path} organizationId={workspace.id} delegate={delegate} />}
             <details className="text-sm">
-              <summary className="cursor-pointer">Terminaktionen</summary>
+              <summary className="min-h-11 cursor-pointer py-3 font-medium">Terminaktionen</summary>
             {booking.appointmentNote && <p className="whitespace-pre-wrap break-words text-sm">{booking.appointmentNote}</p>}
 
-            {(!delegate || paymentLocations?.has(booking.locationId)) && <AppointmentPayments booking={booking} calendarPath={path} organizationId={workspace.id} delegate={delegate} />}
             {booking.status === 'confirmed' && <div className="flex flex-wrap gap-3 text-sm">
               {canMove(booking) && <button type="button" className="market-reschedule" onClick={() => setMoveTarget({ booking, date: dayAt(booking.startsAt, booking.timezone) })}>Verschieben</button>}
             </div>}
-            {booking.payment && <BookingPaymentStatus payment={booking.payment} />}
+            {booking.status !== 'completed' && booking.payment && <BookingPaymentStatus payment={booking.payment} />}
             {!delegate && booking.status === 'no_show' && !!booking.noShowFeeCents && <RevenueReceipt organizationId={workspace.id}
               source={{ kind: 'no_show', bookingId: booking.id }} maxCents={booking.noShowFeeCents} />}
             {(!delegate || statusLocations?.has(booking.locationId)) && <BookingStatusActions booking={booking} path={path} owner={workspace.role === 'owner'} />}

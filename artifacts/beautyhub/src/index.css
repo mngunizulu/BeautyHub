@@ -621,3 +621,20 @@ body::before { content:''; position:fixed; inset:0; pointer-events:none; z-index
   .market-interior main table tbody tr:nth-child(even) { background: #faf5f1; }
   .market-workspace-nav [aria-current='page'] { background: #2447a8; color: white; }
 }
+
+@media (max-width: 639px) {
+  .mobile-workflow-panel {
+    min-width: 0;
+    padding: 1rem;
+  }
+
+  .mobile-workflow-panel :is(input:not([type="checkbox"]), select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 1rem;
+  }
+
+  .mobile-workflow-panel :is(input:not([type="checkbox"]), select, button[data-testid]) {
+    min-height: 44px;
+  }
+}

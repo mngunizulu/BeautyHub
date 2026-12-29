@@ -133,7 +133,14 @@ export default function WorkspacePage() {
       </p>}
       <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[230px_minmax(0,1fr)]">
         <nav aria-label={t("Betriebsbereiche", "Business sections")} className="market-workspace-nav min-w-0 lg:sticky lg:top-24 lg:h-fit">
-          <ul className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
+          <label className="grid gap-1 text-sm sm:hidden">{t('Betriebsbereich', 'Business section')}
+            <select className="min-h-11 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base" value={section}
+              onChange={(event) => go(event.target.value as SectionKey)}>
+              {SECTIONS.filter(({ key }) => valid.includes(key)).map(({ key, label, english }) =>
+                <option key={key} value={key}>{t(label, english)}</option>)}
+            </select>
+          </label>
+          <ul className="hidden gap-1 overflow-x-auto sm:flex pb-2 lg:flex-col lg:overflow-visible lg:pb-0">
             {SECTIONS.filter((s) => valid.includes(s.key)).map((s) => {
               const Icon = s.icon; const on = section === s.key;
               return (
@@ -158,7 +165,7 @@ export default function WorkspacePage() {
           {section === 'berichte' && <BusinessAnalytics key={ws.id} workspace={perms.canEdit ? ws : { ...ws, locations: ws.locations.filter(({ id }) => readable.has(id)) }} />}
           {section === 'marketing' && <div className="space-y-6"><EmailQuotaPanel organizationId={ws.id} /><TariffFeature feature="marketingCampaigns" label="Marketingkampagnen"><MarketingCampaigns organizationId={ws.id} /></TariffFeature><TariffFeature feature="customerWinback" label="Automatische Kundenrückgewinnung"><CustomerWinback organizationId={ws.id} /></TariffFeature><TariffFeature feature="loyaltyProgram" label="Treueprogramm"><LoyaltySettings organizationId={ws.id} /></TariffFeature><TariffFeature feature="bundleSales" label="Mehrleistungs-Pakete"><BusinessBookingBundles workspace={ws} /></TariffFeature><TariffFeature feature="packageSales" label="Leistungspakete mit Nutzungsguthaben"><BusinessPackages organizationId={ws.id} services={ws.services} /></TariffFeature><TariffFeature feature="reviews" label="Bewertungsverwaltung"><BusinessReviews organizationId={ws.id} /></TariffFeature></div>}
           {section === 'kunden' && (perms.canEdit
-            ? <div className="space-y-6"><CustomerClubSettings key={ws.id + "-clubs"} organizationId={ws.id} /><CustomerBadgeSettings key={ws.id} organizationId={ws.id} /><CustomerBookingBlocks organizationId={ws.id} />
+            ? <div className="space-y-6"><CustomerClubSettings key={ws.id + "-clubs"} organizationId={ws.id} owner={perms.isOwner} /><CustomerBadgeSettings key={ws.id} organizationId={ws.id} /><CustomerBookingBlocks organizationId={ws.id} />
               <PrivateCrm organizationId={ws.id} locations={perms.isOwner ? ws.locations : undefined} /></div>
             : <div className="space-y-6"><BranchCrm organizationId={ws.id} hideForbidden={allowed('crm.edit').size > 0} />
               {allowed('crm.edit').size > 0 && <DelegatedContacts organizationId={ws.id} />}</div>)}
@@ -207,8 +214,8 @@ function Overview({ ws, perms, go }: { ws: BusinessWorkspace; perms: Perms; go: 
         ))}
       </div>
       {perms.canEdit && <UpcomingAppointments organizationId={ws.id} />}
-      <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
-        <Panel title="Profil" kicker="Öffentlicher Auftritt">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+        <Panel title="Profil" kicker="Öffentlicher Auftritt" className="[overflow-wrap:anywhere]">
           <p className="text-muted-foreground">{ws.profile.description || 'Noch keine Beschreibung hinterlegt.'}</p>
           <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
             <div className="min-w-0"><dt className="font-mono text-[10px] uppercase text-muted-foreground">Kontakt</dt><dd className="[overflow-wrap:anywhere]">{ws.profile.contactEmail || '—'}{ws.profile.phone ? ` · ${ws.profile.phone}` : ''}</dd></div>

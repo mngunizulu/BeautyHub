@@ -6,7 +6,7 @@ import { sendImage } from "../lib/gallery-image";
 import { HttpError } from "../lib/http-error";
 import { input, uuid } from "../lib/input";
 import { requireAccountDomain, requireAuthentication } from "../middlewares/authentication";
-import { badgeKey, listCustomerBadges } from "../services/customer-badges";
+import { badgeKey, listCustomerBadges, publicBadge } from "../services/customer-badges";
 
 const path = "/me/public-profile";
 const publicPath = "/customer-profiles/:id";
@@ -83,7 +83,7 @@ customerPublicProfileRouter.get(publicPath, async (req, res) => {
     if (!profile) throw missing();
     const grants = new Set(profile.grants.map(badgeKey));
     const badges = grants.size ? (await listCustomerBadges(profile.userId, tx)).filter((badge) => grants.has(badgeKey(badge)))
-      .map((badge) => ({ name: badge.name, kind: badge.kind, ...("label" in badge ? { label: badge.label } : {}) })) : [];
+      .map(publicBadge) : [];
     return { displayName: profile.displayName, hasPhoto: profile.hasPhoto, badges };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.json(result);

@@ -15,10 +15,11 @@ export function HomepageBanner({ slides, fallback, hero }: { slides: HomepageSli
     preference.addEventListener('change', onChange);
     return () => preference.removeEventListener('change', onChange);
   }, []);
-  const available = slides.filter(({ id }) => !failed.includes(id));
+  const rotation = slides.filter(({ id }) => id !== hero?.id);
+  const available = rotation.filter(({ id }) => !failed.includes(id) && !(id === 'main' && hero && failed.includes(hero.id)));
   const position = index % Math.max(available.length, 1);
   const slide = available[position];
-  const photo = slide ?? (hero && !failed.includes(hero.id) ? hero : undefined);
+  const photo = slide?.id === 'main' ? hero : slide ?? (hero && !failed.includes(hero.id) ? hero : undefined);
   const length = available.length;
   useEffect(() => {
     if (!slide || paused || length < 2 || loaded !== slide.id) return;
@@ -31,9 +32,9 @@ export function HomepageBanner({ slides, fallback, hero }: { slides: HomepageSli
   };
   return <>
     <img key={photo?.id ?? 'default'} src={photo ? homepageImagesPath + '/' + photo.id : fallback}
-      alt={photo?.alt ?? ''} fetchPriority={position === 0 ? 'high' : 'auto'} className="market-hero-image"
-      data-testid="homepage-banner-image" onLoad={() => setLoaded(photo?.id ?? '')}
-      onError={() => { if (photo) setFailed((ids) => [...ids, photo.id]); }} />
+      alt={photo?.alt ?? slide?.alt ?? ''} fetchPriority={position === 0 ? 'high' : 'auto'} className="market-hero-image"
+      data-testid="homepage-banner-image" onLoad={() => setLoaded(slide?.id ?? photo?.id ?? '')}
+      onError={() => { const id = slide?.id ?? photo?.id; if (id) setFailed((ids) => [...ids, id]); }} />
     {length > 1 && <div role="group" aria-label={t('Bannersteuerung', 'Banner controls')}
       className="absolute bottom-3 right-4 z-10 flex items-center gap-1 rounded-full bg-background/95 p-1 text-foreground shadow-sm">
       <button type="button" className="rounded-full p-2" onClick={() => move(-1)} aria-label={t('Vorheriges Bannerbild', 'Previous banner image')}><ChevronLeft size={16} aria-hidden /></button>

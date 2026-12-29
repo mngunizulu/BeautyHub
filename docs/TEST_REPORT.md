@@ -851,3 +851,48 @@ Das frühere lokale Setup bleibt verfügbar. Für die spätere Aktivierung auf R
 - Migration 0100 im isolierten lokalen Stack angewendet. In Chromium legte ein Betriebsinhaber einen Club mit Badge und einer 30-Tage-Laufzeit an und lud einen vorhandenen Betriebskunden ein. Eine wiederholte Einladung erzeugte keinen zweiten Eintrag. Anonyme Anfragen, Zugriff auf das Betriebsmodul durch ein Privatkonto und eine Einladung für ein fremdes Betriebskonto wurden abgelehnt.
 - Im mobilen Kundenkonto war die Einladung vor der Annahme sichtbar. Das Badge erschien nach Annahme und die Laufzeit wurde gespeichert. Der Kunde gab das Badge separat für sein öffentliches Profil frei. Beim Austritt verschwand es aus beiden Ansichten. Nach erneuter Einladung und Annahme war das Badge wieder privat. Das Beenden der Mitgliedschaft durch den Betrieb wurde ebenfalls geprüft.
 - Testkonten und zugehörige lokale Daten wurden bereinigt. 111 automatisierte Tests, TypeScript und ESLint bestanden. Kein Render-Deployment.
+
+## Einmaliger Club-Pass und kostenlose Einladungen
+
+- Migration 0101 angewendet. TypeScript, ESLint und 111 automatisierte Tests bestanden.
+- Lokal in Chromium geprüft. Ein Privatkonto erhielt HTTP 403 für Betriebsangebote. Stripe-Sandbox-Onboarding öffnete sich über Bookity. Ein Händlerkonto ohne Karten- und Auszahlungsfreigabe erhielt HTTP 409 beim Versuch, einen bezahlten Pass einzuschalten. Der Inhaber schaltete ein für den Test per Datenbank vorbereitetes Angebot im Browser aus. Danach konnte er erfolgreich kostenlos einladen. Annahme, Badge, Austritt und erneute Einladung funktionierten.
+- Die Sandbox-Kartenzahlung, Freischaltung nach Zahlung und Verarbeitung eines echten Connect-Webhooks bleiben offen. Stripe zeigte beim Händlerkonto offene Onboarding-Anforderungen und meldete, dass Kartenzahlungen und Auszahlungen deaktiviert sind. Es wurde keine Zahlung ausgelöst. Kein Render-Deployment.
+
+## Kartenpflicht, Terminzahlungen und Startseitenbanner
+
+- Chromium im isolierten lokalen Stack bei 1280 und 390 Pixeln. In der Terminübersicht war das gemeldete Backtick-n nicht sichtbar. Beim Abschalten erschien „Kartenpflicht entfernt“. Beide Gebührenfelder waren deaktiviert. Ein direkter API-Schreibversuch mit Ausfallgebühren erhielt HTTP 409.
+- Eine Online-Buchung ohne Karte enthielt weder Zahlungsreferenz noch No-Show-Autorisierung. Beim Wiedereinschalten erschien „Kartenpflicht gespeichert“. Die Gebühr blieb auf null, bis neue Werte gespeichert wurden. Die zuvor gebuchte Gebührenregel blieb erhalten.
+- Der Tageskalender zeigte bei einem abgeschlossenen Termin „Zahlung offen“. Eine im Dashboard erfasste Barzahlung änderte den Status zu „Zahlung erhalten“. Der Zahlungsverlauf im Kundenkonto bezeichnete den Eintrag auf Desktop und bei 390 Pixeln als „Zahlung“.
+- Migration 0102 für das Hauptbild der Bannerrotation angewendet. Im Management Center Reihenfolge und Dauer gespeichert. Automatische Rotation auf Desktop sowie manuelle Navigation bei 1280, 360 und 390 Pixeln geprüft.
+- Kein Render-Deployment und keine Live-Zahlung.
+
+## Kundensperren und freigegebene Badge-Motive
+
+- Migration 0103 im isolierten lokalen Stack angewendet. Chromium bei 1280 und 390 Pixeln mit zwei Testbetrieben und temporären Clerk-Konten geprüft.
+- Für dieselbe Kundin zeigte der erste Betrieb acht Buchungen, einen Kundenstorno und einen No-Show. Ein Betriebsstorno blieb aus der Kundenstorno-Zahl. Der zweite Betrieb sah für dieselbe Kundin nur seine eine Buchung. Fremde Kundendaten lieferten HTTP 404. Der Zugriff auf den Statistikendpunkt des anderen Betriebs lieferte HTTP 403. Sperren und Entsperren mit Begründung funktionierten.
+- Alle drei Motivauswahlen boten zehn Optionen. Im Browser wurden das Stammkundenmotiv Blatt, das VIP-Motiv Schild und das Clubmotiv Pokal ausgewählt. Der Club-Pokal erschien im Privatkonto unter dem Foto und nach der Freigabe am öffentlichen Profil sowie neben dem Kundennamen des zweiten Betriebs.
+- Der zweite Betrieb sah ausschließlich das freigegebene Club-Badge mit ausstellendem Betrieb. Nach dem Widerruf verschwand es beim erneuten Laden. Stammkunden- und VIP-Badge blieben privat. Nach Austritt und erneutem Beitritt wurde das Club-Badge nicht automatisch erneut freigegeben.
+- Kein Render-Deployment.
+
+## Automatische Bookity-Abo-Rechnungen
+
+- Migration 0104 lokal angewendet. Im Integrationstest lösten bestätigte Erstzahlungen, erfolgreiche Verlängerungen und ein erfolgreicher erneuter Einzug jeweils eine PDF-Testrechnung aus. Eine fehlgeschlagene Verlängerung erzeugte keinen Beleg. Gleichzeitig wiederholte, signierte Stripe-Testereignisse erzeugten keine doppelten Rechnungen. Stripe-Antworten waren im Test simuliert.
+- Ein vorübergehender Versandfehler führte zu einem erneuten Versuch. Vier eindeutige Testrechnungen erschienen in der lokalen E-Mail-Aufzeichnung mit den archivierten PDFs als Anhang. Der Worker des laufenden lokalen Stacks verarbeitete eine erneut eingeplante Testrechnung automatisch. Die SHA-256-Prüfsummen von Anhang und Archivdatei stimmten überein.
+- In Chromium bei 1280 und 390 Pixeln konnte das Abrechnungskonto die PDF unter Management Center → Betriebe und Abrechnung → Abo-Rechnungen herunterladen. Support und anonyme Besucher hatten keinen Zugriff. Die Testkonten und Belege wurden bereinigt.
+- TypeScript, ESLint und 111 automatisierte Tests bestanden. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment. Die PDFs sind als Testrechnungen gekennzeichnet. Die bestehenden Abbuchungswege laufen im Stripe-Testmodus. Für Testrechnungen ist standardmäßig die lokale E-Mail-Aufzeichnung vorgesehen.
+
+## Mobile Kundenbuchung, Terminkalender und Zahlungen
+
+- Lokale Chromium-Abnahme mit Touch-Emulation bei 360 × 800 und 390 × 800 CSS-Pixeln. Ein Testbetrieb hatte lange Standort-, Leistungs- und Variantennamen. In beiden Ansichten wurde eine Leistung mit Zusatz, ein Datum und ein Zeitfenster ausgewählt und der Termin erfolgreich gebucht.
+- Im Betriebsdashboard wurde der Terminkalender über die mobile Bereichsauswahl geöffnet. Tages-, Wochen- und Monatsansicht, Statusfilter und der Bestätigungsdialog für den Terminabschluss wurden geprüft. Der geöffnete Dialog blieb innerhalb des Viewports.
+- In beiden Breiten ließ sich „Zahlungen“ direkt am Termin öffnen und eine Barzahlung erfassen. Der offene Status wurde aktualisiert und der Vorgang erschien in den Tagesumsätzen mit der mobilen Darstellung der Zahlungsarten. Pro Termin entstand genau ein Zahlungseintrag.
+- Gemessene Dokumentbreite entsprach in der Buchung, Wochen- und Monatsansicht, geöffneten Zahlungserfassung und den Tagesumsätzen jeweils exakt dem Viewport. Buchungs- und Zahlungsschaltfläche waren mindestens 44 CSS-Pixel hoch.
+- TypeScript, ESLint und 111 automatisierte Tests bestanden. Kein Render-Deployment.
+
+## Mobile Terminübersicht, Kundensperren, Kundenliste und Bannereditor
+
+- Lokale Chromium-Abnahme mit Touch-Emulation bei 360 und 390 CSS-Pixeln. Beim Ausgangstest mit langen Testinhalten war das Dokument bei einem 360-Pixel-Viewport in der Terminübersicht 758 Pixel breit, in der Kundenansicht 772 Pixel und im Bannereditor 1116 Pixel. Nach der Korrektur entsprach die gemessene Dokumentbreite in allen vier Ansichten jeweils exakt dem Viewport.
+- Terminübersicht bei beiden Breiten mit langem Standort und langer Leistung geprüft. Statusfilter gewechselt, den Stornodialog geöffnet und abgebrochen. Der Termin wurde nicht storniert.
+- Kundensperren bei beiden Breiten mit Auswahl eines Kunden, Buchungszahlen, langem Sperrgrund und Aufheben der Sperre geprüft. In Kundenliste und privater Kartei einen langen Kundennamen gesucht und das Profil geöffnet. Das freigegebene Badge mit langem Ausstellernamen blieb sichtbar.
+- Im Bannereditor bei beiden Breiten ein Bild mit langem Dateinamen und langer Beschreibung hochgeladen und zur Rotation hinzugefügt. Anzeigedauer und Reihenfolge gespeichert und die veröffentlichte Rotation geprüft.
+- TypeScript, ESLint und 111 automatisierte Tests bestanden. Temporäre Testdaten wurden bereinigt. Kein Render-Deployment.

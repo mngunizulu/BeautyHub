@@ -19,7 +19,7 @@ export function Panel({ title, kicker, children, actions, className = '' }: { ti
   return (
     <section className={`rounded-[1.4rem] border border-card-border bg-card p-6 sm:p-7 ${className}`}>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="min-w-0 [overflow-wrap:anywhere]">
           {kicker && <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">{kicker}</p>}
           <h2 className="font-display text-2xl sm:text-3xl">{title}</h2>
         </div>

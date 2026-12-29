@@ -45,14 +45,14 @@ export default function PlatformHomepageGallery({ internal = false }: { internal
     reset();
     upload.mutate({ photo, alt: String(data.get('alt') ?? '') }, { onSuccess: () => form.reset() });
   };
-  return <div className={internal ? "space-y-5" : "mx-auto max-w-5xl space-y-5 px-5 py-10"}>
+  return <div className={internal ? "mobile-workflow-panel min-w-0 space-y-5 !p-0" : "mx-auto max-w-5xl space-y-5 px-5 py-10"}>
     {internal ? <h2 className="font-display text-3xl">Startseitenbanner</h2> : <h1 className="font-display text-4xl">Startseitengalerie</h1>}
     <p className="text-sm text-muted-foreground">JPEG, PNG oder WebP bis 3 MiB und 640 × 360 bis 3840 × 3840 Pixel. Fotos werden erst nach der Zuordnung öffentlich.</p>
     {gallery.isPending ? <p role="status">Galerie wird geladen …</p> : gallery.isError ?
       <button type="button" className="underline" onClick={() => void gallery.refetch()}>Galerie erneut laden</button> : <>
-      <form onSubmit={submit} className="grid gap-3">
+      <form onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-3">
         <Field id="home-gallery-photo" label="Foto">
-          <input id="home-gallery-photo" name="photo" type="file" required accept="image/jpeg,image/png,image/webp" className={inputCls} />
+          <input id="home-gallery-photo" name="photo" type="file" required accept="image/jpeg,image/png,image/webp" className={inputCls + ' min-w-0 max-w-full overflow-hidden file:mr-2 file:rounded-md file:border-0 file:bg-muted file:px-2 file:py-1'} />
         </Field>
         <Field id="home-gallery-alt" label="Bildbeschreibung">
           <input id="home-gallery-alt" name="alt" maxLength={160} required className={inputCls} />
@@ -61,14 +61,14 @@ export default function PlatformHomepageGallery({ internal = false }: { internal
       </form>
       <FormStatus error={error ? errorText(error) : null} success={assign.isSuccess ? 'Bildzuordnung gespeichert.' : null} />
       <ul className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {gallery.data.photos.map(({ id, alt }, index) => <li key={id}>
+        {gallery.data.photos.map(({ id, alt }, index) => <li key={id} className="min-w-0">
           <img src={adminPath + '/' + id} alt={alt} loading="lazy" className="aspect-video w-full rounded-lg object-cover" />
-          <p className="mt-1 break-words text-sm">{index + 1}. {alt}</p>
-          <button type="button" className="text-sm underline" aria-label={`Foto entfernen: ${alt}`} disabled={busy}
+          <p className="mt-1 text-sm [overflow-wrap:anywhere]">{index + 1}. {alt}</p>
+          <button type="button" className="min-h-11 text-sm underline" aria-label={`Foto entfernen: ${alt}`} disabled={busy}
             onClick={() => { reset(); remove.mutate(id); }}>Entfernen</button>
         </li>)}
       </ul>
-      {internal ? <HomepageBannerEditor photos={gallery.data.photos} slides={gallery.data.slides} endpoint={adminPath} refresh={refresh} /> :
+      {internal ? <HomepageBannerEditor photos={gallery.data.photos} slides={gallery.data.slides} heroId={gallery.data.placements.find(({ target }) => target === 'hero')?.id} endpoint={adminPath} refresh={refresh} /> :
       <div className="grid gap-3 sm:grid-cols-2">
         {[{ target: 'hero', label: 'Hauptbild der Startseite' },
           ...(categories.data ?? []).map(({ slug, name }) => ({ target: 'category:' + slug, label: name }))].map(({ target, label }) =>

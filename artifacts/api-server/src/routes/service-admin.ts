@@ -94,7 +94,10 @@ serviceAdminRouter.put("/policy", allowRoles("owner", "manager"), async (req, re
   const data = input(SaveCancellationPolicyBody.strict(), req.body);
   if ((data.lateFeeType === "percentage" && data.lateFeeValue > 100) || (data.noShowFeeType === "percentage" && data.noShowFeeValue > 100)) throw new HttpError(400, "Prozentwerte dürfen 100 nicht überschreiten.");
   await db.transaction(async (tx) => {
-    await tx.select().from(organizations).where(eq(organizations.id, orgId)).for("update");
+    const [business] = await tx.select({ cardRequired: organizations.bookingCardRequired }).from(organizations)
+      .where(eq(organizations.id, orgId)).for("update");
+    if (business?.cardRequired === false && (data.lateFeeValue > 0 || data.noShowFeeValue > 0))
+      throw new HttpError(409, "Aktiviere zuerst die Kartenpflicht für Online-Buchungen.");
     const [latest] = await tx.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, orgId)).orderBy(desc(cancellationPolicies.version)).limit(1);
     const [policy] = await tx.insert(cancellationPolicies).values({ ...data, organizationId: orgId, version: (latest?.version ?? 0) + 1 }).returning();
     await tx.insert(auditEvents).values({ organizationId: orgId, actorId: req.identity!.id, action: "policy.version_created", targetId: policy!.id });

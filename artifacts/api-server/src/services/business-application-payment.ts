@@ -1,7 +1,8 @@
+import { archiveSubscriptionInvoice } from "./subscription-invoices";
 import { freeBillingPeriod, nextBillingMonth, scheduledBillingEnabled } from "./billing-schedule";
 import { configuredBookingEmailProvider } from "./booking-email-delivery";
 import { and, eq, inArray, lte, or, isNull, notExists } from "drizzle-orm";
-import { businessApplications as applications, businessApplicationEvents as events, businessApplicationPayments as payments, businessClosures, db, organizations, users } from "@workspace/db";
+import { businessApplications as applications, businessApplicationEvents as events, businessApplicationPayments as payments, businessClosures, db, organizations, saasSubscriptions, users } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { activateFirstBusinessPlan, provisionBusiness } from "../routes/organizations";
 import { reconcileTestRenewal } from "./business-test-renewal";
@@ -28,6 +29,7 @@ export async function reconcileTestPayment(intent: TestPaymentIntent) {
       : intent.status === "processing" ? "processing"
       : (intent.status === "requires_action" || (intent.status === "requires_payment_method" && intent.last_payment_error?.code === "authentication_required")) ? "action_required"
       : intent.status === "requires_payment_method" || intent.status === "canceled" ? "failed" : "review";
+    let billedOrganization = application.organizationId;
     if (status === "paid" && application.organizationId) {
       await activateFirstBusinessPlan(tx, application.organizationId, { code: payment.planCode, amountCents: payment.amountCents, requestId: payment.id,
         periodEndsAt: payment.firstDueAt ? nextBillingMonth(payment.firstDueAt, payment.firstDueAt) : undefined,
@@ -42,7 +44,16 @@ export async function reconcileTestPayment(intent: TestPaymentIntent) {
         categoryIds: application.initial.categoryIds, address: application.details, paidPlan: {
           code: payment.planCode, amountCents: payment.amountCents, requestId: payment.id,
         } }, owner, payment.approvedBy);
+      billedOrganization = organizationId;
       await tx.update(applications).set({ organizationId, updatedAt: new Date() }).where(eq(applications.id, application.id));
+    }
+    if (status === "paid" && billedOrganization) {
+      const [subscription] = await tx.select({ periodEndsAt: saasSubscriptions.periodEndsAt }).from(saasSubscriptions)
+        .where(eq(saasSubscriptions.organizationId, billedOrganization));
+      const issuedAt = new Date();
+      await archiveSubscriptionInvoice(tx, { id: payment.id, organizationId: billedOrganization, applicationId: application.id,
+        paymentIntentId: intent.id, amountCents: payment.amountCents, planCode: payment.planCode, issuedAt,
+        periodStartsAt: payment.firstDueAt ?? issuedAt, periodEndsAt: subscription!.periodEndsAt });
     }
     if (status !== payment.status || intent.id !== payment.providerIntentId) {
       await tx.update(payments).set({ status, providerIntentId: intent.id, nextAttemptAt: null }).where(eq(payments.id, id));

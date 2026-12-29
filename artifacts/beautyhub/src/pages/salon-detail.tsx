@@ -46,17 +46,17 @@ export default function SalonDetail() {
         <div className="mt-10 text-center"><p className="font-display text-4xl">{t("Diesen Salon gibt es nicht.", "This business could not be found.")}</p><p className="mt-2 text-muted-foreground">{t("Vielleicht wurde der Link falsch kopiert.", "Check the link and try again.")}</p></div>
       ) : q.isError || !b ? <div className="mt-8"><ErrorState onRetry={() => q.refetch()} /></div> : (
         <>
-          <section className="mt-6 market-profile-hero grid gap-6 md:grid-cols-[1.1fr_1fr] rise">
+          <section className="mt-6 market-profile-hero grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] rise">
             <div className="overflow-hidden rounded-[1.5rem] border border-border"><img src={b.coverPhotoId ? getGetPublicGalleryImageUrl(b.coverPhotoId) : imageFor(b.imageKey)} alt={b.coverPhotoAlt ?? `Atmosphäre bei ${b.name}`} className="aspect-[4/3] h-full max-h-[450px] w-full object-cover" /></div>
-            <div>
+            <div className="min-w-0 [overflow-wrap:anywhere]">
               {b.isDemo && <DemoBadge />}
               <p className="mt-5 font-mono text-xs uppercase tracking-wider text-muted-foreground">{b.categoryName}</p>
               {b.logoUrl?.startsWith('https://') && <img src={b.logoUrl} alt="" referrerPolicy="no-referrer" className="mt-3 size-16 rounded-xl object-contain" />}
-              <h1 className="mt-1 font-display text-5xl sm:text-6xl" data-testid="text-business-name">{b.name}</h1>
+              <h1 className="mt-1 font-display text-4xl sm:text-6xl" data-testid="text-business-name">{b.name}</h1>
               <p className="mt-2 text-sm"><ReviewSummary summary={b.reviewSummary} /></p>
               {b.verified && <p className="mt-2 text-sm font-medium text-primary">{t("Verifizierter Betrieb", "Verified business")}</p>}
               <p className="mt-4 text-lg text-muted-foreground">{b.description}</p>
-              <p className="mt-5 flex items-start gap-2"><MapPin className="mt-1 h-4 w-4 text-accent" /><span data-testid="text-address">{b.address}<br />{b.addressExtra && <>{b.addressExtra}<br /></>}{b.postalCode} {b.city} · {b.district}</span></p>
+              <p className="mt-5 flex items-start gap-2"><MapPin className="mt-1 h-4 w-4 shrink-0 text-accent" /><span data-testid="text-address">{b.address}<br />{b.addressExtra && <>{b.addressExtra}<br /></>}{b.postalCode} {b.city} · {b.district}</span></p>
               {!b.isDemo && <div className="my-4 flex flex-wrap gap-4 text-sm">
                 {b.phone && <a className="underline" href={`tel:${b.phone.replace(/[^+0-9]/g, '')}`}>{b.phone}</a>}
                 {b.website && /^https?:\/\//i.test(b.website) && <a className="underline" href={b.website} target="_blank" rel="noreferrer">Website</a>}
@@ -72,7 +72,7 @@ export default function SalonDetail() {
               </div>}
             </div>
           </section>
-          <section className="mt-16 grid gap-10 lg:grid-cols-[2fr_1fr]">
+          <section className="mt-16 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <div>
               <h2 className="font-display text-3xl">{t("Leistungen", "Services")} <span className="font-mono text-sm text-muted-foreground">({b.services.length})</span></h2>
               {groups.length > 1 && <div role="group" aria-label={t("Leistungsgruppen", "Service groups")} className="mt-4 flex flex-wrap gap-2">
@@ -85,8 +85,8 @@ export default function SalonDetail() {
               {b.services.length === 0 ? <p className="mt-4 text-muted-foreground">{t("Noch keine Leistungen hinterlegt.", "No services listed yet.")}</p> : (
                 <ul className="mt-4 divide-y divide-dashed divide-border border-y border-border">
                   {visibleServices?.map((s) => (
-                    <li key={s.id} className="group flex items-start justify-between gap-6 py-5 transition-colors hover:bg-secondary/50 sm:px-3" data-testid={`row-service-${s.id}`}>
-                      <div className="min-w-0">
+                    <li key={s.id} className="group flex flex-wrap items-start justify-between gap-x-4 gap-y-2 py-4 sm:flex-nowrap transition-colors hover:bg-secondary/50 sm:px-3" data-testid={`row-service-${s.id}`}>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         {s.photoId && <img src={getGetPublicGalleryImageUrl(s.photoId)} alt={s.photoAlt ?? ''} loading="lazy" className="mb-2 aspect-video w-32 rounded-lg object-cover" />}
                         <p className="font-semibold">{s.name}</p><p className="mt-1 text-sm text-muted-foreground">{s.description}</p>
                         <p className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground"><Clock className="h-3 w-3" />{formatDuration(s.durationMinutes)}</p>
@@ -98,7 +98,7 @@ export default function SalonDetail() {
                             ))}
                           </ul>}
                         </div>
-                      <p className="whitespace-nowrap font-display text-2xl text-primary transition-transform group-hover:-translate-x-1">{formatCents(s.priceCents)}</p>
+                      <p className="shrink-0 whitespace-nowrap font-display text-2xl text-primary transition-transform group-hover:-translate-x-1">{formatCents(s.priceCents)}</p>
                     </li>
                   ))}
                 </ul>
@@ -131,7 +131,7 @@ export default function SalonDetail() {
               <h2 id="salon-team" className="font-display text-3xl">{t("Unser Team", "Our team")}</h2>
               <ul className="mt-4 flex flex-wrap gap-3">
                 {b.staff.map((member) => (
-                  <li key={member.id} className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                  <li key={member.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 [overflow-wrap:anywhere]">
                     {member.photoUrl && <img src={member.photoUrl} alt="" referrerPolicy="no-referrer" loading="lazy" className="h-12 w-12 rounded-full object-cover" />}
                     <div><p>{member.name}</p>{member.title && <p className="text-sm text-muted-foreground">{member.title}</p>}</div>
                   </li>

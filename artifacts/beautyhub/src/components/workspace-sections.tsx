@@ -671,6 +671,9 @@ export function ServicesSection({ ws, perms, editableLocations }: Props & { edit
 export function PolicySection({ ws, perms }: Props) {
   const sync = useWorkspaceSync(ws.id);
   const save = useSaveCancellationPolicy();
+  const cardPath = '/api/organizations/' + ws.id + '/booking-card';
+  const card = useQuery({ queryKey: [cardPath], queryFn: ({ signal }) => getBookingData<{ required: boolean | null }>(cardPath, signal), enabled: perms.canEdit });
+  const feesDisabled = card.data?.required === false;
   const versions = useMemo(() => [...ws.policies].sort((a, b) => b.version - a.version), [ws.policies]);
   const cur = versions[0];
   const fromPolicy = (p?: PolicyInput) => ({
@@ -683,7 +686,7 @@ export function PolicySection({ ws, perms }: Props) {
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const val = (type: string, v: string) => (type === 'fixed' ? euroToCents(v) : Number(v.replace(',', '.')));
-  const late = val(f.lateFeeType, f.lateFee), noShow = val(f.noShowFeeType, f.noShowFee);
+  const late = feesDisabled ? 0 : val(f.lateFeeType, f.lateFee), noShow = feesDisabled ? 0 : val(f.noShowFeeType, f.noShowFee);
   const errors = {
     reschedule: !Number.isInteger(f.rescheduleNoticeHours) || f.rescheduleNoticeHours < 0 || f.rescheduleNoticeHours > 720 ? "0 bis 720 Stunden." : null,
     notice: !Number.isInteger(f.noticeHours) || f.noticeHours < 0 || f.noticeHours > 720 ? '0 bis 720 Stunden.' : null,
@@ -698,11 +701,9 @@ export function PolicySection({ ws, perms }: Props) {
   };
   return (
     <Panel title="Stornierungsregeln" kicker={cur ? `Version ${cur.version}` : 'Standardwerte'}>
-      <div className="mb-5 rounded-xl border border-accent/50 bg-accent/15 p-4 text-sm" data-testid="text-policy-warning">
-        <p className="font-semibold">Keine Gebühren werden eingezogen.</p>
-        <p className="mt-1 text-muted-foreground">Diese Werte werden als Regelwerk gespeichert. Ob eine Gebühr — etwa 100 % bei Nichterscheinen — in Deutschland durchsetzbar ist, hängt vom Einzelfall ab und erfordert rechtliche Prüfung sowie eine gültige Zahlungsautorisierung der Kundin oder des Kunden. Zahlungen folgen erst in einer späteren Stufe.</p>
-      </div>
+      <p className="mb-4 text-sm text-muted-foreground" data-testid="text-policy-warning">Die Konditionen gelten für neue Buchungen. Bestehende Termine behalten die bei der Buchung vereinbarten Regeln.</p>
       {!perms.canEdit && <ReadOnlyNote>Nur Inhaber:innen und Leitungen können die Regeln ändern.</ReadOnlyNote>}
+      {feesDisabled && <p className="mb-4 text-sm">Ohne Kartenpflicht sind Storno- und Ausfallgebühren für neue Online-Buchungen deaktiviert.</p>}
       <form onSubmit={submit} noValidate>
         <fieldset disabled={!perms.canEdit} className="grid gap-4 sm:grid-cols-2">
           <Field id="reschedule-notice" label="Online umbuchen bis (Stunden vorher)" error={errors.reschedule}>
@@ -710,10 +711,10 @@ export function PolicySection({ ws, perms }: Props) {
               onChange={(event) => setF({ ...f, rescheduleNoticeHours: Number(event.target.value) })} className={inputCls} />
           </Field>
           <Field id="policy-notice" label="Kostenlos stornierbar bis (Stunden vorher)" error={errors.notice} className="sm:col-span-2"><input id="policy-notice" type="number" min={0} max={720} value={f.noticeHours} onChange={(e) => setF({ ...f, noticeHours: Number(e.target.value) })} className={inputCls} data-testid="input-policy-notice" /></Field>
-          <Field id="policy-late-type" label="Späte Stornierung: Art"><select id="policy-late-type" value={f.lateFeeType} onChange={(e) => setF({ ...f, lateFeeType: e.target.value as PolicyInput['lateFeeType'] })} className={inputCls} data-testid="select-policy-late-type"><option value="percentage">Prozent der Leistung</option><option value="fixed">Fester Betrag</option></select></Field>
-          <Field id="policy-late-value" label={f.lateFeeType === 'percentage' ? 'Späte Stornierung: Prozent' : 'Späte Stornierung: Euro'} error={errors.late}><input id="policy-late-value" inputMode="decimal" value={f.lateFee} onChange={(e) => setF({ ...f, lateFee: e.target.value })} className={inputCls} data-testid="input-policy-late-value" /></Field>
-          <Field id="policy-noshow-type" label="Nichterscheinen: Art"><select id="policy-noshow-type" value={f.noShowFeeType} onChange={(e) => setF({ ...f, noShowFeeType: e.target.value as PolicyInput['noShowFeeType'] })} className={inputCls} data-testid="select-policy-noshow-type"><option value="percentage">Prozent der Leistung</option><option value="fixed">Fester Betrag</option></select></Field>
-          <Field id="policy-noshow-value" label={f.noShowFeeType === 'percentage' ? 'Nichterscheinen: Prozent' : 'Nichterscheinen: Euro'} error={errors.noShow}><input id="policy-noshow-value" inputMode="decimal" value={f.noShowFee} onChange={(e) => setF({ ...f, noShowFee: e.target.value })} className={inputCls} data-testid="input-policy-noshow-value" /></Field>
+          <Field id="policy-late-type" label="Späte Stornierung: Art"><select id="policy-late-type" disabled={feesDisabled} value={f.lateFeeType} onChange={(e) => setF({ ...f, lateFeeType: e.target.value as PolicyInput['lateFeeType'] })} className={inputCls} data-testid="select-policy-late-type"><option value="percentage">Prozent der Leistung</option><option value="fixed">Fester Betrag</option></select></Field>
+          <Field id="policy-late-value" label={f.lateFeeType === 'percentage' ? 'Späte Stornierung: Prozent' : 'Späte Stornierung: Euro'} error={errors.late}><input id="policy-late-value" disabled={feesDisabled} inputMode="decimal" value={feesDisabled ? '0' : f.lateFee} onChange={(e) => setF({ ...f, lateFee: e.target.value })} className={inputCls} data-testid="input-policy-late-value" /></Field>
+          <Field id="policy-noshow-type" label="Nichterscheinen: Art"><select id="policy-noshow-type" disabled={feesDisabled} value={f.noShowFeeType} onChange={(e) => setF({ ...f, noShowFeeType: e.target.value as PolicyInput['noShowFeeType'] })} className={inputCls} data-testid="select-policy-noshow-type"><option value="percentage">Prozent der Leistung</option><option value="fixed">Fester Betrag</option></select></Field>
+          <Field id="policy-noshow-value" label={f.noShowFeeType === 'percentage' ? 'Nichterscheinen: Prozent' : 'Nichterscheinen: Euro'} error={errors.noShow}><input id="policy-noshow-value" disabled={feesDisabled} inputMode="decimal" value={feesDisabled ? '0' : f.noShowFee} onChange={(e) => setF({ ...f, noShowFee: e.target.value })} className={inputCls} data-testid="input-policy-noshow-value" /></Field>
           <div className="sm:col-span-2"><Check id="policy-waiver" label="Kulanz erlaubt" hint="Gebühren dürfen im Einzelfall erlassen werden" checked={f.waiverAllowed} onChange={(v) => setF({ ...f, waiverAllowed: v })} /></div>
           <Field id="policy-exceptions" label="Ausnahmen (optional)" className="sm:col-span-2"><textarea id="policy-exceptions" rows={3} maxLength={2000} value={f.exceptions} onChange={(e) => setF({ ...f, exceptions: e.target.value })} placeholder="z. B. Krankheit mit Attest" className={inputCls} data-testid="input-policy-exceptions" /></Field>
         </fieldset>
@@ -748,7 +749,7 @@ export function PublicationPanel({ ws, perms }: Props) {
     });
   };
   return (
-    <Panel title="Veröffentlichung" kicker="Kontrolliert">
+    <Panel title="Veröffentlichung" kicker="Kontrolliert" className="[overflow-wrap:anywhere]">
       {ws.publicationIssues.length > 0 ? (
         <div className="mb-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4" data-testid="list-publication-issues">
           <p className="text-sm font-semibold">Vor der Veröffentlichung noch offen:</p>
@@ -759,7 +760,7 @@ export function PublicationPanel({ ws, perms }: Props) {
         <ul className="space-y-2">
           {ws.locations.map((l) => (
             <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4" data-testid={`row-publication-${l.id}`}>
-              <div><p className="font-semibold">{l.name}</p><p className="text-sm text-muted-foreground">{l.published ? `Öffentlich unter /salons/${l.slug}` : 'Entwurf — nicht öffentlich sichtbar'}</p></div>
+              <div className="min-w-0"><p className="font-semibold">{l.name}</p><p className="text-sm text-muted-foreground">{l.published ? `Öffentlich unter /salons/${l.slug}` : 'Entwurf — nicht öffentlich sichtbar'}</p></div>
               {perms.isOwner && (l.published
                 ? <PrimaryButton type="button" variant="ghost" pending={pub.isPending} onClick={() => toggle(l, false)} testId={`button-unpublish-${l.id}`}>Offline nehmen</PrimaryButton>
                 : <PrimaryButton type="button" pending={pub.isPending} disabled={l.id === ws.locations[0]?.id && ws.publicationIssues.length > 0} onClick={() => toggle(l, true)} testId={`button-publish-${l.id}`}>Veröffentlichen</PrimaryButton>)}

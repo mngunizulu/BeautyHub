@@ -1,3 +1,4 @@
+import { clubPassRouter } from "./club-passes";
 import { customerClubsRouter } from "./customer-clubs";
 import { customerPublicProfileRouter } from "./customer-public-profile";
 import { customerProfilePhotoRouter } from "./customer-profile-photo";
@@ -74,6 +75,7 @@ router.use(applicationPaymentsRouter);
 router.use(customerBookingBlocksRouter);
 router.use(customerBadgesRouter);
 router.use(customerClubsRouter);
+router.use(clubPassRouter);
 router.use(homepageGalleryRouter);
 router.use(platformOverviewRouter);
 router.use(supportRouter);

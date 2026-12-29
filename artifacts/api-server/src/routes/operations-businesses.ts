@@ -1,8 +1,9 @@
+import { invoiceNumber } from "../services/subscription-invoices";
 import { demoDuration } from "../services/demo-access";
 import { tariffCodes } from "../services/tariff-catalog";
-import { and, asc, eq, gt, isNull, not, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, not, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { businessApplicationPayments as payments, businessApplications, db, demoSettings, locations, organizations, platformBusinessAudit, platformInvoices, saasSubscriptions } from "@workspace/db";
+import { businessApplicationPayments as payments, businessApplications, db, demoSettings, locations, organizations, platformBusinessAudit, platformInvoices, saasSubscriptions, subscriptionInvoices } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, uuid } from "../lib/input";
 import { csvLabel } from "../lib/csv";
@@ -149,4 +150,33 @@ operationsBusinessesRouter.put(path + "/demo-settings", async (req, res) => {
   const { days } = input(z.strictObject({ days: z.number().int().min(1).max(90) }), req.body);
   await db.insert(demoSettings).values({ days, staffId: staff.id });
   res.status(204).end();
+});
+
+const archive = "/ops/businesses/subscription-invoices";
+operationsBusinessesRouter.use(archive, (_req, res, next) => {
+  const staff = res.locals.platformStaff as { isOwner: boolean; roles: readonly string[] };
+  if (!staff.isOwner && !staff.roles.includes("billing")) throw new HttpError(403, "Abrechnungszugriff erforderlich.");
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
+operationsBusinessesRouter.get(archive, async (req, res) => {
+  const { before } = input(z.strictObject({ before: z.coerce.number().int().positive().optional() }), req.query);
+  const rows = await db.select({ id: subscriptionInvoices.id, sequence: subscriptionInvoices.sequence,
+    name: subscriptionInvoices.customerName, amountCents: subscriptionInvoices.amountCents,
+    issuedAt: subscriptionInvoices.issuedAt, state: subscriptionInvoices.state }).from(subscriptionInvoices)
+    .where(before === undefined ? undefined : lt(subscriptionInvoices.sequence, before))
+    .orderBy(desc(subscriptionInvoices.sequence)).limit(21);
+  const page = rows.slice(0, 20);
+  res.json({ rows: page.map(({ sequence, ...row }) => ({ ...row, number: invoiceNumber(sequence) })),
+    next: rows.length > 20 ? page.at(-1)?.sequence : null });
+});
+
+operationsBusinessesRouter.get(archive + "/:invoiceId", async (req, res) => {
+  const [invoice] = await db.select({ content: subscriptionInvoices.content, sequence: subscriptionInvoices.sequence,
+    organizationId: subscriptionInvoices.organizationId }).from(subscriptionInvoices)
+    .where(eq(subscriptionInvoices.id, uuid(req.params.invoiceId)));
+  if (!invoice?.content) throw new HttpError(404, "Abo-Rechnung nicht gefunden.");
+  // The downloaded artifact is the same PDF passed to the email provider.
+  res.attachment("Bookity-" + invoiceNumber(invoice.sequence) + ".pdf").type("application/pdf").send(invoice.content);
 });

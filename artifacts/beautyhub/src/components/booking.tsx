@@ -43,26 +43,26 @@ export function SalonBooking({ business, bundle, removeBundle }: {
   if (auth.userId && !domain.data) return null;
   if (!services.length && !bundle) return null;
   return (
-    <Panel title={t("Termin buchen", "Book an appointment")}>
+    <Panel title={t("Termin buchen", "Book an appointment")} className="mobile-workflow-panel">
       {bundle ? <div className="flex flex-wrap items-center justify-between gap-2">
-        <p>{t('Paket im Warenkorb', 'Bundle in cart')} · <strong>{bundle.name}</strong></p>
+        <p className="[overflow-wrap:anywhere]">{t('Paket im Warenkorb', 'Bundle in cart')} · <strong>{bundle.name}</strong></p>
         <button type="button" className="underline" onClick={removeBundle}>{t('Paket entfernen', 'Remove bundle')}</button>
-      </div> : <fieldset className="space-y-2">
+      </div> : <fieldset className="min-w-0 space-y-2">
         <legend className="mb-3 font-medium">{t("Leistungen auswählen", "Select services")}</legend>
         {[...groups].map(([name, group]) => <details key={name ?? ''} open className="rounded-lg border border-border px-3 py-2">
-          <summary className="cursor-pointer font-medium">{name ?? 'Weitere Leistungen'}</summary>
+          <summary className="min-h-11 cursor-pointer py-2 font-medium [overflow-wrap:anywhere]">{name ?? 'Weitere Leistungen'}</summary>
           <div className="mt-2 space-y-3">{group.map((service) => {
           const selected = items.find((item) => item.serviceId === service.id);
-          return <div key={service.id} className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={!!selected} disabled={!selected && items.length >= 12}
+          return <div key={service.id} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <label className="flex min-h-11 min-w-0 items-center gap-2 [overflow-wrap:anywhere]">
+              <input type="checkbox" className="size-4 shrink-0" checked={!!selected} disabled={!selected && items.length >= 12}
                 onChange={() => setItems(selected ? items.filter(({ serviceId }) => serviceId !== service.id) : [...items, { serviceId: service.id }])} />
               {service.name}
             </label>
             <span className="text-sm text-muted-foreground">{formatCents(service.priceCents)} · {service.durationMinutes} Min.</span>
-            {service.description && <span className="w-full text-sm text-muted-foreground">{service.description}</span>}
+            {service.description && <span className="w-full text-sm text-muted-foreground [overflow-wrap:anywhere]">{service.description}</span>}
             {selected && !!service.variants?.length && (
-              <select className="rounded-lg border border-border bg-background p-2" aria-label={`Variante für ${service.name}`}
+              <select className="w-full min-w-0 max-w-full rounded-lg border border-border bg-background p-2 sm:w-auto" aria-label={`Variante für ${service.name}`}
                 value={selected.variantId ?? ''} onChange={(e) => setItems(items.map((item) => item.serviceId === service.id
                   ? { serviceId: item.serviceId, variantId: e.target.value || undefined } : item))}>
                 <option value="">{t("Standard", "Standard")}</option>
@@ -87,13 +87,13 @@ function SlotPicker({ slots, zone, selected, onChange }: { slots: Slot[]; zone: 
   const times = slots.map((slot) => format.format(new Date(slot.startsAt)));
   return <Field id={id} label={t("Verfügbare Termine", "Available times")}>
     <Select value={selected} onValueChange={onChange}>
-      <SelectTrigger id={id} className="market-slot w-full"><SelectValue placeholder={t("Termin auswählen", "Choose a time")} /></SelectTrigger>
-      <SelectContent style={{ maxHeight: 'min(18rem, var(--radix-select-content-available-height))' }}>
+      <SelectTrigger id={id} className="market-slot h-11 min-w-0 w-full"><SelectValue placeholder={t("Termin auswählen", "Choose a time")} /></SelectTrigger>
+      <SelectContent collisionPadding={12} className="max-w-[var(--radix-select-content-available-width)]" style={{ maxHeight: 'min(18rem, var(--radix-select-content-available-height))' }}>
       {slots.map((slot, index) => {
         const sameClock = slots.filter((entry, other) => other !== index && times[other] === times[index]);
         const folded = sameClock.some((entry) => entry.startsAt !== slot.startsAt);
         const needsStaff = sameClock.some((entry) => entry.startsAt === slot.startsAt);
-        return <SelectItem key={slotKey(slot)} value={slotKey(slot)} data-slot-key={slotKey(slot)}>
+        return <SelectItem key={slotKey(slot)} value={slotKey(slot)} className="min-h-11 whitespace-normal [overflow-wrap:anywhere] sm:min-h-8" data-slot-key={slotKey(slot)}>
           {folded ? offset.format(new Date(slot.startsAt)) : times[index]}
           {needsStaff ? ` · ${slot.mixed ? 'Mehrere Fachkräfte' : slot.employeeName}` : ''}
         </SelectItem>;
@@ -124,15 +124,15 @@ function AvailableDays({ endpoint, items, bundleId, date, busy, chooseDate }: {
       : availableDates.data?.some((entry) => entry.available) ? t("Verfügbare Tage wurden geladen.", "Available dates loaded.")
         : t("In dieser Woche sind keine Tage verfügbar.", "No dates are available this week.");
   return <section aria-label={t("Kalender verfügbarer Tage", "Calendar of available dates")} className="space-y-2">
-      <button type="button" className="text-sm underline" onClick={showNextDays}>{t("nächsten 7 Tage", "Next 7 days")}</button>
+      <button type="button" className="min-h-11 text-sm underline" onClick={showNextDays}>{t("nächsten 7 Tage", "Next 7 days")}</button>
       <p role="status" aria-atomic="true" className="text-sm">
         {t("Sieben Tage ab", "Seven days starting")} {spokenDate.format(new Date(weekStart))}. {calendarStatus}
       </p>
       {availableDates.isError && <button type="button" className="underline" onClick={() => availableDates.refetch()}>{t("Kalender erneut laden", "Reload calendar")}</button>}
-      <div className="flex flex-wrap gap-2">{availableDates.data?.map((entry) => (
+      <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">{availableDates.data?.map((entry) => (
         <button key={entry.date} type="button" disabled={!entry.available} aria-disabled={busy || undefined}
           aria-label={spokenDate.format(new Date(entry.date))}
-          aria-pressed={date === entry.date} className="market-day rounded-md border border-border px-2 py-1 text-sm disabled:opacity-50 aria-disabled:opacity-50"
+          aria-pressed={date === entry.date} className="market-day min-h-11 min-w-0 rounded-md border border-border px-2 py-1 text-sm disabled:opacity-50 aria-disabled:opacity-50"
           onClick={() => {
             if (busy) return;
             chooseDate(entry.date);
@@ -232,7 +232,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
       {t('Verbleibendes Gutscheinguthaben', 'Remaining voucher balance')} · {formatCents(confirm.data.bundleCheckout.voucher.remainingGiftCents, language)}
     </p>}
   </div>;
-  return <div className="market-booking-grid mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+  return <div className="market-booking-grid mt-5 grid min-w-0 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
     <div className="min-w-0 space-y-4">
       <AvailableDays endpoint={`${base}/available-dates`} items={bundle ? undefined : items} bundleId={bundle?.id} date={date}
         busy={search.isPending || confirm.isPending || waitlist.isPending} chooseDate={chooseDate} />
@@ -287,11 +287,11 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
                 {' '}{formatCents(noShowFeeCents, language)}{' '}{t('bei Nichterscheinen.', 'for missing this appointment.')}</span>
             </label>}
             <label className="flex items-start gap-2">
-              <input type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
+              <input type="checkbox" className="mt-1 size-4 shrink-0" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
               <span>{t("Ich akzeptiere die Stornierungsbedingungen. Frist:", "I accept the cancellation terms. Notice:")} {result.policy.noticeHours} {t("Stunden.", "hours.")}
-                {t("Online-Umbuchung: bis", "Online rescheduling: up to")} {Math.max(result.policy.noticeHours, result.policy.rescheduleNoticeHours ?? 0)} {t("Stunden vor Terminbeginn.", "hours before the appointment.")}
-                {t("Späte Stornierung:", "Late cancellation:")} {feeLabel(result.policy.lateFeeType, result.policy.lateFeeValue, slot ? total : undefined)}.
-                {t("Nichterscheinen:", "No-show:")} {feeLabel(result.policy.noShowFeeType, result.policy.noShowFeeValue, slot ? total : undefined)}.
+                {' '}{t("Online-Umbuchung: bis", "Online rescheduling: up to")} {Math.max(result.policy.noticeHours, result.policy.rescheduleNoticeHours ?? 0)} {t("Stunden vor Terminbeginn.", "hours before the appointment.")}
+                {result.policy.lateFeeValue > 0 && <> {t("Späte Stornierung:", "Late cancellation:")} {feeLabel(result.policy.lateFeeType, result.policy.lateFeeValue, slot ? total : undefined)}.</>}
+                {result.policy.noShowFeeValue > 0 && <> {t("Nichterscheinen:", "No-show:")} {feeLabel(result.policy.noShowFeeType, result.policy.noShowFeeValue, slot ? total : undefined)}.</>}
                 {result.policy.exceptions && ` ${result.policy.exceptions}`}</span>
             </label>
           </>}
@@ -299,7 +299,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
       <FormStatus error={search.error || confirm.error || waitlist.error ? errorText(search.error ?? confirm.error ?? waitlist.error) : null} />
     </div>
     <div className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-      <section aria-label={t("Warenkorb", "Cart")} className="market-detail-card space-y-3 rounded-2xl p-5">
+      <section aria-label={t("Warenkorb", "Cart")} className="market-detail-card min-w-0 space-y-3 rounded-2xl p-4 [overflow-wrap:anywhere] sm:p-5">
         <p className="font-medium">{lines.length === 1 ? t('1 ausgewählte Leistung', '1 selected service') : t(`${lines.length} ausgewählte Leistungen`, `${lines.length} selected services`)}</p>
         <ul className="space-y-1 text-sm">{lines.map((line, index) =>
           <li key={index}>{[line.name, line.variantName, automatic && !slot?.mixed ? undefined : line.professionalName, `${line.durationMinutes} Min.`, (bundle ? undefined : formatCents(line.priceCents, language))].filter(Boolean).join(' · ')}</li>)}</ul>
@@ -456,7 +456,7 @@ function PaymentHistoryPanel({ booking }: { booking: Booking }) {
     {!!history.data?.packageCoveredCents && <p>Mit einem Paket bezahlt · {formatCents(history.data.packageCoveredCents, language)}</p>}
     {history.data?.payments.length === 0 && !history.data.packageCoveredCents && !history.data.payment && <p>Keine Zahlungen erfasst.</p>}
     {!!history.data?.payments.length && <ul className="space-y-1">{history.data.payments.map((payment) => <li key={payment.id}>
-      <p>{payment.kind === 'deposit' ? 'Anzahlung' : 'Restzahlung'} · {formatCents(payment.amountCents, language)} ·
+      <p>{t('Zahlung', 'Payment')} · {formatCents(payment.amountCents, language)} ·
         {payment.method === 'cash' ? ' Bar' : payment.method === 'external_card' ? ' Kartenzahlung' : ' Simulierte Kartenzahlung'} · {appointmentLabel(payment.createdAt, booking.timezone, language)}</p>
       {payment.discountCents > 0 && <p>Rabatt {formatCents(payment.discountCents, language)}</p>}
       {history.data?.refunds.filter(({ paymentId }) => paymentId === payment.id).map((refund) => <p key={refund.id}>

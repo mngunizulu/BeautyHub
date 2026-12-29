@@ -95,8 +95,8 @@ bookingRouter.post("/businesses/:slug/availability", async (req, res) => {
       quote, slots: shownSlots, cardRequired: location.cardRequired, stripeCustomerCards: customerCardSetupEnabled(),
       ...(bundle ? { bundle: { id: bundle.id, name: bundle.name, priceCents: bundle.priceCents, version: bundle.version } } : {}),
       professionalChoice: { individual: location.allowProfessionalChoice, any: location.allowAnyProfessional }, policy: policy ? {
-      version: policy.version, noticeHours: policy.noticeHours, rescheduleNoticeHours: policy.rescheduleNoticeHours, lateFeeType: policy.lateFeeType, lateFeeValue: policy.lateFeeValue,
-      noShowFeeType: policy.noShowFeeType, noShowFeeValue: policy.noShowFeeValue, exceptions: policy.exceptions,
+      version: policy.version, noticeHours: policy.noticeHours, rescheduleNoticeHours: policy.rescheduleNoticeHours, lateFeeType: policy.lateFeeType, lateFeeValue: location.cardRequired === false ? 0 : policy.lateFeeValue,
+      noShowFeeType: policy.noShowFeeType, noShowFeeValue: location.cardRequired === false ? 0 : policy.noShowFeeValue, exceptions: policy.exceptions,
     } : null };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   res.set("Cache-Control", "no-store").json(result);
@@ -204,7 +204,7 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
         noShowAuthorization: stripeCards && cardRequired && fee > 0 ? { amountCents: fee, acceptedAt: now.toISOString(), version: noShowAuthorizationVersion } : null,
         locationId: location.id, employeeId: slot.employeeId, idempotencyKey: data.idempotencyKey, requestHash,
         startsAt: data.startsAt, endsAt, items: quote.items, appointmentNote: data.appointmentNote || null, priceCents, bundleCheckout, durationMinutes: quote.durationMinutes,
-        policyVersion: policy.version, policyNoticeHours: policy.noticeHours, policySnapshot: policy,
+        policyVersion: policy.version, policyNoticeHours: policy.noticeHours, policySnapshot: location.cardRequired === false ? { ...policy, lateFeeValue: 0, noShowFeeValue: 0 } : policy,
       }, resourceIds);
       if (method?.scope) await tx.update(paymentReferences).set({ status: "consumed" }).where(eq(paymentReferences.id, method.id));
       return { created: true, value: bookingView(created) };

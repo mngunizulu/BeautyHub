@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import { auditEvents, customerBookingBlocks, db, locations, organizations, reservations, users } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
@@ -42,6 +42,17 @@ customerBookingBlocksRouter.get(path, async (req, res) => {
       .where(eq(locations.organizationId, organizationId)).orderBy(asc(users.displayName)),
   ]);
   res.json({ blocks, customers });
+});
+
+customerBookingBlocksRouter.get(path + "/:userId/stats", async (req, res) => {
+  const userId = uuid(req.params.userId);
+  const [stats] = await db.select({ bookings: count(),
+    cancellations: count(sql`case when ${reservations.status} = 'cancelled' and ${reservations.statusOrigin} = 'customer' then 1 end`),
+    noShows: count(sql`case when ${reservations.status} = 'no_show' then 1 end`),
+  }).from(reservations).innerJoin(locations, eq(reservations.locationId, locations.id))
+    .where(and(eq(reservations.userId, userId), eq(locations.organizationId, tenantId(req))));
+  if (!stats?.bookings) throw new HttpError(404, "Kundenkonto für diesen Betrieb nicht gefunden.");
+  res.set("Cache-Control", "no-store").json(stats);
 });
 
 customerBookingBlocksRouter.put(path + "/:userId", async (req, res) => {

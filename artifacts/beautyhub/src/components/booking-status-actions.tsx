@@ -25,7 +25,7 @@ export function BookingStatusActions({ booking, path, owner = false }: { booking
   const ended = Date.parse(booking.endsAt) <= Date.now();
   const started = Date.parse(booking.startsAt) <= Date.now();
   return <>
-    <div className="flex flex-wrap gap-3 text-sm">
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm [&>button]:min-h-11">
       {booking.status === 'confirmed' && <>
         {ended && <button type="button" className="inline-flex items-center gap-1 underline" onClick={() => choose('completed')}>
           <Check size={16} aria-hidden />{title.completed}
@@ -40,7 +40,8 @@ export function BookingStatusActions({ booking, path, owner = false }: { booking
       {booking.status === 'no_show' && owner && ended && <button type="button" className="underline" onClick={() => choose('correct')}>{title.correct}</button>}
     </div>
     <AlertDialog open={!!action} onOpenChange={(open) => { if (!open && !change.isPending) setAction(undefined); }}>
-      <AlertDialogContent>
+      <AlertDialogContent className="overflow-y-auto rounded-xl [overflow-wrap:anywhere]"
+        style={{ width: 'min(calc(100vw - 2rem), 32rem)', maxHeight: 'calc(100dvh - 2rem)' }}>
         <AlertDialogHeader>
           <AlertDialogTitle>{action ? title[action] : 'Terminstatus ändern'}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -53,7 +54,7 @@ export function BookingStatusActions({ booking, path, owner = false }: { booking
         {action === 'completed' && <p>Der Termin wird als abgeschlossen erfasst. Der Zahlungsstatus wird separat geführt.</p>}
         {action === 'correct' && <p>Der Termin wird als abgeschlossen erfasst. Bereits verbuchte Zahlungen oder Gutscheine müssen separat geprüft werden.</p>}
         <FormStatus error={change.error ? errorText(change.error) : null} />
-        <AlertDialogFooter>
+        <AlertDialogFooter className="gap-2 [&>button]:min-h-11">
           <AlertDialogCancel disabled={change.isPending}>Abbrechen</AlertDialogCancel>
           <AlertDialogAction disabled={change.isPending} onClick={(event) => {
             event.preventDefault();

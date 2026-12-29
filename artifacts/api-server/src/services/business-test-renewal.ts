@@ -1,3 +1,4 @@
+import { archiveSubscriptionInvoice } from "./subscription-invoices";
 import { nextBillingMonth } from "./billing-schedule";
 import { and, eq, inArray, isNotNull, isNull, lte, ne, or } from "drizzle-orm";
 import { businessApplications, businessApplicationPayments, businessTestRenewals, businessClosures, db, organizations, saasChanges, saasSubscriptions } from "@workspace/db";
@@ -119,16 +120,21 @@ export async function reconcileTestRenewal(intent: TestPaymentIntent, now = new 
       const [current] = await tx.select().from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, job.organizationId));
       const [initial] = await tx.select({ createdAt: saasChanges.createdAt }).from(saasChanges)
         .where(and(eq(saasChanges.organizationId, job.organizationId), eq(saasChanges.requestId, payment.id)));
+      const scheduledEnd = payment.firstDueAt ? nextBillingMonth(job.dueAt, payment.firstDueAt)
+        : nextMonth(job.dueAt, initial?.createdAt ?? job.dueAt);
+      let invoiceEnd = scheduledEnd;
       if (current && initial && current.state === "active" && !current.cancelAtPeriodEnd && !current.pendingPlanCode &&
           current.planCode === payment.planCode && +current.periodEndsAt === +job.dueAt) {
-        const scheduled = nextMonth(job.dueAt, initial.createdAt);
-        const next = payment.firstDueAt ? nextBillingMonth(job.dueAt, payment.firstDueAt) : scheduled;
-        const periodEndsAt = next > now ? next : payment.firstDueAt ? nextBillingMonth(now, payment.firstDueAt) : nextMonth(now, initial.createdAt);
+        const periodEndsAt = scheduledEnd > now ? scheduledEnd : payment.firstDueAt ? nextBillingMonth(now, payment.firstDueAt) : nextMonth(now, initial.createdAt);
+        invoiceEnd = periodEndsAt;
         await tx.update(saasSubscriptions).set({ periodEndsAt }).where(eq(saasSubscriptions.organizationId, job.organizationId));
         await tx.insert(saasChanges).values({ organizationId: job.organizationId, requestId: job.id,
           action: "activate", planCode: current.planCode, amountCents: job.amountCents, periodEndsAt });
         status = "paid";
       }
+      await archiveSubscriptionInvoice(tx, { id: job.id, organizationId: job.organizationId, applicationId: payment.applicationId,
+        paymentIntentId: intent.id, amountCents: job.amountCents, planCode: payment.planCode, issuedAt: now,
+        periodStartsAt: job.dueAt, periodEndsAt: invoiceEnd });
     }
     await tx.update(renewals).set({ status, providerIntentId: intent.id, nextCheckAt: new Date(+now + 60000) }).where(eq(renewals.id, job.id));
     return true;

@@ -3,7 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { confirmsBuilding, geocodeAddress, geocodeInput, suggestAddresses, suggestionInput } from "../services/geocoding";
 import { Router, type IRouter } from "express";
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import {
   db, businessApplications, businessApplicationPayments, saasSubscriptions, saasChanges, organizations, memberships, categories, organizationCategories, locations, openingHours, employees, services, cancellationPolicies, auditEvents,
 } from "@workspace/db";
@@ -78,7 +78,7 @@ router.get("/organizations/:organizationId/address-suggestions", allowRoles("own
     res.json(await suggestAddresses(uuid(req.params.organizationId), input(suggestionInput, req.query)));
   });
 const bookingCardPath = "/organizations/:organizationId/booking-card";
-router.get(bookingCardPath, allowRoles("owner"), async (req, res) => {
+router.get(bookingCardPath, allowRoles("owner", "manager"), async (req, res) => {
   const [business] = await db.select({ required: organizations.bookingCardRequired }).from(organizations)
     .where(eq(organizations.id, uuid(req.params.organizationId)));
   res.json({ required: business?.required ?? null });
@@ -90,6 +90,14 @@ router.put(bookingCardPath, allowRoles("owner"), async (req, res) => {
     const [prior] = await tx.select({ required: organizations.bookingCardRequired }).from(organizations)
       .where(eq(organizations.id, organizationId)).for("update");
     if (prior?.required === required) return;
+    if (!required || prior?.required === false) {
+      const [latest] = await tx.select().from(cancellationPolicies).where(eq(cancellationPolicies.organizationId, organizationId))
+        .orderBy(desc(cancellationPolicies.version)).limit(1);
+      if (latest && (latest.lateFeeValue || latest.noShowFeeValue)) {
+        const { id: _id, createdAt: _createdAt, ...policy } = latest;
+        await tx.insert(cancellationPolicies).values({ ...policy, version: latest.version + 1, lateFeeValue: 0, noShowFeeValue: 0 });
+      }
+    }
     await tx.update(organizations).set({ bookingCardRequired: required }).where(eq(organizations.id, organizationId));
     await tx.insert(auditEvents).values({ organizationId, actorId: req.identity!.id,
       targetId: organizationId, action: required ? "booking.card_required" : "booking.card_optional" });

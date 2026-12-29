@@ -1,3 +1,4 @@
+import { SubscriptionInvoiceArchive } from '@/components/subscription-invoice-archive';
 import { OperationsErasure } from '@/components/account-erasure';
 import { OperationsTariffs } from '@/components/operations-tariffs';
 import { BrandLogo } from '@/components/brand-logo';
@@ -79,7 +80,7 @@ function Dashboard({ staff }: { staff: Staff }) {
       {tab === 'applications' && canReview && <ApplicationQueue internal />}
       {tab === 'tariffs' && canExport && <OperationsTariffs isOwner={staff.isOwner} />}
       {tab === 'support' && canSupport && <SupportPage internalStaffId={staff.id} />}
-      {tab === 'businesses' && (canReview || canExport) && <OperationsBusinesses canGrant={canReview} canExport={canExport} />}
+      {tab === 'businesses' && (canReview || canExport) && <><OperationsBusinesses canGrant={canReview} canExport={canExport} />{canExport && <SubscriptionInvoiceArchive />}</>}
       {staff.isOwner && (tab === 'team' ? <Team /> : tab === 'audit' && <AuditTrail />)}
     </>}
   </>;

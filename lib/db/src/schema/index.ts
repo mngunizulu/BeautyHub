@@ -52,3 +52,4 @@ export * from "./erasure";
 export * from "./customer-badges";
 
 export * from "./customer-clubs";
+export * from "./subscription-invoices";

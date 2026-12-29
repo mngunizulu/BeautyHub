@@ -7,6 +7,7 @@ export interface BookingEmail {
   text: string;
   html: string;
   calendar: string;
+  attachments?: { filename: string; content: string }[];
 }
 
 export const bookingNotifications = pgTable("booking_notifications", {

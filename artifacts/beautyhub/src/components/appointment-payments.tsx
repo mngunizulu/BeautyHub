@@ -40,15 +40,18 @@ export function AppointmentPayments({ booking, calendarPath, organizationId, del
     mutationFn: () => sendBookingData(path + '/package'),
     onSuccess: () => Promise.all([balance.refetch(), refreshDaily()]),
   });
-  return <details className="text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer underline">Zahlungen</summary>
-    {open && <div className="mt-2 space-y-2">
+  return <details className="min-w-0 rounded-lg border border-border px-3 text-sm" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary className="min-h-11 cursor-pointer py-3 font-semibold">Zahlungen</summary>
+    {open && <div className="min-w-0 space-y-3 pb-3">
       {balance.isPending && <p role="status">Zahlungen werden geladen \u2026</p>}
       {balance.isError && <button type="button" className="underline" onClick={() => balance.refetch()}>Zahlungen erneut laden</button>}
       {balance.data && <>
         {balance.data.payment && <BookingPaymentStatus payment={balance.data.payment} />}
-        <p>Erfasst {formatCents(balance.data.paidCents)}
-          {(deposit || booking.status === 'completed') && ' \u00b7 Offen ' + formatCents(outstanding)}
+        <dl className="grid grid-cols-2 gap-2 rounded-lg bg-muted p-2">
+          <div><dt>Erfasst</dt><dd className="font-semibold">{formatCents(balance.data.paidCents)}</dd></div>
+          {(deposit || booking.status === 'completed') && <div><dt>Offen</dt><dd className="font-semibold">{formatCents(outstanding)}</dd></div>}
+        </dl>
+        <p className="empty:hidden">
           {!!balance.data.packageCoveredCents && ' · Paket ' + formatCents(balance.data.packageCoveredCents)}
           {balance.data.discountCents > 0 && ' \u00b7 Rabatt ' + formatCents(balance.data.discountCents)}
           {balance.data.refundedCents > 0 && ' \u00b7 Erstattet ' + formatCents(balance.data.refundedCents)}
@@ -58,7 +61,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId, del
             refunds={balance.data.refunds.filter((refund) => refund.paymentId === entry.id)}
             path={path + '/' + entry.id} canRefund={!delegate && !deposit} canDownload={!delegate} refresh={() => Promise.all([balance.refetch(), refreshDaily()])} />)}
         </ul>}
-        {outstanding > 0 && (deposit || booking.status === 'completed') && <fieldset className="space-y-2" disabled={record.isPending || applyPackage.isPending}>
+        {outstanding > 0 && (deposit || booking.status === 'completed') && <fieldset className="min-w-0 space-y-3 [&>button]:min-h-11 max-sm:[&>button]:w-full" disabled={record.isPending || applyPackage.isPending}>
           {deposit && <Field id={fieldId + '-amount'} label="Zahlungsbetrag (EUR)">
             <input id={fieldId + '-amount'} inputMode="decimal" className={inputCls} value={amount}
               onChange={(event) => { setAmount(event.target.value); setKey(crypto.randomUUID()); }} />
@@ -75,7 +78,7 @@ export function AppointmentPayments({ booking, calendarPath, organizationId, del
             </Field>}
             <p>Zahlbetrag {formatCents(Math.max(0, cents))}</p>
           </>}
-          <label className="flex items-center gap-2">
+          <label className="flex min-h-11 items-center gap-2">
             <input type="checkbox" checked={method === 'external_card'} onChange={(event) => {
               setMethod(event.target.checked ? 'external_card' : 'cash');
               setKey(crypto.randomUUID());
@@ -117,14 +120,14 @@ function PaymentEntry({ entry, refunds, path, canRefund, canDownload, refresh }:
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   } });
-  return <li className="space-y-2 rounded-md border border-border p-2">
+  return <li className="min-w-0 space-y-2 rounded-md border [overflow-wrap:anywhere] border-border p-2">
     <p>{entry.kind === 'deposit' ? 'Anzahlung' : 'Restzahlung'} \u00b7 {methods[entry.method]} \u00b7 {formatCents(entry.amountCents)}</p>
     {entry.discountCents > 0 && <p>Rabatt {formatCents(entry.discountCents)} \u00b7 {entry.discountReason}</p>}
-    {canDownload && <button type="button" className="underline" disabled={receipt.isPending} onClick={() => receipt.mutate()}>Zahlungsnachweis herunterladen</button>}
+    {canDownload && <button type="button" className="min-h-11 text-left underline" disabled={receipt.isPending} onClick={() => receipt.mutate()}>Zahlungsnachweis herunterladen</button>}
     {refunds.length > 0 && <ul>{refunds.map((row) => <li key={row.id}>Erstattung {formatCents(row.amountCents)} \u00b7 {row.reason}</li>)}</ul>}
     {canRefund && available > 0 && <details>
-      <summary className="cursor-pointer underline">Erstattung erfassen</summary>
-      <fieldset className="mt-2 space-y-2" disabled={refund.isPending}>
+      <summary className="min-h-11 cursor-pointer py-3 underline">Erstattung erfassen</summary>
+      <fieldset className="mt-2 min-w-0 space-y-2 [&>button]:min-h-11 max-sm:[&>button]:w-full" disabled={refund.isPending}>
         <Field id={fieldId + '-amount'} label="Erstattung (EUR)">
           <input id={fieldId + '-amount'} className={inputCls} inputMode="decimal" value={amount}
             onChange={(event) => { setAmount(event.target.value); setKey(crypto.randomUUID()); }} />
