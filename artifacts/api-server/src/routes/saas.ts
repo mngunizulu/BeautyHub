@@ -1,12 +1,13 @@
+import { invoiceNumber } from "../services/subscription-invoices";
 import { demoDuration } from "../services/demo-access";
 import { beginEmailCheckout, emailBillingView, quotaSessionId, refreshEmailCheckout, resumeEmailCheckout } from "../services/email-quota-payments";
 import { emailQuotaView } from "../services/email-quota";
 import { publishedTariffs, tariffCodes } from "../services/tariff-catalog";
 import { Router, type IRouter } from "express";
 import { rateLimit } from "express-rate-limit";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db, locations, organizations, saasChanges, saasPlans, saasSubscriptions } from "@workspace/db";
+import { db, locations, organizations, saasChanges, saasPlans, saasSubscriptions, subscriptionInvoices } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
@@ -64,6 +65,29 @@ saasRouter.post(emailBilling + "/complete", emailBillingLimit, async (req, res) 
   res.set("Cache-Control", "no-store").json({ status: await refreshEmailCheckout(sessionId, tenantId(req)) });
 });
 saasRouter.use(business, requireAuthentication, requireOrganization, allowRoles("owner"));
+saasRouter.get(business + "/invoices", async (req, res) => {
+  const { offset } = input(z.strictObject({ offset: z.coerce.number().int().min(0).max(10000).default(0) }), req.query);
+  const rows = await db.select({ id: subscriptionInvoices.id, sequence: subscriptionInvoices.sequence,
+    issuedAt: subscriptionInvoices.issuedAt, amountCents: subscriptionInvoices.amountCents,
+    periodStartsAt: subscriptionInvoices.periodStartsAt, periodEndsAt: subscriptionInvoices.periodEndsAt,
+    format: subscriptionInvoices.format, canDownload: isNotNull(subscriptionInvoices.content) })
+    .from(subscriptionInvoices).where(eq(subscriptionInvoices.organizationId, tenantId(req)))
+    .orderBy(desc(subscriptionInvoices.issuedAt), desc(subscriptionInvoices.sequence)).limit(21).offset(offset);
+  res.set("Cache-Control", "private, no-store").json({
+    invoices: rows.slice(0, 20).map(({ sequence, ...invoice }) => ({ ...invoice, number: invoiceNumber(sequence) })),
+    hasMore: rows.length > 20,
+  });
+});
+
+saasRouter.get(business + "/invoices/:invoiceId", async (req, res) => {
+  const [invoice] = await db.select({ sequence: subscriptionInvoices.sequence, content: subscriptionInvoices.content })
+    .from(subscriptionInvoices).where(and(eq(subscriptionInvoices.id, uuid(req.params.invoiceId)),
+      eq(subscriptionInvoices.organizationId, tenantId(req))));
+  if (!invoice?.content) throw new HttpError(404, "Abo-Rechnung nicht gefunden.");
+  res.set("Cache-Control", "private, no-store").attachment("Bookity-" + invoiceNumber(invoice.sequence) + ".pdf")
+    .type("application/pdf").send(invoice.content);
+});
+
 saasRouter.get(business, async (req, res) => {
   const organizationId = tenantId(req);
   const view = await db.transaction(async (tx) => {

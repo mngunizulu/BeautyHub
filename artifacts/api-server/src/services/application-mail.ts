@@ -18,8 +18,16 @@ const templates = {
 
 export function renderApplicationMail(action: ApplicationMailAction, language: keyof typeof templates, business: string, note?: string, link?: string) {
   const [title, description] = templates[language][action];
-  const text = [business, description, note, link].filter(Boolean).join("\n\n");
-  const escaped = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  return { subject: "Bookity · " + title, text, html: "<p>" + escaped.replaceAll("\n", "<br>") + "</p>" };
+  const body = [business, description, note].filter(Boolean).join("\n\n");
+  const text = link ? body + "\n\n" + link : body;
+  const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  const url = link && URL.canParse(link) ? new URL(link) : undefined;
+  const clickable = url && (url.protocol === "https:" ||
+    url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname));
+  const html = clickable
+    ? "<p>" + escape(body).replaceAll("\n", "<br>") + '</p><p><a href="' + escape(url.href) + '">' +
+      (language === "de" ? "Vollantrag öffnen" : "Open full application") + "</a></p>"
+    : "<p>" + escape(text).replaceAll("\n", "<br>") + "</p>";
+  return { subject: "Bookity · " + title, text, html };
 }
-

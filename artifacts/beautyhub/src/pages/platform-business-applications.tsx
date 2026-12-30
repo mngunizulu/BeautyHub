@@ -161,9 +161,10 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
           <p className="whitespace-pre-wrap">{preview.data.text}</p>
         </div>}
       </>}
-      <PrimaryButton pending={change.isPending} disabled={!action || internal && !preview.data} testId="apply-business-application-action">{action === 'invite' ? 'Einladungslink erstellen' : 'Aktion bestätigen'}</PrimaryButton>
+      <PrimaryButton pending={change.isPending} disabled={!action || internal && !preview.data} testId="apply-business-application-action">{action === 'invite' ? internal ? 'Einladung per E-Mail senden' : 'Einladungslink erstellen' : 'Aktion bestätigen'}</PrimaryButton>
     </form>}
     <FormStatus error={change.error ? errorText(change.error) : undefined} />
+    {internal && change.data?.delivery === 'sent' && !invitation && <p role="status">E-Mail an den Versanddienst übergeben.</p>}
     {internal && change.data?.delivery === 'manual' && !invitation && <p role="status">Aktion gespeichert. Es wurde keine E-Mail versendet.</p>}
     {invitation && <div className="mt-3 space-y-2" role="status">
       <p>{change.data?.delivery === 'sent' ? 'Einladung per E-Mail versendet.' : change.data?.delivery === 'failed' ? 'E-Mail konnte nicht verarbeitet werden. Link manuell weitergeben.' : 'Link kopieren und nur an die eingeladene Adresse weitergeben.'}</p>

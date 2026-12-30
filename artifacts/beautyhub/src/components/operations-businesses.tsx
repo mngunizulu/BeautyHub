@@ -121,7 +121,7 @@ export function OperationsBusinesses({ canGrant, canExport }: { canGrant: boolea
           {row.daysOverdue !== null && row.daysOverdue > 0 && ' · ' + row.daysOverdue + ' Tage überfällig'}
         </p>
         {canExport && <div className="flex flex-wrap gap-3">
-          <button type="button" className="underline" onClick={() => { invoice.reset(); setInvoiceBusiness(row.id); }}>Rechnung erfassen</button>
+          <button type="button" className="underline" onClick={() => { invoice.reset(); setInvoiceBusiness(row.id); }}>Externe Forderung erfassen</button>
           {row.invoiceId && <button type="button" className="underline" disabled={settle.isPending} onClick={() => {
             if (row.invoiceId && window.confirm('Zahlung für Rechnung ' + row.invoiceReference + ' bestätigen?')) {
               settle.mutate({ id: row.id, invoiceId: row.invoiceId });

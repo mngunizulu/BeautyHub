@@ -10,7 +10,7 @@ export const supportCases = pgTable("support_cases", {
   state: text("state", { enum: ["open", "resolved"] }).notNull().default("open"),
   assignedStaffId: uuid("assigned_staff_id").references(() => platformStaff.id),
   revision: integer("revision").notNull().default(0),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  customerReadAt: timestamp("customer_read_at", { withTimezone: true }),  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index("support_case_customer").on(t.customerId, t.updatedAt),
   index("support_case_assignment_idx").on(t.assignedStaffId, t.state, t.updatedAt),

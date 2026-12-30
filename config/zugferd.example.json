@@ -1,0 +1,30 @@
+{
+  "seller": {
+    "name": "Asart GmbH",
+    "address": {
+      "street": "Schwanhildenstr. 36",
+      "postalCode": "45141",
+      "city": "Essen",
+      "country": "DE"
+    },
+    "vatId": "",
+    "taxNumber": "",
+    "registerCourt": "",
+    "registerNumber": ""
+  },
+  "tax": {
+    "priceBasis": "",
+    "domesticTreatment": "",
+    "domesticRatePercent": null,
+    "domesticTaxNote": "",
+    "customerMarkets": ""
+  },
+  "numbering": {
+    "prefix": "",
+    "nextNumber": null
+  },
+  "email": {
+    "fromAddress": "",
+    "replyToAddress": ""
+  }
+}

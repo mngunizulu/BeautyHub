@@ -59,3 +59,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Confirmed invoice configuration stays local.
+/config/zugferd.local.json

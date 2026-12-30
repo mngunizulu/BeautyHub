@@ -1,3 +1,4 @@
+import { renderSandboxZugferd, sandboxZugferdEnabled } from "./subscription-zugferd";
 import { and, asc, eq, lte } from "drizzle-orm";
 import { businessApplications, db, subscriptionInvoices, users } from "@workspace/db";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
@@ -44,9 +45,29 @@ export async function archiveSubscriptionInvoice(tx: BookingTransaction, receipt
   const customerName = business.details?.legalName || business.name;
   const recipient = business.verified ? business.email : null;
   const { applicationId: _applicationId, planCode, periodStartsAt, periodEndsAt, ...fields } = receipt;
-  const [record] = await tx.insert(subscriptionInvoices).values({ ...fields, customerName, recipient,
+  const zugferd = sandboxZugferdEnabled();
+  const [record] = await tx.insert(subscriptionInvoices).values({ ...fields, customerName, recipient, periodStartsAt, periodEndsAt, format: zugferd ? "zugferd-test" : "test-pdf",
     state: recipient ? "queued" : "review" }).onConflictDoNothing().returning({ sequence: subscriptionInvoices.sequence });
   if (!record) return;
+  if (zugferd) {
+    try {
+      if (business.details?.billingAddress?.trim()) throw new Error("Structured billing address required");
+      const content = await renderSandboxZugferd({
+        number: invoiceNumber(record.sequence), plan: planLabels[planCode], amountCents: receipt.amountCents,
+        issuedAt: receipt.issuedAt, periodStartsAt, periodEndsAt,
+        buyer: {
+          name: customerName,
+          street: [business.details?.street, business.details?.houseNumber].filter(Boolean).join(" "),
+          city: business.details?.city ?? "",
+          postalCode: business.details?.postalCode ?? "",
+        },
+      });
+      await tx.update(subscriptionInvoices).set({ content }).where(eq(subscriptionInvoices.id, receipt.id));
+    } catch {
+      await tx.update(subscriptionInvoices).set({ state: "review" }).where(eq(subscriptionInvoices.id, receipt.id));
+    }
+    return;
+  }
   const address = business.details?.billingAddress || [
     [business.details?.street ?? business.initial.street, business.details?.houseNumber ?? business.initial.houseNumber].filter(Boolean).join(" "),
     [business.details?.postalCode ?? business.initial.postalCode, business.details?.city ?? business.city].filter(Boolean).join(" "),
@@ -65,10 +86,11 @@ export async function archiveSubscriptionInvoice(tx: BookingTransaction, receipt
   await tx.update(subscriptionInvoices).set({ content }).where(eq(subscriptionInvoices.id, receipt.id));
 }
 
-export async function deliverNextSubscriptionInvoice(provider: BookingEmailProvider, now = new Date()) {
+export async function deliverNextSubscriptionInvoice(provider: BookingEmailProvider, now = new Date(), allowSandboxZugferd = false) {
   return db.transaction(async (tx) => {
     const [invoice] = await tx.select().from(subscriptionInvoices)
-      .where(and(eq(subscriptionInvoices.state, "queued"), lte(subscriptionInvoices.nextAttemptAt, now)))
+      .where(and(eq(subscriptionInvoices.state, "queued"), lte(subscriptionInvoices.nextAttemptAt, now),
+        allowSandboxZugferd && sandboxZugferdEnabled() ? undefined : eq(subscriptionInvoices.format, "test-pdf")))
       .orderBy(asc(subscriptionInvoices.nextAttemptAt), asc(subscriptionInvoices.sequence)).limit(1).for("update", { skipLocked: true });
     if (!invoice) return false;
     const where = eq(subscriptionInvoices.id, invoice.id);
@@ -80,7 +102,9 @@ export async function deliverNextSubscriptionInvoice(provider: BookingEmailProvi
     try {
       await provider("bookity-subscription-invoice-" + invoice.id, {
         to: invoice.recipient, subject: "Bookity · Testrechnung " + number,
-        text: "Im Anhang findest du die Testrechnung zu deinem Bookity-Abo. Es wurde kein echtes Geld abgebucht.",
+        text: invoice.format === "zugferd-test"
+          ? "Im Anhang findest du die ZUGFeRD-Testrechnung zu deinem Bookity-Abo. Es wurde kein echtes Geld abgebucht."
+          : "Im Anhang findest du die Testrechnung zu deinem Bookity-Abo. Es wurde kein echtes Geld abgebucht.",
         html: "", calendar: "", attachments: [{ filename: "Bookity-" + number + ".pdf", content: invoice.content.toString("base64") }],
       });
     } catch {

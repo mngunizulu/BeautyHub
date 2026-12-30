@@ -1,3 +1,4 @@
+import { siteStatisticsRouter } from "./site-statistics";
 import { clubPassRouter } from "./club-passes";
 import { customerClubsRouter } from "./customer-clubs";
 import { customerPublicProfileRouter } from "./customer-public-profile";
@@ -69,6 +70,7 @@ router.use(reviewsRouter);
 router.use(accountMigrationPreviewRouter);
 router.use(companyTrialPreviewRouter);
 router.use(foundationRouter);
+router.use(siteStatisticsRouter);
 router.use(publicBusinessIntakeRouter);
 router.use(businessApplicationsRouter);
 router.use(applicationPaymentsRouter);

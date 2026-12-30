@@ -4,7 +4,7 @@ import { tariffCodes } from "../services/tariff-catalog";
 import { platformBusinessAudit } from "@workspace/db";
 import { applicationMailActions, applicationTemplateVersion, renderApplicationMail } from "../services/application-mail";
 import { assertCompanyTrialAvailable } from "../services/company-trials";
-import { clerkBusinessInvitation } from "../services/business-enrollment";
+import { clerkBusinessInvitation, onboardingOrigin } from "../services/business-enrollment";
 import { stripeTestConfig } from "../services/stripe-test";
 import { createHash, randomBytes } from "node:crypto";
 import { clerkClient } from "@clerk/express";
@@ -200,7 +200,7 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
   if (staffId && (!mailAction || !requestId))
     throw new HttpError(400, "Für diese Aktion sind eine E-Mail-Vorlage und eine Vorgangs-ID erforderlich.");
   const mode = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE;
-  const capture = staffId && (mode === "capture" || mode === "resend-test") ? configuredBookingEmailProvider() : undefined;
+  const provider = staffId && ["capture", "resend", "http"].includes(mode ?? "") ? configuredBookingEmailProvider() : undefined;
   res.setHeader("Cache-Control", "no-store");
   let verified: { userId: string; email: string } | undefined;
   if (action === "approve") {
@@ -290,7 +290,7 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
       invitationHash: token ? digest(token) : null, invitationExpiresAt: token ? new Date(Date.now() + 72 * 3600000) : null }).where(eq(applications.id, id));
     if (staffId && requestId) {
       await tx.insert(events).values({ id: requestId, applicationId: id, platformStaffId: staffId, action,
-        fromStatus: row.status, toStatus: status, note, mailTemplate: template, mailDelivery: capture ? "pending" : "manual" });
+        fromStatus: row.status, toStatus: status, note, mailTemplate: template, mailDelivery: provider ? "pending" : "manual" });
       return { status, organizationId, eventId: requestId, token, contactEmail, businessName: row.businessName };
     }
     const eventId = await append(tx, id, actorId, action, row.status, status, note);
@@ -302,14 +302,14 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
     }
     const { token, contactEmail, businessName, eventId, status, organizationId } = result;
     const invitationPath = token ? "/betriebsantrag/vollantrag#" + token : undefined;
-    if (!capture) {
+    if (!provider) {
       res.json({ status, organizationId, eventId, invitationPath, delivery: "manual" });
       return;
     }
-    let delivery: "captured" | "failed" = "captured";
+    let delivery: "captured" | "sent" | "failed" = mode === "capture" ? "captured" : "sent";
     try {
-      const link = invitationPath ? new URL(invitationPath, process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL).href : undefined;
-      await capture(eventId, { to: contactEmail, calendar: "", ...renderApplicationMail(mailAction, mailLanguage, businessName, note, link) });
+      const link = invitationPath ? new URL(invitationPath, onboardingOrigin()).href : undefined;
+      await provider(eventId, { to: contactEmail, calendar: "", ...renderApplicationMail(mailAction, mailLanguage, businessName, note, link) });
     } catch { delivery = "failed"; }
     await db.update(events).set({ mailDelivery: delivery }).where(eq(events.id, eventId));
     res.json({ status, organizationId, eventId, invitationPath, delivery });
@@ -322,7 +322,7 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
   try {
     const provider = configuredBookingEmailProvider();
     if (provider && contactEmail) {
-      const url = new URL(invitationPath, process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL).href;
+      const url = new URL(invitationPath, onboardingOrigin()).href;
       await provider(outcome.eventId!, { to: contactEmail, calendar: "", subject: "Bookity · Einladung zum Betriebsantrag",
         text: "Melde dich mit der eingeladenen Adresse an und vervollständige den Antrag. Der Link gilt 72 Stunden.\n" + url,
         html: '<p>Vervollständige deinen Betriebsantrag innerhalb von 72 Stunden.</p><p><a href="' + url.replaceAll("&", "&amp;").replaceAll('"', "&quot;") + '">Vollantrag öffnen</a></p>' });

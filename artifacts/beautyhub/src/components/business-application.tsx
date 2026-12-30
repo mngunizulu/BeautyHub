@@ -143,9 +143,11 @@ export function FullBusinessApplication() {
     representative: form.data?.ownerName ?? '', postalCode: form.data?.postalCode ?? '', city: form.data?.city ?? '', street: form.data?.street ?? '', houseNumber: form.data?.houseNumber ?? '', phone: form.data?.phone ?? '' };
   return <main className="mx-auto max-w-3xl px-5 py-10"><Panel title={t('Betriebsantrag vervollständigen', 'Complete business application')}>
     {!token ? <p>{t('Bitte öffne den Einladungslink.', 'Open the invitation link to continue.')}</p>
-      : !isSignedIn ? <p><Link className="underline" href={'/sign-in?redirect_url=' + encodeURIComponent(destination)}>{t('Mit der eingeladenen E-Mail anmelden', 'Sign in with the invited email')}</Link>
-        {' · '}<button className="underline" disabled={register.isPending} onClick={() => register.mutate()}>{t('Geschäftskonto registrieren', 'Register business account')}</button>
-        {register.error && <span className="block" role="alert">{errorText(register.error)}</span>}</p>
+      : !isSignedIn ? <div className="space-y-3">
+        <PrimaryButton type="button" testId="register-invited-business" pending={register.isPending} onClick={() => register.mutate()}>{t('Geschäftskonto erstellen und Antrag vervollständigen', 'Create business account and complete application')}</PrimaryButton>
+        <p><Link className="underline" href={'/sign-in?redirect_url=' + encodeURIComponent(destination)}>{t('Ich habe bereits ein Geschäftskonto', 'I already have a business account')}</Link></p>
+        <FormStatus error={register.error ? errorText(register.error) : undefined} />
+      </div>
       : submit.data ? <p role="status">{t('Vollantrag eingereicht. Vorgangsnummer', 'Full application submitted. Reference')} <strong className="break-all">{submit.data.id}</strong><br />{submit.data.isDemo ? t('Dein kostenloser Demo-Antrag wird geprüft.', 'Your free demo application is under review.') :
         <Link className="underline" href={'/betriebsantrag/zahlung/' + submit.data.id}>{t('Tarif und Test-Zahlungsmethode', 'Plan and test payment method')}</Link>}</p>
       : form.data ? <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => {

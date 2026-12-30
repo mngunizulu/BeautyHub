@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  db, pool, accountErasureJobs, businessClosures, erasureFeedback, emailQuotaUsage, winbackDeliveries, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, subscriptionInvoices, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
+  db, pool, accountErasureJobs, businessClosures, erasureFeedback, emailQuotaUsage, winbackDeliveries, users, businessTestRenewals, companyTrialIdentities, companyTrialVerifications, ancillaryReceipts, businessApplications, businessApplicationPayments, platformBusinessAudit, platformInvoices, subscriptionInvoices, clubConnectAccounts, clubPassPayments, customerClubs, customerClubMemberships, organizations, memberships, locations, openingHours, services, categories, favorites, crmCustomers,
   employees, employeeServices, serviceVariants, cancellationPolicies, staffInvitations,
   auditEvents, platformSettings, platformSettingChanges, platformStaff, platformStaffAudit, saasChanges, supportCases, deletionRequestReviews, erasedTestIdentities, galleryPhotos, saasPlans, saasSubscriptions, customerPackages, packageUses, servicePackages, paymentReferences, serviceGroups, reservations, bookingResourceReservations, bookingStaffReservations, bookingReviewReports, bookingReviews, bookingNotifications, bookingEvents, bookingVoucherCredits, appointmentPayments, appointmentRefunds, retailSales, retailRefunds, posVouchers, loyaltyRedemptions, inventoryProducts, inventoryMovements, inventoryOrderReceipts, inventoryOrders, businessMarketingPreferences, marketingCampaigns, marketingCaptures, marketingCapturedRecipients, inventorySuppliers,
 } from "@workspace/db";
@@ -346,6 +346,9 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     const webhook = "/api/webhooks/stripe-test-applications";
     const secret = "whsec_beautyhub_fixture";
     const capture = await mkdtemp(join(tmpdir(), "beautyhub-intake-email-"));
+    const zugferd = process.env.BOOKITY_QA_ZUGFERD === "1";
+    vi.stubEnv("BEAUTYHUB_ZUGFERD_TEST_CONFIG_PATH", join(process.cwd(), "config", "zugferd.test.json"));
+    vi.stubEnv("BEAUTYHUB_ZUGFERD_TEST_INVOICES", zugferd ? "1" : "0");
     vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
     vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "http://localhost:18082");
     vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_CAPTURE_DIR", capture);
@@ -580,9 +583,10 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           expect(+extended!.periodEndsAt).toBeGreaterThan(+dueAt);
         }
       }
+      if (zugferd) expect(await deliverNextSubscriptionInvoice(captureBookingEmails(capture))).toBe(false);
       const [deliveryFailure, otherDelivery] = await Promise.all([
-        deliverNextSubscriptionInvoice(async () => { throw new Error("Temporary mail error"); }),
-        deliverNextSubscriptionInvoice(captureBookingEmails(capture)),
+        deliverNextSubscriptionInvoice(async () => { throw new Error("Temporary mail error"); }, new Date(), zugferd),
+        deliverNextSubscriptionInvoice(captureBookingEmails(capture), new Date(), zugferd),
       ]);
       expect(deliveryFailure && otherDelivery).toBe(true);
       const archive = await db.select().from(subscriptionInvoices)
@@ -590,12 +594,38 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(archive).toHaveLength(4);
       expect(archive.filter(({ attempts, state }) => attempts === 1 && state === "queued")).toHaveLength(1);
       const later = new Date(Date.now() + 5 * 60000);
-      for (let index = 0; index < 3; index++) expect(await deliverNextSubscriptionInvoice(captureBookingEmails(capture), later)).toBe(true);
-      expect(await deliverNextSubscriptionInvoice(captureBookingEmails(capture), later)).toBe(false);
+      for (let index = 0; index < 3; index++) expect(await deliverNextSubscriptionInvoice(captureBookingEmails(capture), later, zugferd)).toBe(true);
+      expect(await deliverNextSubscriptionInvoice(captureBookingEmails(capture), later, zugferd)).toBe(false);
       const capturedInvoices = (await messages()).filter((message) => message.subject.includes("Testrechnung TEST-"));
       expect(capturedInvoices).toHaveLength(4);
       for (const invoice of archive) {
+        expect(invoice.format).toBe(zugferd ? "zugferd-test" : "test-pdf");
+        if (zugferd) {
+          const { extractXml, validateXml } = await import("@itegro/einvoice");
+          const embedded = await extractXml(invoice.content!);
+          expect(embedded?.filename).toBe("factur-x.xml");
+          expect(embedded?.xml).toContain("urn:cen.eu:en16931:2017");
+          expect(embedded?.xml).toContain("Bookity Rechnungstest GmbH");
+          expect(embedded?.xml).toContain("Testweg 27");
+          expect(embedded?.xml).toContain("billing@example.invalid");
+          expect(embedded?.xml).toMatch(/<ram:RateApplicablePercent>7(?:\.00)?<\/ram:RateApplicablePercent>/);
+          expect(embedded?.xml).toMatch(/<ram:GrandTotalAmount>49\.99<\/ram:GrandTotalAmount>/);
+          expect(embedded?.xml).toMatch(/<ram:DuePayableAmount>0\.00<\/ram:DuePayableAmount>/);
+          expect(await validateXml(embedded!.xml, "en16931", { requireAllRuleSets: true }))
+            .toMatchObject({ errors: [], skipped: [] });
+        }
         const number = "TEST-" + String(invoice.sequence).padStart(7, "0");
+        const invoicePath = "/api/organizations/" + invoice.organizationId + "/saas/invoices";
+        const actor = ["pi_Sepa", "pi_Recovery"].includes(invoice.paymentIntentId) ? "qa-payment-Sepa-" + suffix : "qa-payment-Card-" + suffix;
+        const listed = await authed("get", invoicePath, actor);
+        expect(listed.status, listed.text).toBe(200);
+        expect(listed.body.invoices).toContainEqual(expect.objectContaining({
+          id: invoice.id, number, periodStartsAt: expect.any(String), periodEndsAt: expect.any(String),
+        }));
+        const download = await authed("get", invoicePath + "/" + invoice.id, actor);
+        expect(download.status).toBe(200);
+        expect(download.body).toEqual(invoice.content);
+        expect((await authed("get", invoicePath + "/" + invoice.id, outsider)).status).toBe(403);
         const message = capturedInvoices.find((value) => value.subject.endsWith(number));
         expect(message).toMatchObject({ to: invoice.recipient, attachments: [{ filename: "Bookity-" + number + ".pdf", content: invoice.content!.toString("base64") }] });
       }
@@ -1054,7 +1084,9 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     const offer = { employeeId, serviceId, variantId: variant!.id, priceCents: 8700, durationMinutes: 70 };
     await db.update(employees).set({ workingHours: [{ weekday: 1, opens: "09:00", closes: "18:00" }] }).where(eq(employees.id, employeeId));
     await db.update(services).set({ onlineBooking: true }).where(eq(services.id, serviceId));
+    const [existingOrg] = await db.select({ bookingCardRequired: organizations.bookingCardRequired }).from(organizations).where(eq(organizations.id, orgId));
     try {
+      await db.update(organizations).set({ bookingCardRequired: false }).where(eq(organizations.id, orgId));
       expect((await authed("put", settings, outsider).send(choices)).status).toBe(403);
       expect((await authed("put", `/api/organizations/${otherOrg}/locations/${locationId}/professional-pricing/overrides`, outsider).send(offer)).status).toBe(404);
       expect((await authed("put", settings).send(choices)).status).toBe(204);
@@ -1071,8 +1103,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       } });
       const unavailable = await request(app).post(business + "/availability").send({ date: day, items, professionalId: randomUUID() });
       expect(unavailable.body.slots).toEqual([]);
-      const payment = await authed("post", "/api/me/payment-methods/simulated");
-      const payload = { items, employeeId, startsAt: slot.startsAt, paymentMethodId: payment.body.id, acceptPolicy: true,
+      const payload = { items, employeeId, startsAt: slot.startsAt,
         idempotencyKey: randomUUID(), policyVersion: response.body.policy.version };
       expect((await authed("post", business + "/bookings").send({ ...payload, expectedPriceCents: response.body.quote.priceCents })).status).toBe(409);
       expect((await authed("post", business + "/bookings").send({ ...payload, expectedPriceCents: slot.quote.priceCents,
@@ -1086,6 +1117,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(automatic.body.professionalChoice).toEqual({ individual: false, any: true });
       expect(automatic.body.slots[0].quote.priceCents).toBe(14000);
     } finally {
+      await db.update(organizations).set({ bookingCardRequired: existingOrg!.bookingCardRequired }).where(eq(organizations.id, orgId));
       await db.delete(reservations).where(eq(reservations.locationId, locationId));
       await db.delete(paymentReferences).where(and(eq(paymentReferences.userId, ownerId), eq(paymentReferences.provider, "beautyhub-simulated")));
       await authed("put", settings + "/overrides").send({ ...offer, priceCents: null, durationMinutes: null });
@@ -2488,6 +2520,94 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     expect(columns.rows.map((row: { column_name: string }) => row.column_name)).not.toContain("card_number");
     expect(columns.rows.map((row: { column_name: string }) => row.column_name)).not.toContain("cvv");
   });
+  it("activates a paid club invitation once after the matching signed Connect event", async () => {
+    const buyerIdentity = "qa-club-buyer-" + suffix;
+    const [buyer] = await db.insert(users).values({ externalIdentityId: buyerIdentity, accountDomain: "consumer",
+      email: buyerIdentity + "@example.com", emailVerified: true }).returning();
+    expect(buyer).toBeDefined();
+    const [club] = await db.insert(customerClubs).values({ organizationId: orgId, name: "QA Club Pass", badgeLabel: "QA Paid" }).returning();
+    const offer = { cents: 1599, days: 30, sellerName: "QA Studio", sellerAddress: "Teststr. 1, 45127 Essen",
+      sellerEmail: "club@example.invalid", benefits: "Badge" };
+    await db.insert(customerClubMemberships).values({ clubId: club!.id, userId: buyer!.id, state: "invited", passOffer: offer });
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_CLUB_PASSES", "1");
+    vi.stubEnv("RENDER", "");
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_SECRET_KEY", "sk_test_bookity_fixture");
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_PUBLISHABLE_KEY", "pk_test_bookity_fixture");
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_WEBHOOK_SECRET", "whsec_application_fixture");
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_APP_URL", "http://localhost:18194");
+    const secret = "whsec_connect_fixture";
+    vi.stubEnv("BEAUTYHUB_STRIPE_TEST_CONNECT_WEBHOOK_SECRET", secret);
+    const getBadge = () => authed("get", "/api/me/badges", buyerIdentity);
+    const ip = { "X-Forwarded-For": "192.0.2.89" };
+    const sessionId = "cs_test_ClubFixture";
+    let paymentId = "";
+    const checkout = vi.fn(async (_url: string, options: RequestInit) => {
+      expect(new Headers(options.headers).get("Stripe-Account")).toBe("acct_ClubQA");
+      const data = new URLSearchParams(String(options.body));
+      expect(data.get("line_items[0][price_data][unit_amount]")).toBe("1599");
+      paymentId = data.get("metadata[bookity_club_pass]")!;
+      return Response.json({ id: sessionId, livemode: false, mode: "payment", status: "open", payment_status: "unpaid",
+        amount_total: 1599, currency: "eur", url: "https://checkout.stripe.com/qa", metadata: { bookity_club_pass: paymentId } });
+    });
+    vi.stubGlobal("fetch", vi.fn(async (url: string, options: RequestInit) => {
+      if (url === "https://api.stripe.com/v2/core/accounts") {
+        expect(JSON.parse(String(options.body))).toMatchObject({
+          identity: { country: "DE" },
+          configuration: { merchant: { capabilities: { card_payments: { requested: true } } } },
+        });
+        return Response.json({ id: "acct_ClubQA", livemode: false });
+      }
+      if (url === "https://api.stripe.com/v1/accounts/acct_ClubQA")
+        return Response.json({ id: "acct_ClubQA", country: "DE", charges_enabled: true, payouts_enabled: true });
+      if (url === "https://api.stripe.com/v2/core/account_links") {
+        expect(JSON.parse(String(options.body))).toMatchObject({ account: "acct_ClubQA" });
+        return Response.json({ livemode: false, url: "https://connect.stripe.com/qa" });
+      }
+      return checkout(url, options);
+    }));
+    const webhook = (account: string, amount: number, signingKey = secret) => {
+      const body = JSON.stringify({ livemode: false, type: "checkout.session.completed", account,
+        data: { object: { id: sessionId, livemode: false, mode: "payment", status: "complete", payment_status: "paid",
+          amount_total: amount, currency: "eur", metadata: { bookity_club_pass: paymentId } } } });
+      const time = Math.floor(Date.now() / 1000);
+      const signature = createHmac("sha256", signingKey).update(time + "." + body).digest("hex");
+      return request(app).post("/api/webhooks/stripe-test-club-passes").set(ip).set("Content-Type", "application/json")
+        .set("Stripe-Signature", "t=" + time + ",v1=" + signature).send(body);
+    };
+    try {
+      const onboarding = await authed("post", orgPath("/club-passes/connect"));
+      expect(onboarding.status).toBe(200);
+      expect(onboarding.body.url).toBe("https://connect.stripe.com/qa");
+      expect((await authed("get", orgPath("/club-passes"))).body).toMatchObject({ connected: true, ready: true });
+      expect((await authed("put", "/api/me/clubs/" + club!.id, buyerIdentity).set(ip).send({ action: "accept" })).status).toBe(409);
+      const start = () => authed("post", "/api/me/club-passes/" + club!.id + "/checkout", buyerIdentity).set(ip)
+        .send({ expectedCents: 1599, expectedDays: 30 });
+      expect((await start()).body.url).toBe("https://checkout.stripe.com/qa");
+      expect((await start()).body.url).toBe("https://checkout.stripe.com/qa");
+      expect(checkout).toHaveBeenCalledTimes(1);
+      expect((await webhook("acct_ClubQA", 1599, "wrong")).status).toBe(400);
+      expect((await webhook("acct_Foreign", 1599)).status).toBe(204);
+      expect((await webhook("acct_ClubQA", 1)).status).toBe(409);
+      expect((await getBadge()).body).not.toContainEqual(expect.objectContaining({ clubId: club!.id }));
+      expect((await Promise.all([webhook("acct_ClubQA", 1599), webhook("acct_ClubQA", 1599)])).map(({ status }) => status)).toEqual([204, 204]);
+      expect((await getBadge()).body).toContainEqual(expect.objectContaining({ clubId: club!.id, kind: "club" }));
+      const [paid] = await db.select().from(clubPassPayments).where(eq(clubPassPayments.id, paymentId));
+      expect(paid?.state).toBe("paid");
+      const [membership] = await db.select().from(customerClubMemberships).where(eq(customerClubMemberships.clubId, club!.id));
+      expect(+membership!.expiresAt! - +paid!.paidAt!).toBe(30 * 86400000);
+      expect(await db.select().from(auditEvents).where(and(eq(auditEvents.action, "customer.club.pass_paid"),
+        eq(auditEvents.targetId, paymentId)))).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+      await db.delete(auditEvents).where(eq(auditEvents.targetId, paymentId));
+      await db.delete(clubPassPayments).where(eq(clubPassPayments.clubId, club!.id));
+      await db.delete(customerClubs).where(eq(customerClubs.id, club!.id));
+      await db.delete(clubConnectAccounts).where(eq(clubConnectAccounts.organizationId, orgId));
+      await db.delete(users).where(eq(users.externalIdentityId, buyerIdentity));
+    }
+  });
+
   it("publishes only administrator-assigned homepage photos and clears placements on deletion", async () => {
     const path = "/api/admin/homepage-gallery";
     const publicPath = "/api/marketplace/homepage-images";
@@ -2840,6 +2960,15 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(customer.body).not.toHaveProperty("assignments");
       expect(customer.text).not.toContain("Shift handoff");
       expect(customer.text).toContain(answer.body);
+      const latestReply = customer.body.messages.findLast((message: { kind: string }) => message.kind === "staff");
+      const unread = (identity: string) => authed("get", "/api/me/support-cases/unread", identity);
+      expect((await unread(worker)).body.cases).toContainEqual(expect.objectContaining({ id }));
+      expect((await unread(outsider)).body.cases).not.toContainEqual(expect.objectContaining({ id }));
+      const markRead = (identity: string) => authed("put", "/api/me/support-cases/" + id + "/read", identity)
+        .send({ messageId: latestReply.id });
+      expect((await markRead(outsider)).status).toBe(404);
+      expect((await markRead(worker)).status).toBe(204);
+      expect((await unread(worker)).body.cases).not.toContainEqual(expect.objectContaining({ id }));
       expect((await call(third, "get").query({ queue: "resolved" })).body.cases).toEqual(expect.arrayContaining([expect.objectContaining({ id })]));
     } finally {
       await db.delete(supportCases).where(eq(supportCases.id, id));
@@ -2878,8 +3007,28 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const mail = JSON.parse(readFileSync(join(directory, invitation.requestId + ".json"), "utf8"));
       expect(mail.text).toMatch(/vollantrag#[A-Za-z0-9_-]{43}/);
       expect(mail.subject).toBe(preview.body.subject);
+      expect(mail.html).toContain('<a href="http://localhost:18094' + deliveries.find((response) => response.body.invitationPath)!.body.invitationPath + '">Open full application</a>');
       const followUp = { action: "reject", language: "de", note: "<Prüfvermerk>", requestId: randomUUID() };
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "resend");
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "https://bookity.example.invalid");
+      vi.stubEnv("BEAUTYHUB_ONBOARDING_APP_URL", "https://bookity.example.invalid");
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_FROM", "Bookity <bookity@example.invalid>");
+      vi.stubEnv("RESEND_API_KEY", "fixture");
+      const sendToResend = vi.fn(async (_url: string, options: RequestInit) => {
+        expect(JSON.parse(String(options.body))).toMatchObject({
+          to: ["ops-mail@example.invalid"],
+          html: expect.stringMatching(/href="https:\/\/bookity\.example\.invalid\/betriebsantrag\/vollantrag#[A-Za-z0-9_-]{43}"/),
+        });
+        return Response.json({ id: "fixture" });
+      });
+      vi.stubGlobal("fetch", sendToResend);
+      const sendInvitation = { ...invitation, requestId: randomUUID() };
+      try {
+        expect((await send("actions", sendInvitation)).body).toMatchObject({ status: "invited", delivery: "sent" });
+        expect((await send("actions", sendInvitation)).body).toMatchObject({ delivery: "sent" });
+        expect(sendToResend).toHaveBeenCalledTimes(1);
+      } finally { vi.unstubAllGlobals(); }
+      vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "off");
       const manual = { ...invitation, requestId: randomUUID() };
       const manualResult = await send("actions", manual);
       expect(manualResult.status).toBe(200);
@@ -2895,7 +3044,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(second.subject).toBe("Bookity · Entscheidung zum Betriebsantrag");
       expect(second.html).toContain("&lt;Prüfvermerk&gt;");
       const detail = await authed("get", prefix + "/" + id, reviewer!.providerId);
-      expect(detail.body.timeline).toHaveLength(3);
+      expect(detail.body.timeline).toHaveLength(4);
       expect(detail.body.timeline).toEqual(expect.arrayContaining([expect.objectContaining({
         platformStaffId: reviewer!.id, id: invitation.requestId, mailTemplate: "invite:en:v1", mailDelivery: "captured",
       })]));

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
 import { getBookingData, sendBookingData } from '@/lib/booking';
@@ -21,7 +21,7 @@ export default function SupportPage({ admin = false, internalStaffId }: { admin?
   const [queue, setQueue] = useState<Queue>('unassigned');
   const [filter, setFilter] = useState<State | ''>(admin ? 'open' : '');
   const [offset, setOffset] = useState(0);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(() => admin || internalStaffId ? '' : new URLSearchParams(location.search).get('anfrage') ?? '');
   const list = useQuery({
     queryKey: [path, internalStaffId ? queue : filter, offset],
     refetchInterval: internalStaffId ? 15000 : false,
@@ -99,6 +99,13 @@ function Conversation({ path, id, admin, internalStaffId }: { path: string; id: 
     queryFn: ({ signal }) => getBookingData<Member[]>(path + '/team', signal), refetchInterval: internalStaffId ? 15000 : false });
   const refresh = async () => { setOffset(0); await client.invalidateQueries({ queryKey: [path] }); };
   const thread = useQuery({ refetchInterval: internalStaffId ? 15000 : false, queryKey: [path, id, offset], queryFn: ({ signal }) => getBookingData<Thread>(endpoint + '?offset=' + offset, signal) });
+  const latestReply = offset === 0 && thread.data?.messages.findLast((message) => message.kind === 'staff')?.id;
+  useEffect(() => {
+    if (admin || internalStaffId || !latestReply) return;
+    void sendBookingData(endpoint + '/read', { messageId: latestReply }, 'PUT')
+      .then(() => client.invalidateQueries({ queryKey: ['/api/me/support-cases/unread'] }))
+      .catch(() => undefined);
+  }, [admin, client, endpoint, internalStaffId, latestReply]);
   const reply = useMutation({
     mutationFn: () => sendBookingData(endpoint + '/messages', { body, requestId, ...(internalStaffId ? { expectedRevision: draftRevision } : {}) }),
     onError: internalStaffId ? refresh : undefined,

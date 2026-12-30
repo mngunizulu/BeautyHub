@@ -1,8 +1,10 @@
+import { recordSiteEvent } from '@/lib/site-statistics';
+import { SupportNotifications } from '@/components/support-notifications';
 import { useLanguage } from '@/lib/language';
 import { BrandLogo } from '@/components/brand-logo';
 import { CookieSettings } from '@/components/cookie-settings';
 import storeBadges from '@/assets/theme-4/stores.webp';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ChevronDown, Globe2, AlertTriangle, ArrowUpRight, Building2, FlaskConical, LogOut, Menu, RotateCw, UserRound, X } from 'lucide-react';
 import { useAuth, useClerk, useUser } from '@clerk/react';
@@ -111,6 +113,11 @@ export function Layout({ children }: { children: ReactNode }) {
     'Für Unternehmen': t('Für Unternehmen', 'For businesses'),
   })[label] ?? label;
   const [loc] = useLocation();
+  useEffect(() => {
+    if (loc === '/') recordSiteEvent('home_view');
+    else if (loc === '/salons') recordSiteEvent('services_view');
+    else if (loc.startsWith('/salons/')) recordSiteEvent('business_view');
+  }, [loc]);
   const [open, setOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   return (
@@ -136,6 +143,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 {navLabel(n.label)}
               </Link>
             ))}
+            <SupportNotifications />
             <SessionChip />
             <LanguageSwitch />
           </nav>
@@ -150,6 +158,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <Link key={n.href} href={n.href} aria-current={loc === n.href ? "page" : undefined} onClick={() => setOpen(false)} className="block py-3 font-display text-2xl" data-testid={`link-mobile-${n.href.slice(1)}`}>{navLabel(n.label)}</Link>
           ))}
           <div className="my-2"><LanguageSwitch /></div>
+          <SupportNotifications />
           <MobileAuthLinks close={() => setOpen(false)} />
         </nav>
       </header>

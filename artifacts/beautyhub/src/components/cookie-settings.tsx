@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { statisticsChoiceKey } from '@/lib/site-statistics';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { useLanguage } from '@/lib/language';
 
@@ -25,6 +26,14 @@ export function CookieSettings() {
   const { t } = useLanguage();
   const [choice, setChoice] = useState(readChoice);
   const [open, setOpen] = useState(false);
+  const [statistics, setStatistics] = useState(() => {
+    try { return localStorage.getItem(statisticsChoiceKey) === 'allowed'; }
+    catch { return false; }
+  });
+  const saveStatistics = (enabled: boolean) => {
+    try { localStorage.setItem(statisticsChoiceKey, enabled ? 'allowed' : 'denied'); } catch { /* blocked storage leaves statistics off */ }
+    setStatistics(enabled);
+  };
   const [visitAcknowledged, setVisitAcknowledged] = useState(() => {
     try { return window.sessionStorage.getItem(noticeKey) === '1'; }
     catch { return false; }
@@ -54,6 +63,7 @@ export function CookieSettings() {
     } catch {
       // The choice still applies on this page when browser storage is unavailable.
     }
+    if (value === 'rejected') saveStatistics(false);
     setVisitAcknowledged(true);
     setChoice(value);
     setOpen(false);
@@ -85,8 +95,13 @@ export function CookieSettings() {
         <DialogTitle>{t('Cookie-Einstellungen', 'Cookie settings')}</DialogTitle>
         <DialogDescription>{explanation}</DialogDescription>
         {choice && <p className="text-sm">{choice === 'accepted'
-          ? t('Optionale Inhalte sind erlaubt.', 'Optional content is allowed.')
-          : t('Optionale Inhalte sind deaktiviert.', 'Optional content is disabled.')}</p>}
+          ? t('Externe Schriftarten sind erlaubt.', 'Optional fonts are allowed.')
+          : t('Externe Schriftarten sind deaktiviert.', 'Optional fonts are disabled.')}</p>}
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={statistics} onChange={(event) => saveStatistics(event.target.checked)} />
+          {t('Website-Statistik erlauben. Bookity zählt Seitenaufrufe und Buchungsschritte ohne Kontokennung.',
+            'Allow site statistics. Bookity counts page views and booking steps without an account identifier.')}
+        </label>
         {choices}
       </DialogContent>
       {!visitAcknowledged && !open && (
@@ -94,6 +109,7 @@ export function CookieSettings() {
           className="fixed inset-x-3 bottom-3 z-30 mx-auto max-h-[60dvh] max-w-xl overflow-y-auto rounded-2xl border border-border bg-background p-4 text-foreground shadow-lg sm:inset-x-auto sm:left-4 sm:mx-0">
           <h2 id="cookie-notice-title" className="font-semibold">{t('Cookies und externe Inhalte', 'Cookies and external content')}</h2>
           <p className="my-2 text-sm text-muted-foreground">{explanation}</p>
+          <button type="button" className="mb-2 underline" onClick={() => setOpen(true)}>{t('Einstellungen anpassen', 'Customize settings')}</button>
           {choices}
         </aside>
       )}

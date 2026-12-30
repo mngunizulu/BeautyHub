@@ -736,6 +736,34 @@
       "when": 1798127479292,
       "tag": "0104_subscription_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1798127479293,
+      "tag": "0105_support_read_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798127479294,
+      "tag": "0106_site_statistics",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1798127479295,
+      "tag": "0107_subscription_invoice_owner_lookup",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1798127479296,
+      "tag": "0108_subscription_invoice_format",
+      "breakpoints": true
     }
   ]
 }

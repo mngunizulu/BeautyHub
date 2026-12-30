@@ -1,3 +1,4 @@
+import { recordSiteEvent } from '@/lib/site-statistics';
 import { useAccountDomain } from "@/lib/account-domain";
 import { BookingPaymentStatus, type PaymentSummary } from '@/components/booking-payment-status';
 import { useLanguage } from '@/lib/language';
@@ -174,7 +175,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
     mutationFn: () => sendBookingData('/api/me/payment-methods/simulated'),
     onSuccess: () => qc.invalidateQueries({ queryKey: methodsKey }),
   });
-  const search = useMutation({ mutationFn: (requestedDate: string) => sendBookingData<Availability>(`${base}/availability`, { date: requestedDate, ...(bundle ? { bundleId: bundle.id } : { items }) }) });
+  const search = useMutation({ mutationFn: (requestedDate: string) => sendBookingData<Availability>(`${base}/availability`, { date: requestedDate, ...(bundle ? { bundleId: bundle.id } : { items }) }), onSuccess: () => recordSiteEvent('availability_checked') });
   const waitlist = useMutation({ mutationFn: () => sendBookingData(`${base}/waitlist`, { date }) });
   const confirm = useMutation({
     mutationFn: ({ slot, result }: { slot: Slot; result: Availability }) => sendBookingData<Booking>(`${base}/bookings`, {
@@ -188,8 +189,9 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
         ? { amountCents: noShowFeeCents, version: noShowAuthorizationVersion } : undefined,
       expectedProfessionals: slot.mixed ? slot.quote?.items.map((line) => line.employeeId) : undefined,
     }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: myBookingsKey }),
+    onSuccess: () => { recordSiteEvent('booking_confirmed'); return qc.invalidateQueries({ queryKey: myBookingsKey }); },
     onError: (error) => {
+      recordSiteEvent('booking_failed');
       if (statusOf(error) !== 409) return;
       setSelected(''); setAccepted(false); setVoucher(undefined); setKey(crypto.randomUUID());
       void qc.invalidateQueries({ queryKey: [`${base}/available-dates`, 'available-dates'] });
@@ -216,6 +218,9 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
   const total = result?.bundle?.priceCents ?? bundle?.priceCents ?? slot?.quote?.priceCents ?? lines.reduce((sum, line) => sum + line.priceCents, 0);
   const noShowFeeCents = result?.policy ? result.policy.noShowFeeType === 'fixed' ? result.policy.noShowFeeValue
     : Math.round(total * result.policy.noShowFeeValue / 100) : 0;
+  const lateFeeCents = result?.policy ? result.policy.lateFeeType === 'fixed' ? result.policy.lateFeeValue
+    : Math.round(total * result.policy.lateFeeValue / 100) : 0;
+  const needsPolicyAcceptance = lateFeeCents > 0 || noShowFeeCents > 0;
   const needsCard = result?.cardRequired ?? noShowFeeCents > 0;
   const needsNoShowMethod = needsCard && noShowFeeCents > 0;
   const stripeCards = !!result?.stripeCustomerCards;
@@ -286,14 +291,17 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
               <span>{t('Ich autorisiere im Testmodus für diesen Termin eine Gebühr von', 'I authorize a test-mode fee of')}
                 {' '}{formatCents(noShowFeeCents, language)}{' '}{t('bei Nichterscheinen.', 'for missing this appointment.')}</span>
             </label>}
-            <label className="flex items-start gap-2">
+            {needsPolicyAcceptance ? <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1 size-4 shrink-0" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} />
               <span>{t("Ich akzeptiere die Stornierungsbedingungen. Frist:", "I accept the cancellation terms. Notice:")} {result.policy.noticeHours} {t("Stunden.", "hours.")}
                 {' '}{t("Online-Umbuchung: bis", "Online rescheduling: up to")} {Math.max(result.policy.noticeHours, result.policy.rescheduleNoticeHours ?? 0)} {t("Stunden vor Terminbeginn.", "hours before the appointment.")}
                 {result.policy.lateFeeValue > 0 && <> {t("Späte Stornierung:", "Late cancellation:")} {feeLabel(result.policy.lateFeeType, result.policy.lateFeeValue, slot ? total : undefined)}.</>}
                 {result.policy.noShowFeeValue > 0 && <> {t("Nichterscheinen:", "No-show:")} {feeLabel(result.policy.noShowFeeType, result.policy.noShowFeeValue, slot ? total : undefined)}.</>}
                 {result.policy.exceptions && ` ${result.policy.exceptions}`}</span>
-            </label>
+            </label> : <p className="text-sm">{result.policy.noticeHours > 0
+              ? t(`Bitte storniere deinen Termin möglichst mindestens ${result.policy.noticeHours} Stunden vorher, wenn du ihn nicht wahrnehmen kannst.`,
+                `If you cannot attend, please cancel at least ${result.policy.noticeHours} hours before your appointment whenever possible.`)
+              : t('Bitte storniere deinen Termin, wenn du ihn nicht wahrnehmen kannst.', 'Please cancel your appointment if you cannot attend.')}</p>}
           </>}
       </>}
       <FormStatus error={search.error || confirm.error || waitlist.error ? errorText(search.error ?? confirm.error ?? waitlist.error) : null} />
@@ -319,7 +327,7 @@ function BookSelection({ business, items, bundle, signedIn, date, setDate, selec
         {signedIn && result?.slots.length && result.policy ? <div className="space-y-2 border-t border-border pt-3">
           {bundle && <p>{t('Zahlung vor Ort', 'Pay in person')} · {formatCents(appliedVoucher?.dueCents ?? total, language)}</p>}
           <PrimaryButton type="button" testId="booking-confirm" pending={confirm.isPending}
-              disabled={!slot || !accepted || (needsCard && (!paymentMethod || (stripeCards && needsNoShowMethod && feeConsent !== feeConsentKey))) || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
+              disabled={!slot || (needsPolicyAcceptance && !accepted) || (needsCard && (!paymentMethod || (stripeCards && needsNoShowMethod && feeConsent !== feeConsentKey))) || (!!bundle && (!result.bundle || voucherPendingScope === voucherScope))}
               onClick={() => { if (slot) confirm.mutate({ slot, result }); }}>
             {bundle ? t('Paket verbindlich buchen', 'Confirm bundle booking') : t("Termin bestätigen", "Confirm appointment")}
           </PrimaryButton>
@@ -408,8 +416,14 @@ export function AccountBookings() {
   const filter = useRef<HTMLSelectElement>(null);
   const [announcement, setAnnouncement] = useState('');
   const list = useQuery({ queryKey: [...myBookingsKey, status], refetchInterval: 15000, refetchOnWindowFocus: 'always', queryFn: ({ signal }) => getBookingData<Booking[]>('/api/me/bookings?status=' + status, signal) });
-  const first = list.data?.[0];
-  const showNext = first?.status === 'confirmed' && Date.parse(first.startsAt) >= Date.now();
+  const now = Date.now();
+  const upcoming = list.data?.filter((booking) => booking.status === 'confirmed' && Date.parse(booking.startsAt) >= now) ?? [];
+  const history = list.data?.filter((booking) => booking.status !== 'confirmed' || Date.parse(booking.startsAt) < now) ?? [];
+  const sections = [
+    { title: t('Nächster Termin', 'Next appointment'), bookings: upcoming.slice(0, 1) },
+    { title: t('Weitere anstehende Termine', 'More upcoming appointments'), bookings: upcoming.slice(1) },
+    { title: t('Verlauf', 'Appointment history'), bookings: history },
+  ];
   return <div className="space-y-6"><Panel title={t("Meine Termine", "My appointments")}>
     <label className="mb-4 grid gap-1">Terminstatus
       <select ref={filter} className={inputCls} value={status} onChange={(event) => {
@@ -426,11 +440,13 @@ export function AccountBookings() {
     {list.isPending ? <p role="status">{t("Termine werden geladen …", "Loading appointments…")}</p>
       : list.isError ? <button type="button" className="underline" onClick={() => list.refetch()}>{t("Termine erneut laden", "Reload appointments")}</button>
       : list.data.length ? <>
-      {showNext && <h3 className="mb-2 font-semibold">{t("Nächster Termin", "Next appointment")}</h3>}
-      <ul className="grid gap-3">{list.data.map((booking) => <BookingRow key={booking.id} booking={booking} onCancelled={() => {
-        setAnnouncement(t("Termin storniert.", "Appointment cancelled."));
-        filter.current?.focus();
-      }} />)}</ul></>
+      {sections.filter(({ bookings }) => bookings.length > 0).map(({ title, bookings }) => <section key={title} className="mb-5">
+        <h3 className="mb-2 font-semibold">{title}</h3>
+        <ul className="grid gap-3">{bookings.map((booking) => <BookingRow key={booking.id} booking={booking} onCancelled={() => {
+          setAnnouncement(t("Termin storniert.", "Appointment cancelled."));
+          filter.current?.focus();
+        }} />)}</ul>
+      </section>)}</>
       : <p>{t("Keine Termine für diesen Filter.", "No appointments match this filter.")}</p>}
   </Panel><CustomerWaitlist /></div>;
 }

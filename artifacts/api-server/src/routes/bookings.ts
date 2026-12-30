@@ -108,7 +108,7 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
     items: selection.optional(), employeeId: z.uuid(), autoAssign: z.literal(true).optional(), startsAt: instant, idempotencyKey: z.uuid(),
     policyVersion: z.number().int().positive(), expectedPriceCents: z.number().int().nonnegative(),
     noShowConsent: z.strictObject({ amountCents: z.number().int().positive(), version: z.literal(noShowAuthorizationVersion) }).optional(),
-    appointmentNote: z.string().trim().max(500).optional(), paymentMethodId: z.uuid().optional(), acceptPolicy: z.literal(true), expectedEndsAt: instant.optional(), expectedProfessionals: z.array(z.uuid()).min(1).max(12).optional(),
+    appointmentNote: z.string().trim().max(500).optional(), paymentMethodId: z.uuid().optional(), acceptPolicy: z.boolean().optional(), expectedEndsAt: instant.optional(), expectedProfessionals: z.array(z.uuid()).min(1).max(12).optional(),
     bundleId: z.uuid().optional(), bundleVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
     voucherCode: voucherCodeInput.optional(), expectedDueCents: z.number().int().nonnegative().optional(),
   }).refine((value) => hasSelection(value) && (!value.autoAssign || (!!value.expectedEndsAt && !value.expectedProfessionals)) && (value.bundleId
@@ -160,6 +160,9 @@ bookingRouter.post("/businesses/:slug/bookings", requireAuthentication, requireA
         throw new HttpError(409, "Preis, Dauer oder Buchungsbedingungen wurden geändert. Bitte prüfe den aktuellen Stand.");
       }
       const fee = estimatedFeeCents(priceCents, { kind: policy.noShowFeeType, value: policy.noShowFeeValue });
+      const lateFee = estimatedFeeCents(priceCents, { kind: policy.lateFeeType, value: policy.lateFeeValue });
+      if (location.cardRequired !== false && (lateFee > 0 || fee > 0) && data.acceptPolicy !== true)
+        throw new HttpError(400, "Bitte bestätige die angezeigten Stornierungsbedingungen.", "CANCELLATION_TERMS_REQUIRED");
       const stripeCards = customerCardSetupEnabled();
       const cardRequired = location.cardRequired ?? fee > 0;
       if (stripeCards && cardRequired && fee > 0 && data.noShowConsent?.amountCents !== fee) {

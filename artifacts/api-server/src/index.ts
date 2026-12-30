@@ -38,7 +38,7 @@ const paymentTimer = setInterval(async () => {
   try {
     const mode = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE;
     if (emailProvider && (mode === "capture" || (mode === "resend" && process.env.BEAUTYHUB_SEND_STRIPE_TEST_INVOICES === "1")))
-      await deliverNextSubscriptionInvoice(emailProvider);
+      await deliverNextSubscriptionInvoice(emailProvider, new Date(), mode === "capture");
   } catch { logger.warn("Subscription invoice email will retry"); }
   try { await deliverBusinessActivation(); }
   catch { logger.warn("Business activation email could not be delivered"); }

@@ -24,7 +24,7 @@ import { ProfessionalPricingSettings } from '@/components/professional-pricing';
 import { CustomerBookingBlocks } from '@/components/customer-booking-blocks';
 import { DelegatedContacts, BranchCrm, CrmLocationAccess, PrivateCrm } from '@/components/private-crm';
 import { StaffOperations } from '@/components/staff-operations';
-import { BusinessSaasPlan } from '@/components/saas-plans';
+import { BusinessSaasPlan, BusinessSubscriptionInvoices } from '@/components/saas-plans';
 import { BusinessAudit, StaffPermissions, type ReportGrant } from '@/components/staff-permissions';
 import { BusinessAnalytics } from '@/components/business-analytics';
 import { BusinessBookingBundles } from '@/components/booking-bundles';
@@ -186,7 +186,7 @@ export default function WorkspacePage() {
             {perms.canEdit && <Link className="inline-block underline" href={`/unternehmen/${ws.id}?bereich=fachkraftpreise`}>Fachkraftpreise öffnen</Link>}
           </div>}
           {section === 'storno' && <PolicySection ws={ws} perms={perms} />}
-          {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.canEdit && <EmailQuotaPanel organizationId={ws.id} />}{perms.isOwner && <><EmailBillingPanel organizationId={ws.id} /><BusinessSaasPlan key={ws.id} organizationId={ws.id} /><Panel title="Betrieb stilllegen"><ErasureDialog businessId={ws.id} /></Panel></>}</div>}
+          {section === 'organisation' && <div className="space-y-6"><OrganizationSettingsSection ws={ws} perms={perms} />{perms.canEdit && <EmailQuotaPanel organizationId={ws.id} />}{perms.isOwner && <><EmailBillingPanel organizationId={ws.id} /><BusinessSaasPlan key={ws.id} organizationId={ws.id} /><BusinessSubscriptionInvoices key={"invoices-" + ws.id} organizationId={ws.id} /><Panel title="Betrieb stilllegen"><ErasureDialog businessId={ws.id} /></Panel></>}</div>}
         </div>
       </div>
     </div>

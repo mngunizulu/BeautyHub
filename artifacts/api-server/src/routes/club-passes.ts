@@ -23,7 +23,7 @@ const checkout = sandbox.extend({
 const missing = () => new HttpError(404, "Club-Pass oder Einladung nicht gefunden.");
 function config() {
   const value = clubPassConfig();
-  if (!value) throw new HttpError(503, "Club-Pässe sind nur in der eingerichteten lokalen Stripe-Sandbox verfügbar.");
+  if (!value) throw new HttpError(503, "Club-Pässe sind nur in der freigegebenen Stripe-Sandbox verfügbar.");
   return value;
 }
 const limited = rateLimit({ windowMs: 60000, limit: 12, keyGenerator: (req) => req.identity!.id });

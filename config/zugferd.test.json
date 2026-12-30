@@ -1,0 +1,33 @@
+{
+  "mode": "sandbox",
+  "settings": {
+    "seller": {
+      "name": "Bookity Rechnungstest GmbH",
+      "address": {
+        "street": "Testweg 27",
+        "postalCode": "45141",
+        "city": "Essen",
+        "country": "DE"
+      },
+      "vatId": "DE123456789",
+      "taxNumber": "",
+      "registerCourt": "Testregister",
+      "registerNumber": "HRB 999999"
+    },
+    "tax": {
+      "priceBasis": "gross",
+      "domesticTreatment": "standard",
+      "domesticRatePercent": 7,
+      "domesticTaxNote": "",
+      "customerMarkets": "de-only"
+    },
+    "numbering": {
+      "prefix": "TEST-",
+      "nextNumber": 1
+    },
+    "email": {
+      "fromAddress": "invoice@example.invalid",
+      "replyToAddress": "billing@example.invalid"
+    }
+  }
+}

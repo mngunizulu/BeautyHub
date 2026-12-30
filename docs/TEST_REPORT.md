@@ -896,3 +896,94 @@ Das frühere lokale Setup bleibt verfügbar. Für die spätere Aktivierung auf R
 - Kundensperren bei beiden Breiten mit Auswahl eines Kunden, Buchungszahlen, langem Sperrgrund und Aufheben der Sperre geprüft. In Kundenliste und privater Kartei einen langen Kundennamen gesucht und das Profil geöffnet. Das freigegebene Badge mit langem Ausstellernamen blieb sichtbar.
 - Im Bannereditor bei beiden Breiten ein Bild mit langem Dateinamen und langer Beschreibung hochgeladen und zur Rotation hinzugefügt. Anzeigedauer und Reihenfolge gespeichert und die veröffentlichte Rotation geprüft.
 - TypeScript, ESLint und 111 automatisierte Tests bestanden. Temporäre Testdaten wurden bereinigt. Kein Render-Deployment.
+
+## Lokaler Abschlusslauf für Buchungen, Zahlungen und Betriebsfunktionen
+
+| Bereich | Ergebnis |
+| --- | --- |
+| Kundenbuchung und Kalender | In Chromium bei 360 und 390 Pixeln eine Leistung mit Zusatz gebucht. Datum, Uhrzeit, Tages-, Wochen- und Monatsansicht, Statusfilter und Terminabschluss geprüft. |
+| Terminzahlungen | An beiden Breiten eine Barzahlung erfasst. Pro Termin entstand ein Zahlungseintrag. Zahlungsstatus und Tagesumsätze aktualisierten sich. |
+| Bookity-Abo-Rechnungen | Erstabbuchung, Verlängerung, fehlgeschlagene Zahlung, erneuter Einzug, Webhook-Duplikat und Versandretry mit simulierten Stripe-Antworten geprüft. Der lokale Versandmitschnitt enthielt das archivierte PDF. Die Abrechnungsrolle konnte es auf Desktop und bei 390 Pixeln herunterladen. Anonyme Zugriffe und die Supportrolle erhielten keinen Zugriff. |
+| Terminübersicht, Kundensperren und Kundenliste | Bei 360 und 390 Pixeln Statusfilter, Stornodialog, betriebsbezogene Buchungszahlen, Sperren und Entsperren, Kundensuche sowie private Kartei geprüft. |
+| Badges und Clubs | Zehn Motive, kostenloser Club-Beitritt, Anzeige am Profilbild, Sichtbarkeit für den zweiten Betrieb, Widerruf und private Voreinstellungen geprüft. Im ersten Browserlauf fehlte die Einladung innerhalb der fünf Sekunden Wartezeit. Im separaten Wiederholungslauf lieferte die API die richtige Einladung und der vollständige Browserablauf bestand. |
+| Banner | Bei 360 und 390 Pixeln Fotos hochgeladen, in die Rotation aufgenommen, Reihenfolge und Dauer gespeichert. Das Hauptbild blieb Teil der veröffentlichten Rotation. |
+
+In den geprüften mobilen Ansichten entsprach die gemessene Dokumentbreite dem Viewport. Der eingefrorene pnpm-Lockfile, TypeScript, ESLint und 111 automatisierte Tests bestanden. In einer leeren temporären PostgreSQL-Datenbank liefen alle Migrationen bis 0104 durch. Die temporäre Datenbank und die Browser-Testdaten wurden bereinigt.
+
+**Offen** bleiben der bezahlte Club-Pass mit einem für Karten und Auszahlungen freigegebenen Stripe-Connect-Sandbox-Händler samt echtem Connect-Webhook sowie die produktive Abo-Abrechnung und der echte Zustellnachweis der Rechnungs-E-Mail. Die gesonderte Clerk-AGB-Abnahme und die Wiederherstellung in der Render-Vorschau werden weiterhin in [TODO.md](TODO.md) geführt.
+
+**Git-Freigabe** für einen Branch, den Render nicht automatisch bereitstellt. Solange die Vorschau bei Pushes auf main automatisch deployt, würde ein Push auf main gegen die Vorgabe dieses Abschlusslaufs verstoßen. Für den Push gehören die vier SQL-Migrationen 0101–0104, ihr Journal und der pnpm-Lockfile zu den Anwendungsänderungen. Die lokale .env bleibt ignoriert. In diesem Lauf gab es keinen Git-Push, kein Render-Deployment, keine Live-Abbuchung und keinen Live-Versand.
+
+## Nachprüfung der offenen Abnahmepunkte
+
+- Mit dem vorhandenen Stripe-Testschlüssel und neuen synthetischen Kunden in zwei isolierten lokalen PostgreSQL-Datenbanken geprüft. Die Stripe-Sandbox bestätigte eine Kartenverlängerung und lehnte eine zweite ab. Nur die bestätigte Zahlung verlängerte das Abo und erzeugte eine PDF-Testrechnung. Der Testversand erhielt dieselben PDF-Bytes wie das Archiv. Die synthetischen Stripe-Kunden wurden bereinigt.
+- Den Testdatenbestand mit PostgreSQL 17 in eine separate lokale Datenbank zurückgespielt. Rechnungsstatus und SHA-256-Prüfsumme des archivierten PDFs stimmten überein. Beide temporären Datenbanken wurden entfernt. Dies ist eine lokale Probe mit synthetischen Daten.
+- Neuer Club-Pass-Regressionstest mit echter lokaler API und PostgreSQL sowie simuliertem Stripe-Checkout. Signaturfehler, fremdes Connect-Konto und falscher Betrag führten zu keiner Freischaltung. Zwei parallele gültige Testereignisse aktivierten genau eine Mitgliedschaft und erzeugten einen Audit-Eintrag. 112 automatisierte Tests bestanden.
+- Reale Abnahme ausstehend: Das verbundene Stripe-Testkonto zeigte beim Abgleich null deutsche Händler mit gleichzeitig freigegebenen Kartenzahlungen und Auszahlungen. Für den Resend-Empfangstest fehlt der lokal verfügbare API-Schlüssel sowie ein bestätigtes Testpostfach. Für die Clerk-Abnahme fehlen die freigegebenen URLs. Das Render-Dashboard forderte eine Anmeldung. Die produktive Abrechnung benötigt eine Entscheidung zu Rechnungsdaten, Steuerbehandlung, Abrechnungsformat und Live-Freigabe. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+## Render-Wiederherstellungsprobe · an den Betreiber übergeben
+
+- Im Render-Dashboard war `beautyhub-preview-db` verfügbar (PostgreSQL 18.7, Frankfurt). Unter Recovery waren ein Wiederherstellungsfenster von drei Tagen und ein vorhandener logischer Export vom 27. Dezember 2026 um 10:24 UTC sichtbar.
+- Die Konfiguration für eine neue, separate Wiederherstellungsinstanz zeigte 6,30 US-Dollar pro Monat mit sekundengenauer anteiliger Abrechnung. Die Instanz wurde nicht angelegt. Der Betreiber hat die manuelle Prüfung übernommen. Es wurde kein Export heruntergeladen und keine Wiederherstellung ausgeführt.
+- Die Vorschau-Datenbank, ihre Einstellungen und die angeschlossene Anwendung wurden nicht verändert. Kein Render-Deployment. Die Wiederherstellungsabnahme bleibt offen, bis das Ergebnis der manuellen Probe vorliegt.
+
+## Lokaler Nachlauf ohne Render
+
+- ESLint und 21 automatisierte Tests in sechs Dateien bestanden. Geprüft wurden unter anderem der Stripe-Testmodus für Kundenkarten, der Abo-Abrechnungszeitplan und die Buchungsregeln. Der Lauf benötigte keine aktive Datenbank und bestätigte keine externen Zustellungen.
+- Lokal war weder eine Resend-Konfiguration noch ein Connect-Webhook-Secret verfügbar. Der echte Club-Pass- und Rechnungsempfangstest bleiben offen. Die Clerk-Abnahme wartet auf freigegebene Rechtstexte. Die Render-Wiederherstellung ist zurückgestellt. Kein Render-Deployment.
+
+## Kostenpflichtiger Club-Pass in der Render-Vorschau
+
+- Lokaler Abschlusslauf mit temporärem PostgreSQL und Clerk-Development-Konfiguration. 121 Tests in neun Dateien bestanden. Die Club-Pass-Regression prüft Händleranlage und Onboarding-Link, Checkout mit korrektem Betrag und verbundenem Händler, Ablehnung fehlerhafter Ereignisse und genau eine Aktivierung bei paralleler Webhook-Zustellung. Stripe-Antworten und Webhook-Zustellung wurden in diesem Test simuliert.
+- Neun Schutztests prüfen die ausdrückliche Vorschau-Freigabe, die übereinstimmenden HTTPS-Adressen, das separate Connect-Signaturgeheimnis und die Ablehnung von Live-Schlüsseln. ESLint bestanden.
+- Eine schreibgeschützte Abfrage der Stripe-Sandbox ergab keinen deutschen Händler mit gleichzeitig freigegebenen Kartenzahlungen und Auszahlungen. Echtes Stripe-Onboarding im Browser, Kauf und Stripe-Webhook-Zustellung stehen aus. Keine Live-Zahlung, kein Push und kein Render-Deployment.
+
+## Betriebsantrag, Buchung, Support, Statistik und Abo-Rechnungen
+
+- Management Center: Beim bestätigten Einladungsschritt enthält dieselbe E-Mail den klickbaren Vollantragslink. Lokaler Mitschnitt und simulierter Resend-Aufruf: korrekte Zieladresse, HTML-Link, Versandstatus und nur ein Aufruf pro Vorgangs-ID. Die Vorschau erzeugt keinen verwendbaren Token. Kein Versand an echte Empfänger.
+- 121 automatisierte Tests mit isoliertem PostgreSQL bestanden. Die Migrationen 0105 bis 0107 wurden lokal angewendet. Geprüft wurden unter anderem Buchung ohne Checkbox bei ausgeschalteten Gebühren, Kennzeichnung und Lesestatus von Supportantworten einschließlich Fremdzugriff sowie Abo-Rechnungslisten und bytegleiche PDF-Downloads durch den jeweiligen Betriebsinhaber.
+- Acht Chromium-Browsertests bestanden, jeweils auf Desktop und emuliertem Mobilgerät. Geprüft wurden die Registrierungsschaltfläche aus dem Vollantragslink, sichtbare Fehler, simulierte Weiterleitung, getrennte Statistik-Einwilligung, Speicherung und Widerruf. Die Browserläufe verwendeten simulierte API-Antworten. Die öffentliche Bannerpause wirkt weiterhin nur in der eigenen Anzeige.
+- Website-Statistik speichert aggregierte Seiten- und Buchungsereignisse pro Tag. Filter- und Ladezeitmessungen sind noch nicht enthalten. Die Datenschutzbeschreibung für einen veröffentlichten Einsatz muss um die Statistik ergänzt werden.
+- Die Rechnungsliste verwendet das vorhandene Sandbox-Archiv. Die Rechnungsvorlage liegt in ABO_RECHNUNGSVORLAGE.md. ZUGFeRD-Erzeugung, Validierung und produktiver E-Rechnungsversand sind offen. Kein Render-Deployment.
+
+## ZUGFeRD und Rechnungsversand im lokalen Testmodus
+
+- Zwei getrennte Testsuiten auf temporärem PostgreSQL mit Migration 0108, einmal mit ZUGFeRD und einmal mit den bisherigen PDF-Testrechnungen. Je 121 Tests bestanden. TypeScript, ESLint und API-Build bestanden.
+- Vier ZUGFeRD-Testrechnungen nach simulierten Stripe-Zahlungen archiviert. Das eingebettete factur-x.xml wurde extrahiert und gegen EN 16931 und die Factur-X-Regeln geprüft. Rechnungsbetrag 49,99 Euro, offener Betrag 0 Euro. Der Standardversand übersprang ZUGFeRD-Testrechnungen. Der lokale Mitschnitt erhielt nach Wiederholung bei simuliertem Fehler dieselben PDF-Bytes wie der betriebsgebundene Download und das Archiv.
+- Die synthetische Musterrechnung bestand veraPDF 1.30.2 im Profil PDF/A-3b. Die Testrechnung simuliert 19 Prozent Umsatzsteuer und Bruttotarife. Die produktive Steuerkonfiguration wartet auf die bestätigten Angaben von Asart GmbH. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### Lokale Asart-Konfigurationsvorlage
+
+Der Offline-Prüfbefehl akzeptierte vollständige synthetische Angaben und beanstandete eine fehlende Steuerkennung, einen fehlenden Steuersatz sowie einen TEST-Nummernkreis. Die bewusst unvollständige lokale Asart-Datei meldete die noch offenen Felder. Git ignoriert die lokale Eingabedatei. Keine Verwendung bestätigter Asart-Daten im Rechnungslauf, kein Versand und kein Render-Deployment.
+
+### Konfigurierter ZUGFeRD-Rechnungslauf
+
+- 121 Tests auf isoliertem PostgreSQL bestanden. Vier simulierte Stripe-Zahlungen erzeugten ZUGFeRD-Testrechnungen aus config/zugferd.test.json. Aussteller, Anschrift, Rechnungskontakt und der synthetische Steuersatz von 7 % wurden im eingebetteten XML geprüft. EN 16931 und Factur-X-Validierung ohne übersprungene Regeln, Gesamtsumme 49,99 Euro, offener Betrag 0 Euro.
+- Archiv, authentifizierter HTTP-Download und PDF im lokalen Mail-Mitschnitt waren bytegleich. Fremdzugriff blieb gesperrt. Der Standardversand übersprang die ZUGFeRD-Testrechnungen. Der simulierte Versandfehler wurde nach Wartezeit erfolgreich wiederholt.
+- TypeScript, ESLint und API-Build bestanden. Der Prüf-Befehl für die getrennte Asart-Datei ist im Serverbundle nicht enthalten. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### Downloadvergleich für Betriebsinhaber und Management Center in Chromium
+
+- Die synthetische ZUGFeRD-Rechnung TEST-0000001 wurde über die vorhandenen Download-Komponenten des Betriebsdashboards und des Management Centers geladen. Beide Ansichten wurden in Chromium auf Desktop und in der Pixel-7-Emulation geprüft. Der lokale Test nutzte die echten API-Routen, isoliertes PostgreSQL und simulierte Clerk-Identitäten für den Betriebsinhaber und die Abrechnungsrolle. Ein echter Clerk-Login war nicht Gegenstand dieses Laufs.
+- Alle vier Downloads hießen Bookity-TEST-0000001.pdf und stimmten bytegenau mit dem Archiv überein. SHA-256: 295009422c53d59aa15a9662a7c93a3471fa24827760921f774c8d15f07c3a75.
+- 68 API-Integrationstests bestanden. Der Browser-Testaufbau und die temporäre Datenbank wurden entfernt. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### Downloadvergleich mit echten Clerk-Development-Sitzungen
+
+- Gespeicherte synthetische ZUGFeRD-Musterrechnung in ein separates lokales PostgreSQL-Archiv übernommen. Den bestätigten Testkonten wurden Betriebsinhaber und Plattform-Owner ausschließlich in dieser Testdatenbank zugeordnet. Bookity war an 127.0.0.1 gebunden, der Mailversand war deaktiviert.
+- Mit kurzlebigen Clerk-Development-Einmaltickets zwei echte Sitzungen in separaten Chromium-Kontexten erstellt. Im Betriebsdashboard unter Organisation → Abo-Rechnungen und im Management Center unter Betriebe und Abrechnung jeweils Bookity-TEST-0000001.pdf über die vorhandenen Schaltflächen heruntergeladen.
+- Beide Downloads stimmten bytegenau mit der gespeicherten Musterrechnung überein. SHA-256: b16865a02240842c69cbec16faa111316089e75ebc70ebe466d8b9b5394f6ebb. Beide Rechnungs-API-Einstiege lieferten ohne Sitzung HTTP 401.
+- Die Testkonten wurden im Browser abgemeldet, der temporäre Server und die isolierte Testdatenbank beendet. Kein Live-Versand, keine Abbuchung und kein Render-Deployment.
+
+### Echte Stripe-Sandbox-Verlängerung bis ZUGFeRD-Download und Mail-Mitschnitt
+
+- Einen neuen synthetischen Stripe-Sandbox-Kunden mit Visa-Testkarte verwendet. Ein bereits genehmigter, fälliger Starter-Testvertrag mit Verlängerungszustimmung wurde ausschließlich in separatem lokalen PostgreSQL vorbereitet. Zwei parallele Aufrufe des echten Verlängerungsjobs führten zu genau einem bezahlten Zahlungsvorgang über 49,99 Euro. Stripe bestätigte succeeded und livemode=false. Die lokale Laufzeit wurde verlängert. Ein erneut gestarteter Job erzeugte keine weitere Zahlung.
+- Der Job archivierte genau eine ZUGFeRD-Rechnung. Das eingebettete factur-x.xml bestand die EN-16931- und Factur-X-Regeln ohne übersprungene Validierung. Gesamtbetrag 49,99 Euro, offener Betrag 0 Euro. Der lokale Versandmitschnitt enthielt genau einen PDF-Anhang, und der Rechnungsversandstatus wechselte auf sent.
+- Mit einer echten Clerk-Development-Sitzung des bestätigten Betriebsinhaber-Testkontos in Chromium unter Meine Betriebe → Organisation → Abo-Rechnungen heruntergeladen. Archiv, PDF im Mail-Mitschnitt und Bookity-TEST-0000001.pdf aus dem Browser waren bytegleich. SHA-256: 223b9e041e3f1302ed2b6cacb458aa535345abc2b2ce5c9e87a8013ab3c9b21b.
+- Die Abrechnung verarbeitete die unmittelbare Stripe-API-Antwort. Die Webhook-Zustellung war nicht Teil dieses Laufs. Isolierte Datenbank, lokaler Mitschnitt und synthetischer Stripe-Kunde wurden bereinigt. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### Echte Stripe-Webhook-Zustellung und Wiederholung der Abo-Verlängerung
+
+- In separatem lokalem PostgreSQL einen fälligen synthetischen Starter-Vertrag über 49,99 Euro verwendet. Die echte Stripe-Sandbox bestätigte genau eine Verlängerungszahlung. Die Stripe CLI lieferte das dazugehörige Sandbox-Ereignis payment_intent.succeeded an die lokale App. Der Webhook antwortete mit HTTP 204. Die Ereignis-ID wurde zusätzlich über die Stripe-Sandbox-API bestätigt.
+- Nach dem Versand in den lokalen Mitschnitt exakt denselben Request-Body und denselben Stripe-Signaturheader innerhalb des Signaturzeitfensters erneut an den lokalen Endpunkt gesendet. Wieder HTTP 204. Danach weiterhin eine archivierte ZUGFeRD-Rechnung, ein Aufruf des lokalen Versanddienstes, ein Mitschnitt, ein Versandversuch und keine weitere Verlängerung des bereits aktualisierten Abos.
+- Zwei Vorläufe mit einem fehlerhaften Aufzeichnungsaufbau erhielten HTTP 400. Im erfolgreichen Lauf leitete ein separater Loopback-Proxy die Originalbytes unverändert weiter. Der Anwendungscode wurde für den Test nicht geändert. Synthetische Stripe-Kunden und lokale Testdaten wurden bereinigt. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.

@@ -37,6 +37,29 @@ supportRouter.get(opsPath + "/team", async (_req, res) => {
   res.json(members);
 });
 
+supportRouter.get(customerPath + "/unread", async (req, res) => {
+  const cases = await db.select({ id: supportCases.id, subject: supportCases.subject }).from(supportCases)
+    .where(and(eq(supportCases.customerId, req.identity!.id), sql`exists (
+      select 1 from ${supportMessages} where ${supportMessages.caseId} = ${supportCases.id}
+        and ${supportMessages.kind} = 'staff'
+        and (${supportCases.customerReadAt} is null or ${supportMessages.createdAt} > ${supportCases.customerReadAt})
+    )`)).orderBy(desc(supportCases.updatedAt), asc(supportCases.id)).limit(21);
+  res.set("Cache-Control", "no-store").json({ cases: cases.slice(0, 20), hasMore: cases.length > 20 });
+});
+
+supportRouter.put(customerPath + "/:id/read", async (req, res) => {
+  const id = uuid(req.params.id);
+  const { messageId } = input(z.strictObject({ messageId: z.uuid() }), req.body);
+  const timestamp = sql`(select ${supportMessages.createdAt} from ${supportMessages}
+    where ${supportMessages.id} = ${messageId} and ${supportMessages.caseId} = ${id} and ${supportMessages.kind} = 'staff')`;
+  const result = await db.update(supportCases)
+    .set({ customerReadAt: sql`greatest(${supportCases.customerReadAt}, ${timestamp})` })
+    .where(and(eq(supportCases.id, id), eq(supportCases.customerId, req.identity!.id), sql`${timestamp} is not null`))
+    .returning({ id: supportCases.id });
+  if (!result.length) throw missing();
+  res.status(204).end();
+});
+
 for (const [path, platform] of [[customerPath, false], [adminPath, true], [opsPath, true]] as const) {
   const internal = path === opsPath;
   supportRouter.get(path, async (req, res) => {

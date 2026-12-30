@@ -1,3 +1,4 @@
+import { customFetch } from '@workspace/api-client-react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -28,6 +29,46 @@ const planRank: Plan['code'][] = ['starter', 'professional', 'business_pro', 'en
 const states = { trial: 'Testphase', active: 'Aktiv', expired: 'Abgelaufen', cancelled: 'Gekündigt' };
 const labels = { trial: 'Testphase gestartet', activate: 'Tarif aktiviert', cancel: 'Tarif gekündigt' };
 const date = (value: string) => new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeZone: 'Europe/Berlin' }).format(new Date(value));
+
+export function BusinessSubscriptionInvoices({ organizationId }: { organizationId: string }) {
+  const path = '/api/organizations/' + organizationId + '/saas/invoices';
+  const [offset, setOffset] = useState(0);
+  type Invoice = { id: string; number: string; amountCents: number; issuedAt: string; periodStartsAt: string | null; periodEndsAt: string | null; format: "test-pdf" | "zugferd-test"; canDownload: boolean };
+  const query = useQuery({ queryKey: [path, offset],
+    queryFn: ({ signal }) => getBookingData<{ invoices: Invoice[]; hasMore: boolean }>(path + '?offset=' + offset, signal) });
+  const download = useMutation({
+    mutationFn: (invoice: Invoice) => customFetch<Blob>(path + '/' + invoice.id, { responseType: 'blob' }),
+    onSuccess: (pdf, invoice) => {
+      const url = URL.createObjectURL(pdf);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Bookity-' + invoice.number + '.pdf';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  });
+  return <Panel title="Abo-Rechnungen">
+    {query.isPending && <p role="status">Rechnungen werden geladen …</p>}
+    <FormStatus error={query.error || download.error ? errorText(query.error ?? download.error) : undefined} />
+    {query.data?.invoices.length === 0 && <p>Es liegen keine Abo-Rechnungen vor.</p>}
+    <ul className="space-y-2">
+      {query.data?.invoices.map((invoice) => <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
+        <span><strong>{invoice.number}</strong> · {date(invoice.issuedAt)} · {formatCents(invoice.amountCents)}<br />
+          <span className="text-sm">Testzahlung bestätigt</span>
+          {invoice.periodStartsAt && invoice.periodEndsAt && <span className="block text-sm">
+            Leistungszeitraum {date(invoice.periodStartsAt)} bis {date(invoice.periodEndsAt)} (exklusive)
+          </span>}</span>
+        {invoice.canDownload ? <button type="button" className="min-h-11 underline" onClick={() => download.mutate(invoice)}
+          disabled={download.isPending}>{invoice.format === 'zugferd-test' ? 'ZUGFeRD-Testrechnung herunterladen' : 'Testrechnung herunterladen'}
+          <span className="sr-only"> {invoice.number}</span></button> : <span className="text-sm">Rechnung wird geprüft</span>}
+      </li>)}
+    </ul>
+    <div className="flex gap-4">
+      {offset > 0 && <button type="button" className="underline" onClick={() => setOffset(offset - 20)}>Zurück</button>}
+      {query.data?.hasMore && <button type="button" className="underline" onClick={() => setOffset(offset + 20)}>Weitere Rechnungen</button>}
+    </div>
+  </Panel>;
+}
 
 export function BusinessSaasPlan({ organizationId }: { organizationId: string }) {
   const path = '/api/organizations/' + organizationId + '/saas';
