@@ -1,6 +1,7 @@
-import { renderSandboxZugferd, sandboxZugferdEnabled } from "./subscription-zugferd";
-import { and, asc, eq, lte } from "drizzle-orm";
-import { businessApplications, db, subscriptionInvoices, users } from "@workspace/db";
+import { renderConfiguredZugferd, sandboxZugferdEnabled } from "./subscription-zugferd";
+import { loadSandboxInvoiceSettings, type InvoiceSettings } from "./zugferd-config";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { businessApplications, db, subscriptionInvoiceNumberSeries, subscriptionInvoices, users } from "@workspace/db";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import type { BookingTransaction } from "./booking-quote";
 import type { BookingEmailProvider } from "./booking-email-delivery";
@@ -12,7 +13,16 @@ type Receipt = {
   id: string; organizationId: string; applicationId: string; paymentIntentId: string;
   amountCents: number; planCode: keyof typeof planLabels; issuedAt: Date; periodStartsAt: Date; periodEndsAt: Date;
 };
-export const invoiceNumber = (sequence: number) => "TEST-" + String(sequence).padStart(7, "0");
+export const invoiceNumber = (sequence: number, stored?: string | null) => stored ?? ("TEST-" + String(sequence).padStart(7, "0"));
+
+async function reserveInvoiceNumber(tx: BookingTransaction, { prefix, nextNumber }: InvoiceSettings["numbering"]) {
+  const [reserved] = await tx.insert(subscriptionInvoiceNumberSeries)
+    .values({ prefix, lastNumber: nextNumber })
+    .onConflictDoUpdate({ target: subscriptionInvoiceNumberSeries.prefix,
+      set: { lastNumber: sql`greatest(${subscriptionInvoiceNumberSeries.lastNumber} + 1, ${nextNumber})` },
+    }).returning({ number: subscriptionInvoiceNumberSeries.lastNumber });
+  return prefix + String(reserved!.number).padStart(7, "0");
+}
 
 async function createPdf(title: string, lines: string[]) {
   const doc = await PDFDocument.create();
@@ -52,17 +62,23 @@ export async function archiveSubscriptionInvoice(tx: BookingTransaction, receipt
   if (zugferd) {
     try {
       if (business.details?.billingAddress?.trim()) throw new Error("Structured billing address required");
-      const content = await renderSandboxZugferd({
-        number: invoiceNumber(record.sequence), plan: planLabels[planCode], amountCents: receipt.amountCents,
-        issuedAt: receipt.issuedAt, periodStartsAt, periodEndsAt,
-        buyer: {
-          name: customerName,
-          street: [business.details?.street, business.details?.houseNumber].filter(Boolean).join(" "),
-          city: business.details?.city ?? "",
-          postalCode: business.details?.postalCode ?? "",
-        },
+      const config = await loadSandboxInvoiceSettings();
+      await tx.transaction(async (invoiceTx) => {
+        const documentNumber = await reserveInvoiceNumber(invoiceTx, config.numbering);
+        const content = await renderConfiguredZugferd(config, {
+          number: documentNumber, plan: planLabels[planCode], amountCents: receipt.amountCents,
+          issuedAt: receipt.issuedAt, periodStartsAt, periodEndsAt,
+          watermark: "TESTRECHNUNG",
+          note: "Stripe-Sandbox. Testrechnung ohne tatsächliche Zahlung. Nicht zur Buchhaltung.",
+          buyer: {
+            name: customerName,
+            street: [business.details?.street, business.details?.houseNumber].filter(Boolean).join(" "),
+            city: business.details?.city ?? "",
+            postalCode: business.details?.postalCode ?? "",
+          },
+        });
+        await invoiceTx.update(subscriptionInvoices).set({ content, documentNumber }).where(eq(subscriptionInvoices.id, receipt.id));
       });
-      await tx.update(subscriptionInvoices).set({ content }).where(eq(subscriptionInvoices.id, receipt.id));
     } catch {
       await tx.update(subscriptionInvoices).set({ state: "review" }).where(eq(subscriptionInvoices.id, receipt.id));
     }
@@ -98,7 +114,7 @@ export async function deliverNextSubscriptionInvoice(provider: BookingEmailProvi
       await tx.update(subscriptionInvoices).set({ state: "review" }).where(where);
       return true;
     }
-    const number = invoiceNumber(invoice.sequence);
+    const number = invoiceNumber(invoice.sequence, invoice.documentNumber);
     try {
       await provider("bookity-subscription-invoice-" + invoice.id, {
         to: invoice.recipient, subject: "Bookity · Testrechnung " + number,

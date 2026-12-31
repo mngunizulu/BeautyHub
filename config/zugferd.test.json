@@ -22,8 +22,8 @@
       "customerMarkets": "de-only"
     },
     "numbering": {
-      "prefix": "TEST-",
-      "nextNumber": 1
+      "prefix": "TEST-ZF-",
+      "nextNumber": 4101
     },
     "email": {
       "fromAddress": "invoice@example.invalid",

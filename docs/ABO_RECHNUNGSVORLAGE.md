@@ -40,3 +40,11 @@ node artifacts/api-server/src/services/zugferd-settings.ts
 ```
 
 Der lokale Rechnungslauf liest ausschließlich die als Sandbox gekennzeichnete Testdatei ein. Die Asart-Eingabedatei dient weiterhin nur der Vorbereitung. Der Prüfbefehl aktiviert keinen Rechnungsnummernkreis, verändert keine Rechnung und versendet keine E-Mail. Die Sandbox verwendet weiterhin synthetische Rechnungsdaten. Produktive Verwendung und Versand werden gesondert freigegeben.
+
+## Konfigurierter Nummernkreis
+
+Der Rechnungslauf übernimmt Ausstellername, strukturierte Anschrift, Steuerkennung, Registerdaten und Rechnungskontakt aus der geprüften Konfiguration. Aktuell führt nur die Datei `config/zugferd.test.json` zu einer Ausgabe. Sie verwendet den eigenen Testpräfix `TEST-ZF-` und startet bei 4101. Die bestätigten Asart-Angaben bleiben in `config/zugferd.local.json` und werden im laufenden System erst nach einer gesonderten Freigabe eingebunden.
+
+`numbering.nextNumber` ist beim ersten Beleg der Startwert. Danach verwendet die Datenbank pro Präfix mindestens den nächsten noch freien Wert oberhalb der zuletzt vergebenen Nummer. Eine später niedrigere Einstellung setzt den Zähler nicht zurück. Die bei Ausstellung vergebene Nummer steht im XML und bleibt mit dem archivierten PDF, dem Download-Dateinamen und dem Mailanhang verbunden. Bisherige Rechnungen behalten ihre bisherigen Nummern.
+
+Der geprüfte Rechnungspfad unterstützt inländische Bruttoabrechnung mit einem konfigurierten positiven Steuersatz. Nettoabrechnung, Steuerbefreiungen und grenzüberschreitende Fälle benötigen vor einer Freigabe eigene bestätigte Abrechnungsregeln. Die Rechnungs-E-Mail aus der Konfiguration erscheint als Dokumentkontakt. Die echte Absenderkonfiguration des Versanddienstes bleibt ein separater Freigabeschritt.

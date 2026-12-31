@@ -764,6 +764,13 @@
       "when": 1798127479296,
       "tag": "0108_subscription_invoice_format",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1798127479297,
+      "tag": "0109_configured_subscription_invoice_numbers",
+      "breakpoints": true
     }
   ]
 }

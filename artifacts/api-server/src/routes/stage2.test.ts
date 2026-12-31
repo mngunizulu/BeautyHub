@@ -1,4 +1,4 @@
-import { deliverNextSubscriptionInvoice } from "../services/subscription-invoices";
+import { deliverNextSubscriptionInvoice, invoiceNumber } from "../services/subscription-invoices";
 import { deliverNextWinbackEmail } from "../services/winback";
 import { deliverNextMarketingEmail } from "../services/marketing-email-delivery";
 import { applyDueSaasDowngrades } from "../services/saas-subscriptions";
@@ -10,7 +10,7 @@ import { runNextTestApplicationPayment } from "../services/business-application-
 import { provisionBusiness } from "./organizations";
 import { workspace } from "../services/workspace";
 import { readFileSync } from "node:fs";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID, createHash, createHmac } from "node:crypto";
@@ -370,6 +370,13 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(await runNextTestApplicationPayment()).toBe(false);
       expect(mock).not.toHaveBeenCalled();
       for (const [index, method] of (["card", "sepa_debit"] as const).entries()) {
+        if (zugferd && index === 1) {
+          const sandboxConfig = JSON.parse(readFileSync(join(process.cwd(), "config", "zugferd.test.json"), "utf8"));
+          sandboxConfig.settings.numbering.nextNumber = 1;
+          const configFile = join(capture, "lower-numbering.fixture");
+          await writeFile(configFile, JSON.stringify(sandboxConfig));
+          vi.stubEnv("BEAUTYHUB_ZUGFERD_TEST_CONFIG_PATH", configFile);
+        }
         const label = index ? "Sepa" : "Card";
         const actor = "qa-payment-" + label + "-" + suffix;
         const id = randomUUID();
@@ -598,6 +605,11 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(await deliverNextSubscriptionInvoice(captureBookingEmails(capture), later, zugferd)).toBe(false);
       const capturedInvoices = (await messages()).filter((message) => message.subject.includes("Testrechnung TEST-"));
       expect(capturedInvoices).toHaveLength(4);
+      if (zugferd) {
+        expect(archive.map((invoice) => invoice.documentNumber).sort()).toEqual([
+          "TEST-ZF-0004101", "TEST-ZF-0004102", "TEST-ZF-0004103", "TEST-ZF-0004104",
+        ]);
+      }
       for (const invoice of archive) {
         expect(invoice.format).toBe(zugferd ? "zugferd-test" : "test-pdf");
         if (zugferd) {
@@ -607,6 +619,8 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           expect(embedded?.xml).toContain("urn:cen.eu:en16931:2017");
           expect(embedded?.xml).toContain("Bookity Rechnungstest GmbH");
           expect(embedded?.xml).toContain("Testweg 27");
+          expect(embedded?.xml).toContain("Testregister");
+          expect(embedded?.xml).toContain("<ram:ID>" + invoice.documentNumber + "</ram:ID>");
           expect(embedded?.xml).toContain("billing@example.invalid");
           expect(embedded?.xml).toMatch(/<ram:RateApplicablePercent>7(?:\.00)?<\/ram:RateApplicablePercent>/);
           expect(embedded?.xml).toMatch(/<ram:GrandTotalAmount>49\.99<\/ram:GrandTotalAmount>/);
@@ -614,7 +628,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           expect(await validateXml(embedded!.xml, "en16931", { requireAllRuleSets: true }))
             .toMatchObject({ errors: [], skipped: [] });
         }
-        const number = "TEST-" + String(invoice.sequence).padStart(7, "0");
+        const number = invoiceNumber(invoice.sequence, invoice.documentNumber);
         const invoicePath = "/api/organizations/" + invoice.organizationId + "/saas/invoices";
         const actor = ["pi_Sepa", "pi_Recovery"].includes(invoice.paymentIntentId) ? "qa-payment-Sepa-" + suffix : "qa-payment-Card-" + suffix;
         const listed = await authed("get", invoicePath, actor);

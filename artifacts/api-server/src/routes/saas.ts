@@ -67,24 +67,24 @@ saasRouter.post(emailBilling + "/complete", emailBillingLimit, async (req, res) 
 saasRouter.use(business, requireAuthentication, requireOrganization, allowRoles("owner"));
 saasRouter.get(business + "/invoices", async (req, res) => {
   const { offset } = input(z.strictObject({ offset: z.coerce.number().int().min(0).max(10000).default(0) }), req.query);
-  const rows = await db.select({ id: subscriptionInvoices.id, sequence: subscriptionInvoices.sequence,
+  const rows = await db.select({ id: subscriptionInvoices.id, sequence: subscriptionInvoices.sequence, documentNumber: subscriptionInvoices.documentNumber,
     issuedAt: subscriptionInvoices.issuedAt, amountCents: subscriptionInvoices.amountCents,
     periodStartsAt: subscriptionInvoices.periodStartsAt, periodEndsAt: subscriptionInvoices.periodEndsAt,
     format: subscriptionInvoices.format, canDownload: isNotNull(subscriptionInvoices.content) })
     .from(subscriptionInvoices).where(eq(subscriptionInvoices.organizationId, tenantId(req)))
     .orderBy(desc(subscriptionInvoices.issuedAt), desc(subscriptionInvoices.sequence)).limit(21).offset(offset);
   res.set("Cache-Control", "private, no-store").json({
-    invoices: rows.slice(0, 20).map(({ sequence, ...invoice }) => ({ ...invoice, number: invoiceNumber(sequence) })),
+    invoices: rows.slice(0, 20).map(({ sequence, documentNumber, ...invoice }) => ({ ...invoice, number: invoiceNumber(sequence, documentNumber) })),
     hasMore: rows.length > 20,
   });
 });
 
 saasRouter.get(business + "/invoices/:invoiceId", async (req, res) => {
-  const [invoice] = await db.select({ sequence: subscriptionInvoices.sequence, content: subscriptionInvoices.content })
+  const [invoice] = await db.select({ sequence: subscriptionInvoices.sequence, documentNumber: subscriptionInvoices.documentNumber, content: subscriptionInvoices.content })
     .from(subscriptionInvoices).where(and(eq(subscriptionInvoices.id, uuid(req.params.invoiceId)),
       eq(subscriptionInvoices.organizationId, tenantId(req))));
   if (!invoice?.content) throw new HttpError(404, "Abo-Rechnung nicht gefunden.");
-  res.set("Cache-Control", "private, no-store").attachment("Bookity-" + invoiceNumber(invoice.sequence) + ".pdf")
+  res.set("Cache-Control", "private, no-store").attachment("Bookity-" + invoiceNumber(invoice.sequence, invoice.documentNumber) + ".pdf")
     .type("application/pdf").send(invoice.content);
 });
 

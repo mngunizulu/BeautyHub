@@ -28,3 +28,7 @@ Privacy notice draft for the preview: artifacts/beautyhub/public/datenschutz-pre
 - [ ] Club-Pass mit einem für Kartenzahlungen und Auszahlungen aktivierten deutschen Stripe-Connect-Sandbox-Händler kaufen. Den echten Connect-Webhook und die einmalige Freischaltung prüfen. [Lokaler Regressionstest](TEST_REPORT.md)
 - [ ] Eine als solche gekennzeichnete Testrechnung über einen verifizierten Resend-Absender an ein bestätigtes Testpostfach senden und den PDF-Empfang prüfen.
 - [ ] Rechnungsdaten, Steuerbehandlung, Abrechnungsformat und Live-Freigabe für die produktive Bookity-Abo-Abrechnung verbindlich klären. Der lokale Stripe-Sandbox-Lauf für erfolgreiche und abgelehnte Verlängerungen ist abgeschlossen.
+
+## Launch conversion
+
+- [ ] Work through the [Bookity launch checklist](RELEASE_READINESS.md#bookity-launch-checklist-for-test-and-demo-features). Prioritize Abo payments and invoicing, customer booking, isolation of synthetic data, and final DE/EN copy.

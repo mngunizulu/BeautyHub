@@ -5,6 +5,7 @@ const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 export const subscriptionInvoices = pgTable("subscription_invoices", {
   id: uuid("id").primaryKey(),
   sequence: serial("sequence").notNull().unique(),
+  documentNumber: text("document_number").unique(),
   organizationId: uuid("organization_id").notNull(),
   paymentIntentId: text("payment_intent_id").notNull().unique(),
   customerName: text("customer_name").notNull(),
@@ -19,3 +20,8 @@ export const subscriptionInvoices = pgTable("subscription_invoices", {
   attempts: integer("attempts").notNull().default(0),
   nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index("subscription_invoices_delivery_idx").on(table.state, table.nextAttemptAt), index("subscription_invoice_owner_lookup_idx").on(table.organizationId, table.issuedAt, table.sequence)]);
+
+export const subscriptionInvoiceNumberSeries = pgTable("subscription_invoice_number_series", {
+  prefix: text("prefix").primaryKey(),
+  lastNumber: integer("last_number").notNull(),
+});

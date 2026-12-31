@@ -162,21 +162,21 @@ operationsBusinessesRouter.use(archive, (_req, res, next) => {
 
 operationsBusinessesRouter.get(archive, async (req, res) => {
   const { before } = input(z.strictObject({ before: z.coerce.number().int().positive().optional() }), req.query);
-  const rows = await db.select({ id: subscriptionInvoices.id, sequence: subscriptionInvoices.sequence,
+  const rows = await db.select({ id: subscriptionInvoices.id, sequence: subscriptionInvoices.sequence, documentNumber: subscriptionInvoices.documentNumber,
     name: subscriptionInvoices.customerName, amountCents: subscriptionInvoices.amountCents,
     issuedAt: subscriptionInvoices.issuedAt, state: subscriptionInvoices.state }).from(subscriptionInvoices)
     .where(before === undefined ? undefined : lt(subscriptionInvoices.sequence, before))
     .orderBy(desc(subscriptionInvoices.sequence)).limit(21);
   const page = rows.slice(0, 20);
-  res.json({ rows: page.map(({ sequence, ...row }) => ({ ...row, number: invoiceNumber(sequence) })),
+  res.json({ rows: page.map(({ sequence, documentNumber, ...row }) => ({ ...row, number: invoiceNumber(sequence, documentNumber) })),
     next: rows.length > 20 ? page.at(-1)?.sequence : null });
 });
 
 operationsBusinessesRouter.get(archive + "/:invoiceId", async (req, res) => {
-  const [invoice] = await db.select({ content: subscriptionInvoices.content, sequence: subscriptionInvoices.sequence,
+  const [invoice] = await db.select({ content: subscriptionInvoices.content, sequence: subscriptionInvoices.sequence, documentNumber: subscriptionInvoices.documentNumber,
     organizationId: subscriptionInvoices.organizationId }).from(subscriptionInvoices)
     .where(eq(subscriptionInvoices.id, uuid(req.params.invoiceId)));
   if (!invoice?.content) throw new HttpError(404, "Abo-Rechnung nicht gefunden.");
   // The downloaded artifact is the same PDF passed to the email provider.
-  res.attachment("Bookity-" + invoiceNumber(invoice.sequence) + ".pdf").type("application/pdf").send(invoice.content);
+  res.attachment("Bookity-" + invoiceNumber(invoice.sequence, invoice.documentNumber) + ".pdf").type("application/pdf").send(invoice.content);
 });

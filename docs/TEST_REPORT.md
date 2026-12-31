@@ -987,3 +987,29 @@ Der Offline-Prüfbefehl akzeptierte vollständige synthetische Angaben und beans
 - In separatem lokalem PostgreSQL einen fälligen synthetischen Starter-Vertrag über 49,99 Euro verwendet. Die echte Stripe-Sandbox bestätigte genau eine Verlängerungszahlung. Die Stripe CLI lieferte das dazugehörige Sandbox-Ereignis payment_intent.succeeded an die lokale App. Der Webhook antwortete mit HTTP 204. Die Ereignis-ID wurde zusätzlich über die Stripe-Sandbox-API bestätigt.
 - Nach dem Versand in den lokalen Mitschnitt exakt denselben Request-Body und denselben Stripe-Signaturheader innerhalb des Signaturzeitfensters erneut an den lokalen Endpunkt gesendet. Wieder HTTP 204. Danach weiterhin eine archivierte ZUGFeRD-Rechnung, ein Aufruf des lokalen Versanddienstes, ein Mitschnitt, ein Versandversuch und keine weitere Verlängerung des bereits aktualisierten Abos.
 - Zwei Vorläufe mit einem fehlerhaften Aufzeichnungsaufbau erhielten HTTP 400. Im erfolgreichen Lauf leitete ein separater Loopback-Proxy die Originalbytes unverändert weiter. Der Anwendungscode wurde für den Test nicht geändert. Synthetische Stripe-Kunden und lokale Testdaten wurden bereinigt. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### Konfigurierter Aussteller und dauerhafter Rechnungsnummernkreis
+
+- Migration 0109 lokal in zwei isolierten PostgreSQL-Datenbanken geprüft. Je 121 Tests mit ZUGFeRD-Testrechnungen beziehungsweise bisherigen PDF-Rechnungen bestanden. TypeScript, ESLint und API-Build bestanden.
+- Aussteller, Anschrift, Steuerkennung, Registerangaben und Rechnungskontakt werden aus der Konfiguration bezogen. Vier synthetische ZUGFeRD-Rechnungen erhielten TEST-ZF-0004101 bis TEST-ZF-0004104. Ein während des Tests auf 1 abgesenkter Startwert setzte den bestehenden Nummernkreis nicht zurück. XML, Rechnungsliste, Download und Mailanhang verwendeten dieselbe dauerhaft gespeicherte Nummer. Die bisherigen PDF-Rechnungen behielten ihre Nummern.
+- Der Testpfad verwendete die separate Sandbox-Datei und lokale Mitschnitte. Der unterstützte Abrechnungsfall ist ein inländischer Bruttopreis mit konfiguriertem positivem Steuersatz. Die bestätigte Asart-Datei ist noch nicht mit dem laufenden System verbunden. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### Konfigurierter Nummernkreis mit zwei echten Stripe-Sandbox-Verlängerungen
+
+- Ein Starter-Testabo in separatem lokalen PostgreSQL mit einem synthetischen Stripe-Sandbox-Kunden und Visa-Testkarte verwendet. Für die zweite Fälligkeit wurde ausschließlich die Uhr des lokalen Verlängerungsjobs vorgestellt. Stripe bestätigte zwei unterschiedliche erfolgreiche PaymentIntents über je 49,99 Euro im Testmodus. Parallele Aufrufe erzeugten je Fälligkeit genau eine Zahlung.
+- Der Nummernkreis vergab TEST-ZF-0004101 und TEST-ZF-0004102. Pro Rechnung stimmten die gespeicherte Nummer, die Dokument-ID in factur-x.xml, die sichtbare Nummer im Betriebsdashboard sowie die Dateinamen von Download und Mailanhang überein. Beide XML-Dateien bestanden EN 16931 und Factur-X. Mit echter Clerk-Development-Sitzung des Betriebsinhabers in Chromium geprüft.
+- Archiv, Browserdownload und PDF im lokalen Mail-Mitschnitt waren je Rechnung bytegleich. SHA-256 für 4101: 3cbedc2a3674bfdeaca0189598991bce9eec7a130de8856fb8bd07fdd5b54b74. SHA-256 für 4102: 7c1af1d6516e7e4dc9f2663eb906224fcd9ab4a48abdb23bf74057f23048bee4.
+- Im ersten Lauf scheiterte die Browserprüfung an einer doppelten Textübereinstimmung im Testselektor. Mit einer Prüfung des sichtbaren Rechnungsnummernfelds bestand die vollständige Wiederholung. Testdatenbank, Sandbox-Kunden und Mitschnitte beider Läufe wurden bereinigt. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### Parallel fällige Stripe-Sandbox-Verlängerungen zweier Testbetriebe
+
+- Zwei synthetische Starter-Abos mit exakt derselben Fälligkeit, getrennten Stripe-Kunden und Visa-Testkarten in einer isolierten lokalen PostgreSQL-Datenbank angelegt. Beide Verlängerungsjobs parallel gestartet. Stripe bestätigte zwei unterschiedliche Zahlungen über je 49,99 Euro im Testmodus. Jede Zahlung war dem zugehörigen Betrieb zugeordnet.
+- Der gemeinsame Testnummernkreis vergab TEST-ZF-0004101 an Betrieb B und TEST-ZF-0004102 an Betrieb A. Beide XML-Dateien bestanden EN 16931 und Factur-X. Pro Betrieb stimmten XML-Rechnungsnummer, archivierte Nummer und PDF-Dateiname im lokalen Mail-Mitschnitt überein. Je Betrieb genau eine Rechnung und ein Mitschnitt. Ein weiterer Job fand keine fällige Verlängerung.
+- Die Testkunden, die isolierte Datenbank und die lokalen Mail-Mitschnitte wurden bereinigt. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### Rechnungsnummer nach abgelehnter Verlängerung und erfolgreichem Stripe-Wiederholungseinzug
+
+- In isoliertem lokalem PostgreSQL den Testnummernkreis mit zuletzt vergebener Nummer 4101 vorbereitet. Stripe lehnte die Verlängerung eines synthetischen Betriebs mit einer Ablehnungs-Testkarte ab. Der Zahlungsversuch blieb bei 0 Euro, die Abo-Laufzeit änderte sich nicht. Der Zähler blieb bei 4101, es gab weder eine Rechnung noch einen lokalen Mail-Mitschnitt.
+- Die Ersatzkarte wurde im echten Stripe-Sandbox-Checkout mit Test-Mastercard hinterlegt. Der Wiederholungseinzug ging über 49,99 Euro ein und verlängerte das Abo genau einmal. Der ursprüngliche PaymentIntent wurde storniert.
+- Genau eine ZUGFeRD-Rechnung erhielt die nächste freie Nummer TEST-ZF-0004102. Das eingebettete XML bestand EN 16931 und Factur-X. Der lokale Mail-Mitschnitt enthielt einen bytegleichen archivierten Anhang mit derselben Nummer. Wiederholte Job- und Abschlussaufrufe erzeugten keine weitere Zahlung.
+- Der Stripe-Testkunde, lokale Mitschnitt und temporäre Datenbank wurden bereinigt. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.

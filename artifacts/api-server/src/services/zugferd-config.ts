@@ -3,7 +3,7 @@ import { z } from "zod/v4";
 
 const required = z.string().trim().min(1).max(200);
 const optionalEmail = z.union([z.literal(""), z.email()]);
-const settings = z.strictObject({
+export const invoiceSettings = z.strictObject({
   seller: z.strictObject({
     name: required,
     address: z.strictObject({
@@ -23,7 +23,7 @@ const settings = z.strictObject({
   }),
   numbering: z.strictObject({
     prefix: z.string().trim().regex(/^[A-Z0-9][A-Z0-9_-]{0,20}$/i).refine((value) => !value.toUpperCase().startsWith("TEST")),
-    nextNumber: z.number().int().positive(),
+    nextNumber: z.number().int().min(1).max(2147483646),
   }),
   email: z.strictObject({
     fromAddress: z.email(),
@@ -41,21 +41,23 @@ const settings = z.strictObject({
   }
 });
 
+export type InvoiceSettings = z.infer<typeof invoiceSettings>;
+
 export function invoiceSettingsProblems(value: unknown): string[] {
-  const result = settings.safeParse(value);
+  const result = invoiceSettings.safeParse(value);
   return result.success ? [] : [...new Set(result.error.issues.map((issue) => issue.path.join(".") || "(Datei)"))];
 }
 
 const sandboxSettings = z.strictObject({
   mode: z.literal("sandbox"),
-  settings: settings.safeExtend({
-    tax: settings.shape.tax.extend({
+  settings: invoiceSettings.safeExtend({
+    tax: invoiceSettings.shape.tax.extend({
       priceBasis: z.literal("gross"),
       domesticTreatment: z.literal("standard"),
       domesticRatePercent: z.number().positive().max(100),
       customerMarkets: z.literal("de-only"),
     }),
-    numbering: z.strictObject({ prefix: z.literal("TEST-"), nextNumber: z.literal(1) }),
+    numbering: z.strictObject({ prefix: z.string().regex(/^TEST-[A-Z0-9]+-$/), nextNumber: z.number().int().min(1).max(2147483646) }),
     email: z.strictObject({
       fromAddress: z.email().endsWith(".invalid"),
       replyToAddress: z.union([z.literal(""), z.email().endsWith(".invalid")]),
