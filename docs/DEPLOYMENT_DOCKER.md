@@ -67,6 +67,10 @@ docker compose -p beautyhub-local exec api cat /app/booking-email/<event-id>.jso
 The worker retries failed deliveries with increasing delays and records a failed status after five attempts. Each queue row and capture is keyed by the booking event ID. Local captures can contain personal information such as recipient email and appointment details.
 
 Deployments keep delivery off unless explicitly configured. Render can send booking confirmations, reschedules and cancellations directly through Resend. Set `BEAUTYHUB_BOOKING_EMAIL_MODE=resend`, `BEAUTYHUB_BOOKING_EMAIL_APP_URL` to the HTTPS URL of the deployed BeautyHub service, `BEAUTYHUB_BOOKING_EMAIL_FROM` to a sender on a domain verified with Resend, and `RESEND_API_KEY` as a runtime secret. The customer can choose German or English and enable or disable booking email in their profile. German and enabled are the defaults. To use an email gateway, set `BEAUTYHUB_BOOKING_EMAIL_MODE=http`, `BEAUTYHUB_BOOKING_EMAIL_APP_URL`, `BEAUTYHUB_BOOKING_EMAIL_ENDPOINT`, and `BEAUTYHUB_BOOKING_EMAIL_TOKEN` in the API environment. Both URLs must use HTTPS. The gateway receives JSON fields `to`, `subject`, `text`, `html`, and `calendar`. It must attach the last field as an ICS file and deduplicate successful requests using the `Idempotency-Key` header, including when a response is lost. It should return a successful status only after accepting delivery. Keep gateway credentials out of the repository.
+Set `BEAUTYHUB_BOOKING_EMAIL_REMINDERS=1` to enable reminders. In Resend and local capture modes, Bookity schedules a reminder 24 hours before the appointment when the customer enables booking emails and reminders. Rescheduling replaces pending reminders. Cancellation removes them. The worker checks the booking status and the customer's preferences again at delivery time. Reminders use the existing optional email quota.
+
+Business application receipts use the language chosen when submitting the application. This is also the default for invitations and approval emails. Management Center staff can choose a different language before sending.
+
 
 ### Preview customer terms recovery
 

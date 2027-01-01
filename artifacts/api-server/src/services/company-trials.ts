@@ -1,15 +1,35 @@
-import { createHmac } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
-import { businessApplications, companyTrialIdentities, companyTrialVerifications, saasPlans } from "@workspace/db";
+import { createHmac, randomBytes } from "node:crypto";
+import { and, eq, isNull, sql } from "drizzle-orm";
+import { businessApplications, companyTrialIdentities, companyTrialKey, companyTrialVerifications, saasPlans } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import type { BookingTransaction } from "./booking-quote";
 
 type EvidenceFields = readonly string[];
 
-export function companyEvidenceFingerprint(type: "register" | "name_address", fields: EvidenceFields) {
-  const key = process.env.BEAUTYHUB_COMPANY_TRIAL_HMAC_KEY;
-  if (!key || !/^[0-9a-f]{64}$/i.test(key))
-    throw new HttpError(503, "Die Firmenprüfung ist in dieser Umgebung noch nicht eingerichtet.", "COMPANY_TRIAL_CONFIG_REQUIRED");
+async function activeCompanyTrialKey(tx: BookingTransaction) {
+  const configured = process.env.BEAUTYHUB_COMPANY_TRIAL_HMAC_KEY?.trim().toLowerCase() || undefined;
+  if (configured && !/^[0-9a-f]{64}$/.test(configured))
+    throw new HttpError(503, "Der hinterlegte Schlüssel für die Firmenprüfung ist ungültig.", "COMPANY_TRIAL_CONFIG_REQUIRED");
+  const read = async () => (await tx.select({ secret: companyTrialKey.secret }).from(companyTrialKey)
+    .where(eq(companyTrialKey.id, "active")))[0]?.secret;
+  let stored = await read();
+  if (!stored) {
+    await tx.execute(sql`select pg_advisory_xact_lock(1110716)`);
+    stored = await read();
+    if (!stored) {
+      const existing = configured ? [] : await tx.select({ id: companyTrialIdentities.id }).from(companyTrialIdentities).limit(1);
+      if (existing.length) throw new HttpError(503, "Für vorhandene Firmennachweise wird der bisherige Schlüssel benötigt.", "COMPANY_TRIAL_CONFIG_REQUIRED");
+      stored = configured ?? randomBytes(32).toString("hex");
+      await tx.insert(companyTrialKey).values({ id: "active", secret: stored });
+    }
+  }
+  if (configured && configured !== stored)
+    throw new HttpError(503, "Der hinterlegte Schlüssel stimmt nicht mit dem bestehenden Firmenabgleich überein.", "COMPANY_TRIAL_CONFIG_REQUIRED");
+  return stored;
+}
+
+export async function companyEvidenceFingerprint(tx: BookingTransaction, type: "register" | "name_address", fields: EvidenceFields) {
+  const key = await activeCompanyTrialKey(tx);
   const values = fields.map((value) => value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLocaleLowerCase("de-DE"));
   return createHmac("sha256", Buffer.from(key, "hex")).update(JSON.stringify([type, "DE", ...values])).digest("hex");
 }

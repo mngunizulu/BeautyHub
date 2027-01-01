@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { customFetch } from '@workspace/api-client-react';
-import { FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
+import { Field, FormStatus, Panel, PrimaryButton, inputCls } from '@/components/forms';
 import { getBookingData, sendBookingData } from '@/lib/booking';
 import { errorText } from '@/lib/api';
 
@@ -53,8 +53,15 @@ export function OperationsBusinesses({ canGrant, canExport }: { canGrant: boolea
   });
   const [invoiceBusiness, setInvoiceBusiness] = useState<string>();
   const invoice = useMutation({
-    mutationFn: ({ id, reference, dueOn }: { id: string; reference: string; dueOn: string }) =>
-      sendBookingData(path + "/" + id + "/invoices", { reference, dueOn }, "POST"),
+    mutationFn: ({ id, reference, dueOn, pdf }: { id: string; reference: string; dueOn: string; pdf?: File }) => {
+      const endpoint = path + "/" + id + "/invoices";
+      if (!pdf) return sendBookingData(endpoint, { reference, dueOn }, "POST");
+      if (pdf.size > 3 * 1024 * 1024) throw new Error("Die PDF-Datei darf höchstens 3 MiB groß sein.");
+      return customFetch(endpoint, { method: "POST", body: pdf, headers: {
+        "Content-Type": "application/pdf",
+        "Bookity-Invoice-Metadata": encodeURIComponent(JSON.stringify({ reference, dueOn })),
+      } });
+    },
     onSuccess: async () => { setInvoiceBusiness(undefined); await query.refetch(); },
   });
   const settle = useMutation({
@@ -131,7 +138,9 @@ export function OperationsBusinesses({ canGrant, canExport }: { canGrant: boolea
         {canExport && invoiceBusiness === row.id && <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
-          invoice.mutate({ id: row.id, reference: String(fields.get('reference')), dueOn: String(fields.get('dueOn')) });
+          const pdf = fields.get('pdf');
+          invoice.mutate({ id: row.id, reference: String(fields.get('reference')), dueOn: String(fields.get('dueOn')),
+            pdf: pdf instanceof File && pdf.size > 0 ? pdf : undefined });
         }}>
           <label className="grid gap-1">Rechnungsnummer
             <input name="reference" className={inputCls} required maxLength={100} />
@@ -139,6 +148,10 @@ export function OperationsBusinesses({ canGrant, canExport }: { canGrant: boolea
           <label className="grid gap-1">Fällig laut Rechnung
             <input name="dueOn" type="date" className={inputCls} required />
           </label>
+          <Field id="external-invoice-pdf" label="Rechnung als PDF (optional, max. 3 MiB)">
+            <input id="external-invoice-pdf" name="pdf" type="file" accept="application/pdf,.pdf" className={inputCls} />
+          </Field>
+          <p className="w-full text-sm text-muted-foreground">Mit PDF kann der Betriebsinhaber die Rechnung unter „Abo-Rechnungen“ herunterladen.</p>
           <PrimaryButton testId="ops-save-invoice" pending={invoice.isPending}>Rechnung speichern</PrimaryButton>
           <button type="button" className="underline" disabled={invoice.isPending} onClick={() => setInvoiceBusiness(undefined)}>Abbrechen</button>
         </form>}

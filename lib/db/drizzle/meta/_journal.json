@@ -771,6 +771,20 @@
       "when": 1798127479297,
       "tag": "0109_configured_subscription_invoice_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1798127479298,
+      "tag": "0110_external_invoice_pdfs",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1798127479299,
+      "tag": "0111_company_trial_review_automation",
+      "breakpoints": true
     }
   ]
 }

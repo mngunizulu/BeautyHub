@@ -9,7 +9,8 @@ import { input, uuid } from "../lib/input";
 import { csvLabel } from "../lib/csv";
 import { saasDay } from "../services/saas-subscriptions";
 import { paymentSignal } from "../services/payment-signal";
-import { Router } from "express";
+import { raw, Router } from "express";
+import { PDFDocument } from "pdf-lib";
 
 // Mount only inside operationsRouter, after its /ops authentication gate.
 export const operationsBusinessesRouter = Router();
@@ -119,14 +120,33 @@ function billingStaff(res: import("express").Response) {
   return staff.id;
 }
 
-operationsBusinessesRouter.post(path + "/:id/invoices", async (req, res) => {
+const externalInvoiceMetadata = z.strictObject({ reference: z.string().trim().min(1).max(100), dueOn: z.iso.date() });
+
+operationsBusinessesRouter.post(path + "/:id/invoices", (_req, res, next) => {
+  billingStaff(res);
+  next();
+}, raw({ type: "application/pdf", limit: "3mb", inflate: false }), async (req, res) => {
   const recordedBy = billingStaff(res);
   const organizationId = uuid(req.params.id);
-  const data = input(z.strictObject({ reference: z.string().trim().min(1).max(100), dueOn: z.iso.date() }), req.body);
+  let metadata: unknown = req.body;
+  let pdf: Buffer | undefined;
+  if (req.is("application/pdf")) {
+    try {
+      metadata = JSON.parse(decodeURIComponent(req.get("Bookity-Invoice-Metadata") ?? ""));
+    } catch { throw new HttpError(400, "Rechnungsnummer und Fälligkeit fehlen oder sind ungültig."); }
+    if (!Buffer.isBuffer(req.body) || req.body.subarray(0, 5).toString() !== "%PDF-")
+      throw new HttpError(400, "Bitte lade eine gültige PDF-Rechnung hoch.");
+    pdf = req.body;
+    try {
+      const document = await PDFDocument.load(pdf, { updateMetadata: false, throwOnInvalidObject: true });
+      if (document.getPageCount() < 1) throw new Error("Empty PDF");
+    } catch { throw new HttpError(400, "Die Datei muss ein lesbares PDF ohne Passwortschutz sein."); }
+  }
+  const data = input(externalInvoiceMetadata, metadata);
   const [business] = await db.select({ id: organizations.id }).from(organizations)
     .where(and(eq(organizations.id, organizationId), not(organizations.isDemo)));
   if (!business) throw new HttpError(404, "Betrieb nicht gefunden.");
-  const [invoice] = await db.insert(platformInvoices).values({ ...data, organizationId, recordedBy })
+  const [invoice] = await db.insert(platformInvoices).values({ ...data, organizationId, recordedBy, pdf })
     .onConflictDoNothing({ target: [platformInvoices.organizationId, platformInvoices.reference] }).returning({ id: platformInvoices.id });
   if (!invoice) throw new HttpError(409, "Diese Rechnungsnummer wurde bereits erfasst.");
   res.status(201).json(invoice);

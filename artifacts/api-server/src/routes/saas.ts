@@ -5,9 +5,9 @@ import { emailQuotaView } from "../services/email-quota";
 import { publishedTariffs, tariffCodes } from "../services/tariff-catalog";
 import { Router, type IRouter } from "express";
 import { rateLimit } from "express-rate-limit";
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db, locations, organizations, saasChanges, saasPlans, saasSubscriptions, subscriptionInvoices } from "@workspace/db";
+import { db, locations, organizations, platformInvoices, saasChanges, saasPlans, saasSubscriptions, subscriptionInvoices } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input, tenantId, uuid } from "../lib/input";
 import { allowRoles, requireAuthentication, requireOrganization } from "../middlewares/authentication";
@@ -67,16 +67,36 @@ saasRouter.post(emailBilling + "/complete", emailBillingLimit, async (req, res) 
 saasRouter.use(business, requireAuthentication, requireOrganization, allowRoles("owner"));
 saasRouter.get(business + "/invoices", async (req, res) => {
   const { offset } = input(z.strictObject({ offset: z.coerce.number().int().min(0).max(10000).default(0) }), req.query);
-  const rows = await db.select({ id: subscriptionInvoices.id, sequence: subscriptionInvoices.sequence, documentNumber: subscriptionInvoices.documentNumber,
-    issuedAt: subscriptionInvoices.issuedAt, amountCents: subscriptionInvoices.amountCents,
-    periodStartsAt: subscriptionInvoices.periodStartsAt, periodEndsAt: subscriptionInvoices.periodEndsAt,
-    format: subscriptionInvoices.format, canDownload: isNotNull(subscriptionInvoices.content) })
-    .from(subscriptionInvoices).where(eq(subscriptionInvoices.organizationId, tenantId(req)))
-    .orderBy(desc(subscriptionInvoices.issuedAt), desc(subscriptionInvoices.sequence)).limit(21).offset(offset);
+  const organizationId = tenantId(req);
+  const { rows } = await db.execute<{
+    id: string; sequence: number | null; documentNumber: string | null; issuedAt: Date;
+    amountCents: number | null; periodStartsAt: Date | null; periodEndsAt: Date | null;
+    format: "test-pdf" | "zugferd-test" | "external-pdf"; canDownload: boolean; dueOn: string | null; paidAt: Date | null;
+  }>(sql`
+    select id, sequence, document_number as "documentNumber", issued_at as "issuedAt", amount_cents as "amountCents",
+      period_starts_at as "periodStartsAt", period_ends_at as "periodEndsAt", format,
+      content is not null as "canDownload", null::text as "dueOn", null::timestamptz as "paidAt"
+    from subscription_invoices where organization_id = ${organizationId}
+    union all
+    select id, null, reference, recorded_at, null, null, null, 'external-pdf', true, due_on::text, paid_at
+    from platform_invoices where organization_id = ${organizationId} and pdf is not null
+    order by "issuedAt" desc, id desc, format
+    limit 21 offset ${offset}`);
   res.set("Cache-Control", "private, no-store").json({
-    invoices: rows.slice(0, 20).map(({ sequence, documentNumber, ...invoice }) => ({ ...invoice, number: invoiceNumber(sequence, documentNumber) })),
+    invoices: rows.slice(0, 20).map(({ sequence, documentNumber, ...invoice }) => ({
+      ...invoice, number: sequence === null ? documentNumber : invoiceNumber(sequence, documentNumber),
+    })),
     hasMore: rows.length > 20,
   });
+});
+
+saasRouter.get(business + "/external-invoices/:invoiceId", async (req, res) => {
+  const id = uuid(req.params.invoiceId);
+  const [invoice] = await db.select({ pdf: platformInvoices.pdf }).from(platformInvoices)
+    .where(and(eq(platformInvoices.id, id), eq(platformInvoices.organizationId, tenantId(req))));
+  if (!invoice?.pdf) throw new HttpError(404, "Rechnung nicht gefunden.");
+  res.set("Cache-Control", "private, no-store").attachment("Bookity-Rechnung-" + id + ".pdf")
+    .type("application/pdf").send(invoice.pdf);
 });
 
 saasRouter.get(business + "/invoices/:invoiceId", async (req, res) => {

@@ -30,7 +30,7 @@ const optional = (max = 120) => z.string().trim().max(max).optional();
 const postal = z.string().regex(/^\d{5}$/);
 const tokenInput = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const firstForm = z.strictObject({
-  requestId: z.uuid(), businessName: field(), city: field(), ownerName: field(), postalCode: postal, country: z.literal("DE"),
+  requestId: z.uuid(), language: z.enum(["de", "en"]).optional(), businessName: field(), city: field(), ownerName: field(), postalCode: postal, country: z.literal("DE"),
   categoryIds: z.array(z.uuid()).min(1).max(10), teamSize: z.enum(["1", "2-4", "5-7", "8+"]),
   phone: optional(40).refine((value) => !value || /^[+0-9 ()/.-]{6,40}$/.test(value)),
   plan: z.enum(["starter", "professional", "business_pro", "enterprise", "demo"]).optional(), source: optional(), businessEmail: z.email().max(254).transform((email) => email.toLowerCase()).optional(),
@@ -38,7 +38,7 @@ const firstForm = z.strictObject({
 const agreementVersion = "business-preview-2026-12-17";
 const fullForm = z.strictObject({
   legalName: field(), legalForm: field(), representative: field(), street: field(), houseNumber: field(20),
-  postalCode: postal, city: field(), billingAddress: optional(300), register: optional(200),
+  postalCode: postal, city: field(), billingAddress: optional(300), register: optional(200), civilNames: optional(4800),
   vatId: optional(30), businessTaxId: optional(30), tradingName: optional(), taxNumber: optional(32), phone: optional(40),
 });
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -72,6 +72,7 @@ businessApplicationsRouter.post(path, rateLimit({ windowMs: 3600000, limit: 12, 
   const identity = (await loadIdentity(req, { refreshProfile: true }))!;
   if (!identity.emailVerified || !identity.email || identity.deletionRequestedAt) throw new HttpError(403, "Eine verifizierte E-Mail-Adresse ist erforderlich.");
   const { requestId, businessName, city, ownerName, teamSize, ...initial } = input(firstForm, req.body);
+  const language = initial.language ?? identity.emailLanguage;
   const result = await db.transaction(async (tx) => {
     const replay = async () => {
       const [existing] = await tx.select({ ...visible, applicantId: applications.applicantId })
@@ -92,6 +93,19 @@ businessApplicationsRouter.post(path, rateLimit({ windowMs: 3600000, limit: 12, 
     const eventId = await append(tx, row.id, identity.id, "received", null, "received");
     return { created: true, row: { ...row, eventId } };
   });
+  if (result.created && "eventId" in result.row && result.row.eventId) {
+    let delivery: "sent" | "captured" | "manual" | "failed" = "manual";
+    try {
+      const provider = configuredBookingEmailProvider();
+      if (provider) {
+        await provider(result.row.eventId, { to: identity.email, calendar: "",
+          ...renderApplicationMail("received", language, businessName, { reference: requestId }) });
+        delivery = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE === "capture" ? "captured" : "sent";
+      }
+    } catch { delivery = "failed"; }
+    await db.update(events).set({ mailTemplate: "received:" + language + ":v" + applicationTemplateVersion,
+      mailDelivery: delivery }).where(eq(events.id, result.row.eventId));
+  }
   res.status(result.created ? 201 : 200).json(result.row);
 });
 
@@ -180,9 +194,10 @@ businessApplicationsRouter.post(ops + "/:id/mail-preview", async (req, res) => {
   const [row] = await db.select({ businessName: applications.businessName, contactEmail: applications.contactEmail, initial: applications.initial })
     .from(applications).where(eq(applications.id, id));
   if (!row) throw notFound();
-  const link = action === "invite" ? (language === "de" ? "[Einladungslink]" : "[Invitation link]") : undefined;
+  const link = action === "invite" ? (language === "de" ? "[Einladungslink]" : "[Invitation link]") : action === "approve" ? (language === "de" ? "[Link zum Betriebsdashboard]" : "[Business dashboard link]") : undefined;
+  const paymentPending = action === "approve" && !!await db.query.businessApplicationPayments.findFirst({ where: eq(payments.applicationId, id), columns: { id: true } });
   res.json({ to: row.initial.businessEmail ?? row.contactEmail, version: applicationTemplateVersion,
-    ...renderApplicationMail(action, language, row.businessName, note, link) });
+    ...renderApplicationMail(action, language, row.businessName, { note, link, paymentPending }) });
 });
 
 businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], async (req, res) => {
@@ -195,12 +210,10 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
     note: optional(1000), offer: z.strictObject({ amountCents: z.number().int().min(1).max(10000000), locationLimit: z.number().int().min(1).max(1000) }).optional(),
   }), req.body);
   const mailAction = applicationMailActions.find((item) => item === action);
-  const mailLanguage = language ?? "de";
-  const template = mailAction + ":" + mailLanguage + ":v" + applicationTemplateVersion;
   if (staffId && (!mailAction || !requestId))
     throw new HttpError(400, "Für diese Aktion sind eine E-Mail-Vorlage und eine Vorgangs-ID erforderlich.");
   const mode = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE;
-  const provider = staffId && ["capture", "resend", "http"].includes(mode ?? "") ? configuredBookingEmailProvider() : undefined;
+  const provider = staffId && ["capture", "resend", "resend-test", "http"].includes(mode ?? "") ? configuredBookingEmailProvider() : undefined;
   res.setHeader("Cache-Control", "no-store");
   let verified: { userId: string; email: string } | undefined;
   if (action === "approve") {
@@ -215,10 +228,13 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
   const result = await db.transaction(async (tx) => {
     const [row] = await tx.select().from(applications).where(eq(applications.id, id)).for("update");
     if (!row) throw notFound();
+    const mailLanguage = language ?? row.initial.language ?? "de";
+    const templatePrefix = mailAction + ":" + mailLanguage + ":v";
+    const template = templatePrefix + applicationTemplateVersion;
     if (staffId && requestId) {
       const [prior] = await tx.select().from(events).where(eq(events.id, requestId));
       if (prior) {
-        if (prior.applicationId !== id || prior.platformStaffId !== staffId || prior.mailTemplate !== template || prior.note !== (note ?? null))
+        if (prior.applicationId !== id || prior.platformStaffId !== staffId || !prior.mailTemplate?.startsWith(templatePrefix) || prior.note !== (note ?? null))
           throw new HttpError(409, "Diese Vorgangs-ID wurde bereits verwendet.");
         return { status: prior.toStatus, organizationId: row.organizationId, delivery: prior.mailDelivery, eventId: prior.id };
       }
@@ -240,6 +256,7 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
       return { status: row.status, organizationId: row.organizationId, eventId };
     }
     let token: string | undefined;
+    let paymentPending = false;
     let organizationId = row.organizationId;
     const contactEmail = row.initial.businessEmail ?? row.contactEmail;
     let status: Status;
@@ -272,6 +289,7 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
             payment.businessUserId !== account.id || row.organizationId) throw new HttpError(409, "Vor Freigabe muss das Geschäftskonto die Test-Zahlungsmethode und den Tarif bestätigen.");
         organizationId = await provisionBusiness(tx, { name: row.businessName, categoryId: row.initial.categoryIds[0]!,
           categoryIds: row.initial.categoryIds, address: row.details, pendingPayment: true, locationLimit: payment.locationLimit ?? undefined }, account, actorId);
+        paymentPending = true;
         const freePeriodEndsAt = payment.scheduledBilling ? new Date(Date.now() + freeBillingPeriod) : null;
         await tx.update(payments).set({ status: "queued", approvedBy: actorId, approvedByStaff: staffId,
           freePeriodEndsAt, firstDueAt: freePeriodEndsAt,
@@ -291,16 +309,16 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
     if (staffId && requestId) {
       await tx.insert(events).values({ id: requestId, applicationId: id, platformStaffId: staffId, action,
         fromStatus: row.status, toStatus: status, note, mailTemplate: template, mailDelivery: provider ? "pending" : "manual" });
-      return { status, organizationId, eventId: requestId, token, contactEmail, businessName: row.businessName };
+      return { status, organizationId, eventId: requestId, token, contactEmail, businessName: row.businessName, mailLanguage, paymentPending };
     }
     const eventId = await append(tx, id, actorId, action, row.status, status, note);
-    return { status, organizationId, token, eventId, contactEmail };
+    return { status, organizationId, token, eventId, contactEmail, businessName: row.businessName, mailLanguage };
   });
   if (staffId && mailAction) {
     if (!("businessName" in result) || !result.businessName || !result.eventId || !result.contactEmail) {
       res.json(result); return;
     }
-    const { token, contactEmail, businessName, eventId, status, organizationId } = result;
+    const { token, contactEmail, businessName, eventId, status, organizationId, mailLanguage, paymentPending } = result;
     const invitationPath = token ? "/betriebsantrag/vollantrag#" + token : undefined;
     if (!provider) {
       res.json({ status, organizationId, eventId, invitationPath, delivery: "manual" });
@@ -308,24 +326,23 @@ businessApplicationsRouter.post([admin + "/:id/actions", ops + "/:id/actions"], 
     }
     let delivery: "captured" | "sent" | "failed" = mode === "capture" ? "captured" : "sent";
     try {
-      const link = invitationPath ? new URL(invitationPath, onboardingOrigin()).href : undefined;
-      await provider(eventId, { to: contactEmail, calendar: "", ...renderApplicationMail(mailAction, mailLanguage, businessName, note, link) });
+      const link = invitationPath || mailAction === "approve" ? new URL(invitationPath ?? "/unternehmen/" + organizationId, onboardingOrigin()).href : undefined;
+      await provider(eventId, { to: contactEmail, calendar: "", ...renderApplicationMail(mailAction, mailLanguage ?? "de", businessName, { note, link, paymentPending }) });
     } catch { delivery = "failed"; }
     await db.update(events).set({ mailDelivery: delivery }).where(eq(events.id, eventId));
     res.json({ status, organizationId, eventId, invitationPath, delivery });
     return;
   }
-  const { token, contactEmail, ...outcome } = result;
+  const { token, contactEmail, businessName, mailLanguage, paymentPending: _paymentPending, ...outcome } = result;
   if (!token) { res.json(outcome); return; }
   let delivery = "manual";
   const invitationPath = "/betriebsantrag/vollantrag#" + token;
   try {
     const provider = configuredBookingEmailProvider();
-    if (provider && contactEmail) {
+    if (provider && contactEmail && businessName) {
       const url = new URL(invitationPath, onboardingOrigin()).href;
-      await provider(outcome.eventId!, { to: contactEmail, calendar: "", subject: "Bookity · Einladung zum Betriebsantrag",
-        text: "Melde dich mit der eingeladenen Adresse an und vervollständige den Antrag. Der Link gilt 72 Stunden.\n" + url,
-        html: '<p>Vervollständige deinen Betriebsantrag innerhalb von 72 Stunden.</p><p><a href="' + url.replaceAll("&", "&amp;").replaceAll('"', "&quot;") + '">Vollantrag öffnen</a></p>' });
+      await provider(outcome.eventId!, { to: contactEmail, calendar: "",
+        ...renderApplicationMail("invite", mailLanguage ?? "de", businessName, { link: url }) });
       delivery = "sent";
     }
   } catch {

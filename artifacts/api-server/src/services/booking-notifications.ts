@@ -1,3 +1,4 @@
+import { publicLocation } from "./marketplace-visibility";
 import { loadTariffAccess } from "./saas-entitlements";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { bookingEvents, bookingNotifications, businessMarketingPreferences, locations, organizations, users, type reservations } from "@workspace/db";
@@ -10,14 +11,40 @@ type EventKind = typeof bookingEvents.$inferSelect.kind;
 
 const copy = {
   de: {
-    titles: { confirmed: "Termin bestätigt", rescheduled: "Termin umgebucht", cancelled: "Termin storniert", reminder: "Terminerinnerung" },
+    rescheduled: "Termin umgebucht",
+    subjects: {
+      confirmed: (name: string) => "Dein Termin bei " + name + " wurde bestätigt! 🎉",
+      reminder: (name: string) => "Erinnerung: Dein Termin bei " + name + " steht bevor",
+      cancelled: (name: string) => "Dein Termin bei " + name + " wurde storniert",
+    },
+    intros: {
+      confirmed: "Vielen Dank für deine Buchung! Dein Termin ist bestätigt. Wir freuen uns auf deinen Besuch.",
+      reminder: "Wir möchten dich an deinen bevorstehenden Termin erinnern und freuen uns auf deinen Besuch.",
+      cancelled: "Dein Termin wurde storniert.",
+    },
+    businessLabel: "Betrieb", addressLabel: "Adresse", rebook: "Neuen Termin buchen",
+    signature: (name: string) => "Viele Grüße, dein Team von " + name,
+    footer: (name: string) => "Diese E-Mail wurde automatisch über Bookity im Auftrag von " + name + " versendet.",
     locale: "de-DE", greeting: "Hallo", booking: "Buchungsnummer", until: "bis", total: "Gesamtbetrag",
     manage: "Termin verwalten", calendar: "Kalenderdatei im Anhang.", review: "Termin bewerten",
     thanks: "Danke für deinen Besuch bei", unsubscribe: "Werbe-E-Mails abbestellen",
     terms: (hours: number, late: string, noShow: string) => `Stornofrist ${hours} Stunden. Späte Stornierung ${late}, Nichterscheinen ${noShow}.`,
   },
   en: {
-    titles: { confirmed: "Appointment confirmed", rescheduled: "Appointment rescheduled", cancelled: "Appointment cancelled", reminder: "Appointment reminder" },
+    rescheduled: "Appointment rescheduled",
+    subjects: {
+      confirmed: (name: string) => "Your appointment at " + name + " is confirmed! 🎉",
+      reminder: (name: string) => "Reminder: Your appointment at " + name + " is coming up",
+      cancelled: (name: string) => "Your appointment at " + name + " has been cancelled",
+    },
+    intros: {
+      confirmed: "Thank you for booking! Your appointment is confirmed. We look forward to seeing you.",
+      reminder: "This is a reminder about your upcoming appointment. We look forward to seeing you.",
+      cancelled: "Your appointment has been cancelled.",
+    },
+    businessLabel: "Business", addressLabel: "Address", rebook: "Book a new appointment",
+    signature: (name: string) => "Best wishes, the team at " + name,
+    footer: (name: string) => "This email was sent automatically through Bookity on behalf of " + name + ".",
     locale: "en-GB", greeting: "Hello", booking: "Booking reference", until: "to", total: "Total",
     manage: "Manage appointment", calendar: "Calendar file attached.", review: "Review appointment",
     thanks: "Thank you for visiting", unsubscribe: "Unsubscribe from marketing emails",
@@ -48,7 +75,8 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
   const origin = process.env.BEAUTYHUB_BOOKING_EMAIL_APP_URL;
   const mode = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE;
   if (!event || !origin || (mode !== "capture" && mode !== "http" && mode !== "resend" && mode !== "resend-test") || !booking.userId || kind === "no_show") return;
-  const [profile] = await tx.select({ email: users.email, language: users.emailLanguage, bookingEmailsEnabled: users.bookingEmailsEnabled, name: users.displayName, remindersEnabled: users.emailNotifications, venue: locations, business: organizations })
+  const [profile] = await tx.select({ email: users.email, language: users.emailLanguage, bookingEmailsEnabled: users.bookingEmailsEnabled, name: users.displayName, remindersEnabled: users.emailNotifications, venue: locations, business: organizations,
+    canRebook: kind === "cancelled" ? sql<boolean>`coalesce(${publicLocation}, false)` : sql<boolean>`false` })
     .from(users).innerJoin(locations, eq(locations.id, booking.locationId))
     .innerJoin(organizations, eq(organizations.id, locations.organizationId))
     .where(and(eq(users.id, booking.userId), eq(users.emailVerified, true)));
@@ -85,11 +113,19 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
   const policy = booking.policySnapshot;
   const lateFee = euro(estimatedFeeCents(booking.priceCents, { kind: policy.lateFeeType, value: policy.lateFeeValue }));
   const noShowFee = euro(estimatedFeeCents(booking.priceCents, { kind: policy.noShowFeeType, value: policy.noShowFeeValue }));
-  const subject = words.titles[kind] + " · " + venue.name;
+  const subject = kind === "rescheduled" ? words.rescheduled + " · " + venue.name : words.subjects[kind](venue.name);
+  const reminderServices = booking.items.map((line) => [line.name, line.variantName, line.professionalName].filter(Boolean).join(" · "));
+  const timeRange = formatBookingEmailRange(booking.startsAt, booking.endsAt, language, venue.timezone);
+  const greeting = words.greeting + " " + profile.name + ",";
+  const businessLine = words.businessLabel + ": " + venue.name;
+  const addressLine = address && words.addressLabel + ": " + address;
+  const reference = words.booking + " " + booking.id;
   const details = [
-    words.greeting + " " + profile.name + ",",
-    words.booking + " " + booking.id,
-    formatBookingEmailRange(booking.startsAt, booking.endsAt, language, venue.timezone),
+    greeting,
+    kind !== "rescheduled" && words.intros[kind],
+    reference,
+    businessLine,
+    timeRange,
     ...(booking.bundleCheckout ? [(language === "de" ? "Leistungspaket: " : "Service bundle: ") + booking.bundleCheckout.bundleName] : []),
     ...services,
     words.total + " " + euro(booking.priceCents),
@@ -99,33 +135,46 @@ export async function recordBookingEvent(tx: BookingTransaction, booking: Bookin
     ...(booking.bundleCheckout && kind !== "cancelled" ? [
       (language === "de" ? "Bei Buchung vor Ort fällig: " : "Balance due in person at booking: ") + euro(booking.bundleCheckout.dueCents),
     ] : []),
-    ...(booking.bundleCheckout && kind === "cancelled" ? [
-      (language === "de" ? "Stornogebühr: " : "Cancellation fee: ") + euro(estimatedFeeCentsValue ?? 0),
+    ...(kind === "cancelled" && (booking.bundleCheckout || (estimatedFeeCentsValue ?? 0) > 0) ? [
+      (language === "de" ? "Voraussichtliche Stornogebühr: " : "Estimated cancellation fee: ") + euro(estimatedFeeCentsValue ?? 0),
     ] : []),
     ...(voucherCreditCents > 0 ? [
       (language === "de" ? "Gutschrift auf deinen Wertgutschein: " : "Credit returned to your gift voucher: ") + euro(voucherCreditCents),
     ] : []),
-    words.terms(policy.noticeHours, lateFee, noShowFee),
-    ...(policy.exceptions ? [policy.exceptions] : []),
-    venue.name + " · " + address,
+    kind !== "cancelled" && words.terms(policy.noticeHours, lateFee, noShowFee),
+    kind !== "cancelled" && policy.exceptions,
+    addressLine,
     [business.phone, business.contactEmail].filter(Boolean).join(" · "),
-  ].filter(Boolean);
+  ].filter((line): line is string => !!line);
   const logo = /^https:\/\//i.test(business.logoUrl) ? `<img src="${escapeHtml(business.logoUrl)}" width="64" alt="" />` : "";
-  const payload = {
-    to: profile.email, subject,
-    text: ["Bookity", subject, ...details, words.manage + ": " + manage.href, words.calendar].join("\n\n"),
-    html: `<!doctype html><html lang="${language}"><meta charset="utf-8"><body style="font-family:system-ui,sans-serif"><main style="max-width:38rem;margin:auto;padding:1rem"><p><strong>Bookity</strong></p>${logo}<h1>${escapeHtml(subject)}</h1>${details.map((line) => "<p>" + escapeHtml(line) + "</p>").join("")}<p><a href="${escapeHtml(manage.href)}">${words.manage}</a></p><p>${words.calendar}</p></main></body></html>`,
-    calendar: bookingCalendarFile({ id: booking.id, salon: venue.name, address, services,
-      startsAt: booking.startsAt, endsAt: booking.endsAt, sequence: revision!.count, stamp: event.createdAt, cancelled: kind === "cancelled" }),
+  const link = profile.canRebook && !business.firstPaymentPending
+    ? { label: words.rebook, url: new URL("/salons/" + encodeURIComponent(venue.slug), origin) }
+    : { label: words.manage, url: manage };
+  const calendar = bookingCalendarFile({ id: booking.id, salon: venue.name, address, services,
+    startsAt: booking.startsAt, endsAt: booking.endsAt, sequence: revision!.count, stamp: event.createdAt, cancelled: kind === "cancelled" });
+  const render = (title: string, lines: string[], action: typeof link, attachment = "") => {
+    const closing = [words.signature(venue.name), words.footer(venue.name)];
+    return {
+      to: profile.email!, subject: title, calendar: attachment,
+      text: ["Bookity", title, ...lines, action.label + ": " + action.url.href, attachment && words.calendar, ...closing].filter(Boolean).join("\n\n"),
+      html: '<!doctype html><html lang="' + language + '"><meta charset="utf-8"><body style="font-family:system-ui,sans-serif"><main style="max-width:38rem;margin:auto;padding:1rem"><p><strong>Bookity</strong></p>' +
+        logo + "<h1>" + escapeHtml(title) + "</h1>" + lines.map((line) => "<p>" + escapeHtml(line) + "</p>").join("") +
+        '<p><a href="' + escapeHtml(action.url.href) + '">' + action.label + "</a></p>" +
+        (attachment ? "<p>" + words.calendar + "</p>" : "") + closing.map((line) => "<p>" + escapeHtml(line) + "</p>").join("") +
+        "</main></body></html>",
+    };
   };
-  await tx.insert(bookingNotifications).values({ eventId: event.id, payload });
+  await tx.insert(bookingNotifications).values({ eventId: event.id, payload: render(subject, details, link, calendar) });
   const reminderAt = new Date(+booking.startsAt - 86400000);
-  if (mode === "capture" && process.env.BEAUTYHUB_BOOKING_EMAIL_REMINDERS === "1" &&
+  if (supportsBookingReminder(mode) && process.env.BEAUTYHUB_BOOKING_EMAIL_REMINDERS === "1" &&
       profile.remindersEnabled && kind !== "cancelled" && +reminderAt > Date.now()) {
     const [reminder] = await tx.insert(bookingEvents).values({ bookingId: booking.id, kind: "reminder" }).returning({ id: bookingEvents.id });
-    const reminderSubject = words.titles.reminder + " · " + venue.name;
     await tx.insert(bookingNotifications).values({ eventId: reminder!.id, availableAt: reminderAt,
-      payload: { ...payload, subject: reminderSubject,
-        text: payload.text.replace(subject, () => reminderSubject), html: payload.html.replace(escapeHtml(subject), () => escapeHtml(reminderSubject)) } });
+      payload: render(words.subjects.reminder(venue.name), [greeting, words.intros.reminder, businessLine, timeRange,
+        ...reminderServices, addressLine].filter(Boolean), { label: words.manage, url: manage }) });
   }
+}
+
+export function supportsBookingReminder(mode: string | undefined) {
+  return mode === "capture" || mode === "resend" || mode === "resend-test";
 }

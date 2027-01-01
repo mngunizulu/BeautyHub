@@ -1,3 +1,4 @@
+import { supportsBookingReminder } from "./booking-notifications";
 import { deliverNextWinbackEmail } from "./winback";
 import { deliverNextMarketingEmail, resendMarketingEnabled } from "./marketing-email-delivery";
 import { lockEmailQuota } from "./email-quota";
@@ -110,11 +111,13 @@ export async function deliverNextBookingEmail(provider: BookingEmailProvider, no
       .leftJoin(businessMarketingPreferences, and(eq(businessMarketingPreferences.organizationId, locations.organizationId),
         eq(businessMarketingPreferences.userId, reservations.userId))).where(eq(bookingEvents.id, entry.eventId));
     const optional = context?.kind === "reminder" || context?.kind === "follow_up";
+    const mode = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE;
+    const supportsOptional = context?.kind === "reminder" ? supportsBookingReminder(mode) : mode === "capture";
     const eligible = context?.kind === "reminder"
       ? process.env.BEAUTYHUB_BOOKING_EMAIL_REMINDERS === "1" && context.status === "confirmed" && +context.startsAt > +now
       : process.env.BEAUTYHUB_BOOKING_EMAIL_FOLLOW_UPS === "1" && context?.status === "completed" && context.marketingConsent;
     if ((!optional && (!context?.bookingEmailsEnabled || !context.verified || context.email !== entry.payload.to || context.deletionRequestedAt))
-      || (optional && (process.env.BEAUTYHUB_BOOKING_EMAIL_MODE !== "capture" || !eligible ||
+      || (optional && (!supportsOptional || !eligible ||
         !context.optedIn || (context.kind === "reminder" && !context.bookingEmailsEnabled) || !context.verified || context.email !== entry.payload.to || context.deletionRequestedAt))) {
       await tx.delete(bookingNotifications).where(eq(bookingNotifications.eventId, entry.eventId));
       return true;

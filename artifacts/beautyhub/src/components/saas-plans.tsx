@@ -33,16 +33,19 @@ const date = (value: string) => new Intl.DateTimeFormat('de-DE', { dateStyle: 'm
 export function BusinessSubscriptionInvoices({ organizationId }: { organizationId: string }) {
   const path = '/api/organizations/' + organizationId + '/saas/invoices';
   const [offset, setOffset] = useState(0);
-  type Invoice = { id: string; number: string; amountCents: number; issuedAt: string; periodStartsAt: string | null; periodEndsAt: string | null; format: "test-pdf" | "zugferd-test"; canDownload: boolean };
+  type Invoice = { id: string; number: string; amountCents: number | null; issuedAt: string; periodStartsAt: string | null; periodEndsAt: string | null; format: "test-pdf" | "zugferd-test" | "external-pdf"; canDownload: boolean; dueOn: string | null; paidAt: string | null };
   const query = useQuery({ queryKey: [path, offset],
     queryFn: ({ signal }) => getBookingData<{ invoices: Invoice[]; hasMore: boolean }>(path + '?offset=' + offset, signal) });
   const download = useMutation({
-    mutationFn: (invoice: Invoice) => customFetch<Blob>(path + '/' + invoice.id, { responseType: 'blob' }),
+    mutationFn: (invoice: Invoice) => customFetch<Blob>(
+      (invoice.format === 'external-pdf' ? path.replace(/\/invoices$/, '/external-invoices') : path) + '/' + invoice.id,
+      { responseType: 'blob' },
+    ),
     onSuccess: (pdf, invoice) => {
       const url = URL.createObjectURL(pdf);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'Bookity-' + invoice.number + '.pdf';
+      link.download = invoice.format === 'external-pdf' ? 'Bookity-Rechnung-' + invoice.id + '.pdf' : 'Bookity-' + invoice.number + '.pdf';
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
@@ -52,14 +55,17 @@ export function BusinessSubscriptionInvoices({ organizationId }: { organizationI
     <FormStatus error={query.error || download.error ? errorText(query.error ?? download.error) : undefined} />
     {query.data?.invoices.length === 0 && <p>Es liegen keine Abo-Rechnungen vor.</p>}
     <ul className="space-y-2">
-      {query.data?.invoices.map((invoice) => <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
-        <span><strong>{invoice.number}</strong> · {date(invoice.issuedAt)} · {formatCents(invoice.amountCents)}<br />
-          <span className="text-sm">Testzahlung bestätigt</span>
+      {query.data?.invoices.map((invoice) => <li key={invoice.format + invoice.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3">
+        <span className="min-w-0 break-words"><strong>{invoice.number}</strong> · {invoice.format === 'external-pdf' ? 'Erfasst am ' : ''}{date(invoice.issuedAt)}
+          {invoice.amountCents !== null && ' · ' + formatCents(invoice.amountCents)}<br />
+          {invoice.format === 'external-pdf' ? <span className="text-sm">Externe Rechnung · {invoice.paidAt
+            ? 'Bezahlt am ' + date(invoice.paidAt) : invoice.dueOn ? 'Fällig am ' + date(invoice.dueOn) : 'Offen'}</span>
+            : <span className="text-sm">Testzahlung bestätigt</span>}
           {invoice.periodStartsAt && invoice.periodEndsAt && <span className="block text-sm">
             Leistungszeitraum {date(invoice.periodStartsAt)} bis {date(invoice.periodEndsAt)} (exklusive)
           </span>}</span>
         {invoice.canDownload ? <button type="button" className="min-h-11 underline" onClick={() => download.mutate(invoice)}
-          disabled={download.isPending}>{invoice.format === 'zugferd-test' ? 'ZUGFeRD-Testrechnung herunterladen' : 'Testrechnung herunterladen'}
+          disabled={download.isPending}>{invoice.format === 'external-pdf' ? 'Rechnung herunterladen' : invoice.format === 'zugferd-test' ? 'ZUGFeRD-Testrechnung herunterladen' : 'Testrechnung herunterladen'}
           <span className="sr-only"> {invoice.number}</span></button> : <span className="text-sm">Rechnung wird geprüft</span>}
       </li>)}
     </ul>

@@ -1,5 +1,6 @@
+import { renderApplicationMail } from "./application-mail";
 import { and, eq, isNull, lte, or, lt } from "drizzle-orm";
-import { businessApplications as applications, businessApplicationEvents as events, db } from "@workspace/db";
+import { businessApplications as applications, businessApplicationEvents as events, db, organizations } from "@workspace/db";
 import { configuredBookingEmailProvider } from "./booking-email-delivery";
 import { onboardingOrigin } from "./business-enrollment";
 
@@ -19,12 +20,13 @@ export async function deliverBusinessActivation() {
     return row;
   });
   if (!claimed?.organizationId) return;
-  const url = new URL("/unternehmen/" + claimed.organizationId, origin).href;
+  const [business] = await db.select({ paymentPending: organizations.firstPaymentPending }).from(organizations)
+    .where(eq(organizations.id, claimed.organizationId));
+  const link = new URL("/unternehmen/" + claimed.organizationId, origin).href;
   await provider("business-activated-" + claimed.id, {
-    to: claimed.initial.businessEmail ?? claimed.contactEmail, calendar: "", subject: "Bookity · Geschäftskonto freigegeben",
-    text: "Dein Geschäftskonto wurde freigegeben. Du kannst dein Dashboard öffnen: " + url +
-      "\nDer Stand deiner Erstzahlung und der Veröffentlichung ist im Dashboard ersichtlich.",
-    html: '<p>Dein Geschäftskonto wurde freigegeben.</p><p><a href="' + url + '">Betriebsdashboard öffnen</a></p>',
+    to: claimed.initial.businessEmail ?? claimed.contactEmail, calendar: "",
+    ...renderApplicationMail("approve", claimed.initial.language ?? "de", claimed.businessName,
+      { link, paymentPending: business?.paymentPending }),
   });
   await db.transaction(async (tx) => {
     const [sent] = await tx.update(applications).set({ activationMailSentAt: new Date() })

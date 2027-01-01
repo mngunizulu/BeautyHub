@@ -20,7 +20,7 @@ type Detail = { billingTestEnabled: boolean; scheduledBilling?: boolean; payment
   timeline: { mailTemplate?: string; mailDelivery?: string; platformStaffId?: string; id: string; actorId: string | null; action: string; fromStatus: string | null; toStatus: string; note: string | null; createdAt: string }[] };
 const labels: Record<string, string> = {
   legalName: 'Rechtlicher Name', legalForm: 'Rechtsform', representative: 'Vertretungsberechtigte Person', street: 'Straße',
-  houseNumber: 'Hausnummer', postalCode: 'PLZ', city: 'Ort', billingAddress: 'Rechnungsanschrift', register: 'Register',
+  houseNumber: 'Hausnummer', postalCode: 'PLZ', city: 'Ort', billingAddress: 'Rechnungsanschrift', register: 'Register', civilNames: 'Vollständige bürgerliche Namen',
   vatId: 'USt-IdNr.', businessTaxId: 'Wirtschafts-Identifikationsnummer',
 };
 
@@ -80,7 +80,7 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
   const [action, setAction] = useState('');
   const [demoPlanCode, setDemoPlanCode] = useState('');
   const [note, setNote] = useState('');
-  const [language, setLanguage] = useState('de');
+  const [selectedLanguage, setLanguage] = useState<string>();
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const preview = useMutation({
     mutationFn: () => sendBookingData<{ to: string; version: string; subject: string; text: string }>(
@@ -89,6 +89,7 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
   });
   const [offer, setOffer] = useState({ amount: "", locations: "" });
   const detail = useQuery({ queryKey: [endpoint, id], queryFn: ({ signal }) => getBookingData<Detail>(endpoint + '/' + id, signal) });
+  const language = selectedLanguage ?? (detail.data?.application.initial.language === 'en' ? 'en' : 'de');
   const change = useMutation({ mutationFn: () => sendBookingData<{ invitationPath?: string; delivery?: string }>(
     endpoint + '/' + id + '/actions', { action, ...(internal ? { language, requestId } : {}), demoPlanCode: action === 'approve' && demoPlanCode ? demoPlanCode : undefined, note: note.trim() || undefined, offer: action === "enterprise_offer" ? {
       amountCents: Math.round(Number(offer.amount.replace(",", ".")) * 100), locationLimit: Number(offer.locations),
@@ -122,7 +123,7 @@ function ApplicationReview({ id, endpoint, internal }: { id: string; endpoint: s
       <dl className="grid gap-2 text-sm sm:grid-cols-2">{Object.entries(row.details).filter(([, value]) => value).map(([name, value]) =>
         <div key={name}><dt className="font-medium">{labels[name] ?? name}</dt><dd className="break-words">{value}</dd></div>)}</dl>
     </section>}
-    {(!internal || row.initial.plan === "demo") && row.details && ["submitted", "awaiting_final", "approved"].includes(row.status) && <CompanyTrialEvidence applicationId={id} internal={internal} />}
+    {(!internal || row.initial.plan === "demo") && row.details && ["submitted", "awaiting_final", "approved"].includes(row.status) && <CompanyTrialEvidence key={id} applicationId={id} internal={internal} details={row.details} />}
     {row.enterpriseOffer && <p>Enterprise-Angebot · {(row.enterpriseOffer.amountCents / 100).toLocaleString("de-DE")} € · {row.enterpriseOffer.locationLimit} Standorte</p>}
     {payment && <p className="mb-3 break-words text-sm">Stripe-Testzahlung · {payment.planCode} · {new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(payment.amountCents / 100)} · {payment.method === 'card' ? 'Karte' : 'SEPA'} · {payment.status}<br />{payment.providerIntentId ?? payment.id}</p>}
     {!!options.length && <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (!internal || preview.data) change.mutate(); }}>

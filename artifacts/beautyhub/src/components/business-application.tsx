@@ -63,7 +63,7 @@ export function BusinessApplicationForm() {
     setAttempted(true);
     if (!categoryIds.length) return;
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
-    submit.mutate({ ...values, requestId, country: 'DE', categoryIds, plan: values.plan || undefined, locationCount: Number(values.locationCount) });
+    submit.mutate({ ...values, requestId, language, country: 'DE', categoryIds, plan: values.plan || undefined, locationCount: Number(values.locationCount) });
   }
   return <Panel title={t('Betriebsantrag stellen', 'Apply for a business account')}>
     {submit.data ? <div role="status"><p>{t('Antrag eingereicht. Vorgangsnummer', 'Application submitted. Reference')} <strong className="break-all">{submit.data.id}</strong></p>
@@ -135,7 +135,7 @@ export function FullBusinessApplication() {
     ['street', t('Straße', 'Street'), true], ['houseNumber', t('Hausnummer', 'Building number'), true],
     ['postalCode', t('Postleitzahl', 'Postal code'), true], ['city', t('Ort', 'City'), true],
     ['billingAddress', t('Abweichende Rechnungsanschrift', 'Different billing address'), false],
-    ['register', t('Register, Registergericht und Registernummer (falls eingetragen)', 'Register, authority and number (if registered)'), false],
+    ['register', t('Registergericht, Registerart und Nummer (z. B. Amtsgericht Essen HRB 12345)', 'Registry office, type and number (e.g. Amtsgericht Essen HRB 12345)'), false],
     ['vatId', t('USt-IdNr. (falls vorhanden)', 'VAT ID (if available)'), false],
     ['businessTaxId', t('Wirtschafts-Identifikationsnummer (falls vorhanden)', 'Business identification number (if available)'), false],
   ] as const;
@@ -159,6 +159,9 @@ export function FullBusinessApplication() {
             maxLength={({ billingAddress: 300, register: 200, vatId: 30, businessTaxId: 30, houseNumber: 20, postalCode: 5 } as Record<string, number>)[name] ?? 120}
             pattern={name === 'postalCode' ? '[0-9]{5}' : undefined} />
         </Field>)}
+        <Field id="full-civilNames" label={t('Bürgerliche Namen bei Einzelunternehmen oder GbR (je eine Zeile)', 'Full legal names for sole proprietors or civil-law partnerships (one per line)')}>
+          <textarea className={inputCls} id="full-civilNames" name="civilNames" maxLength={4800} defaultValue={defaults.civilNames} />
+        </Field>
         <label className="flex items-start gap-2 text-sm sm:col-span-2">
           <input className="mt-1" required type="checkbox" name="confirmBusinessAccount" />
           {t('Ich möchte dieses Konto nach der Freigabe als Geschäftskonto nutzen. Wenn ich bereits privat buche, verwende ich dafür ein separates Konto.', 'I want to use this account as a business account after approval. If I already book as a customer, I use a separate account for that.')}

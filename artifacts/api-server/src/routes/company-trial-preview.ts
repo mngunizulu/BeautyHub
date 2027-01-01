@@ -1,8 +1,8 @@
 import { companyEvidenceFingerprint } from "../services/company-trials";
 import { Router } from "express";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { businessApplications, businessApplicationEvents, companyTrialIdentities, companyTrialVerifications, db, saasChanges, saasSubscriptions } from "@workspace/db";
+import { businessApplications, businessApplicationEvents, companyTrialIdentities, companyTrialVerifications, db } from "@workspace/db";
 import { HttpError } from "../lib/http-error";
 import { input } from "../lib/input";
 import { loadIdentity } from "../middlewares/authentication";
@@ -69,7 +69,7 @@ const verificationInput = z.strictObject({
     z.strictObject({ type: z.literal("register"), office: evidenceField, registerType: z.enum(["HRA", "HRB", "GsR", "PR", "GnR", "VR"]), number: z.string().trim().regex(/^\d{1,15}(?:\s*\p{L}{1,5})?$/u) }),
     z.strictObject({ type: z.literal("name_address"), legalForm: z.enum(["sole", "gbr"]), fullNames: z.array(evidenceField).min(1).max(30) }),
   ]),
-  history: z.enum(["unknown", "unused", "used"]),
+  history: z.enum(["unknown", "unused", "used"]).default("unknown"),
   confirmed: z.literal(true),
 });
 const verificationPath = "/admin/business-applications/:id/company-trial-evidence";
@@ -102,23 +102,35 @@ companyTrialPreviewRouter.put([verificationPath, verificationPath.replace("/admi
       }
       fields = [evidence.legalForm, ...(sole ? [] : [details.legalName]), ...names, details.street, details.houseNumber, details.postalCode, details.city];
     }
-    const fingerprint = companyEvidenceFingerprint(evidence.type, fields);
+    const fingerprint = await companyEvidenceFingerprint(tx, evidence.type, fields);
     await tx.insert(companyTrialIdentities).values({ fingerprint }).onConflictDoNothing();
     const [company] = await tx.select().from(companyTrialIdentities).where(eq(companyTrialIdentities.fingerprint, fingerprint)).for("update");
     const [prior] = await tx.select().from(companyTrialVerifications).where(eq(companyTrialVerifications.applicationId, id));
     if (prior && prior.companyId !== company!.id)
       throw new HttpError(409, "Für diesen Antrag wurde bereits eine andere Firmenidentität bestätigt. Bitte manuell klären.");
 
-    const historicalTrial = application.organizationId && await tx.query.saasChanges.findFirst({
-      where: and(eq(saasChanges.organizationId, application.organizationId), eq(saasChanges.action, "trial")),
-      columns: { createdAt: true },
-    });
-    const [trialSubscription] = application.organizationId ? await tx.select({ state: saasSubscriptions.state })
-      .from(saasSubscriptions).where(eq(saasSubscriptions.organizationId, application.organizationId)) : [];
-    const consumedAt = company!.consumedAt ?? (historicalTrial ? historicalTrial.createdAt : history === "used" ? new Date() : null);
-    if (!consumedAt && history === "unused" && trialSubscription?.state === "trial")
+    const { rows: [historical] } = await tx.execute<{ firstTrialAt: string | null; activeTrial: boolean }>(sql`
+      WITH related AS (
+        SELECT a.organization_id FROM company_trial_verifications v
+        JOIN business_applications a ON a.id = v.application_id
+        WHERE v.company_id = ${company!.id} AND a.status = 'approved' AND a.organization_id IS NOT NULL
+        UNION SELECT ${application.organizationId}::uuid WHERE ${application.organizationId}::uuid IS NOT NULL
+      ), trial_events AS (
+        SELECT h.created_at FROM saas_changes h JOIN related r ON r.organization_id = h.organization_id
+        WHERE h.action = 'trial'
+        UNION ALL
+        SELECT h.created_at FROM platform_business_audit h JOIN related r ON r.organization_id = h.organization_id
+        WHERE h.action = 'demo_granted'
+      )
+      SELECT (SELECT min(created_at)::text FROM trial_events) AS "firstTrialAt",
+        EXISTS (SELECT 1 FROM saas_subscriptions s JOIN related r ON r.organization_id = s.organization_id
+          WHERE s.state = 'trial') AS "activeTrial"
+    `);
+    const firstTrialAt = historical?.firstTrialAt;
+    const consumedAt = company!.consumedAt ?? (firstTrialAt ? new Date(firstTrialAt) : history === "used" ? new Date() : null);
+    if (!consumedAt && history === "unused" && historical?.activeTrial)
       throw new HttpError(409, "Der vorhandene Trial ohne Historieneintrag muss manuell geklärt werden.");
-    const historyReviewed = company!.historyReviewed || !!consumedAt || history === "unused";
+    const historyReviewed = !!consumedAt || (!historical?.activeTrial && (company!.historyReviewed || history === "unused"));
     const verifiedAt = new Date();
     await tx.update(companyTrialIdentities).set({ consumedAt, historyReviewed }).where(eq(companyTrialIdentities.id, company!.id));
     const verification = { companyId: company!.id, evidenceType: evidence.type, verifiedBy: user?.id ?? null, verifiedAt };

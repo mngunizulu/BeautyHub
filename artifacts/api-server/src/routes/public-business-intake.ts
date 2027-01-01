@@ -1,3 +1,4 @@
+import { applicationTemplateVersion, renderApplicationMail } from "../services/application-mail";
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, gt, inArray } from "drizzle-orm";
 import { Router } from "express";
@@ -13,7 +14,7 @@ import { requirePlatformIntake } from "../services/platform-settings";
 const path = "/business-intake";
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 const form = z.strictObject({
-  requestId: z.uuid(), businessName: z.string().trim().min(2).max(120), ownerName: z.string().trim().min(2).max(120),
+  requestId: z.uuid(), language: z.enum(["de", "en"]).optional(), businessName: z.string().trim().min(2).max(120), ownerName: z.string().trim().min(2).max(120),
   contactEmail: z.email().max(254).transform((email) => email.toLowerCase()), country: z.literal("DE"),
   postalCode: z.string().regex(/^\d{5}$/), city: z.string().trim().min(1).max(120),
   street: z.string().trim().min(1).max(120), houseNumber: z.string().trim().min(1).max(20),
@@ -26,6 +27,7 @@ export const publicBusinessIntakeRouter = Router();
 publicBusinessIntakeRouter.use(path, (_req, res, next) => { res.set("Cache-Control", "no-store"); next(); });
 publicBusinessIntakeRouter.post(path, rateLimit({ windowMs: 3600000, limit: 12 }), async (req, res) => {
   const { requestId, businessName, city, ownerName, teamSize, contactEmail, ...initial } = input(form, req.body);
+  const language = initial.language ?? "de";
   const token = randomBytes(32).toString("base64url");
   const event = await db.transaction(async (tx) => {
     await requirePlatformIntake(tx, "businessRegistrationOpen");
@@ -35,23 +37,23 @@ publicBusinessIntakeRouter.post(path, rateLimit({ windowMs: 3600000, limit: 12 }
       trackingHash: digest(token), trackingExpiresAt: new Date(Date.now() + 30 * 86400000),
     }).onConflictDoNothing({ target: applications.id }).returning({ id: applications.id });
     if (!row) return undefined;
-    const [record] = await tx.insert(events).values({ applicationId: row.id, action: "received", toStatus: "received" }).returning({ id: events.id });
+    const [record] = await tx.insert(events).values({ applicationId: row.id, action: "received", toStatus: "received", mailTemplate: "received:" + language + ":v" + applicationTemplateVersion }).returning({ id: events.id });
     return record;
   });
-  let emailSent = false;
+  let delivery: "sent" | "captured" | "manual" | "failed" = "manual";
   if (event) {
     try {
       const provider = configuredBookingEmailProvider();
       if (provider) {
         const url = new URL("/betriebsantrag/status#" + token, onboardingOrigin()).href;
-        await provider(event.id, { to: contactEmail, calendar: "", subject: "Bookity · Betriebsantrag eingegangen",
-          text: "Dein Betriebsantrag ist eingegangen. Vorgangsnummer " + requestId + "\nStatus abrufen: " + url,
-          html: '<p>Dein Betriebsantrag ist eingegangen. Vorgangsnummer ' + requestId + '</p><p><a href="' + url + '">Status abrufen</a></p>' });
-        emailSent = true;
+        await provider(event.id, { to: contactEmail, calendar: "",
+          ...renderApplicationMail("received", language, businessName, { reference: requestId, link: url }) });
+        delivery = process.env.BEAUTYHUB_BOOKING_EMAIL_MODE === "capture" ? "captured" : "sent";
       }
-    } catch { /* The application remains recorded for administrative follow-up. */ }
+    } catch { delivery = "failed"; }
+    await db.update(events).set({ mailDelivery: delivery }).where(eq(events.id, event.id));
   }
-  res.status(202).json({ id: requestId, emailSent });
+  res.status(202).json({ id: requestId, emailSent: delivery === "sent" || delivery === "captured" });
 });
 publicBusinessIntakeRouter.post(path + "/status", rateLimit({ windowMs: 60000, limit: 30 }), async (req, res) => {
   const { token } = input(z.strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }), req.body);

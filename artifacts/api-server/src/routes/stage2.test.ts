@@ -1,3 +1,4 @@
+import { PDFDocument } from "pdf-lib";
 import { deliverNextSubscriptionInvoice, invoiceNumber } from "../services/subscription-invoices";
 import { deliverNextWinbackEmail } from "../services/winback";
 import { deliverNextMarketingEmail } from "../services/marketing-email-delivery";
@@ -384,10 +385,10 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         const applicationPath = "/api/business-applications";
         const created = await request(app).post("/api/business-intake").set(ip).send({ requestId: id, businessName: "QA " + label,
           city: "Essen", ownerName: label + " Owner", teamSize: "1", postalCode: "45127", country: "DE", categoryIds: [categoryId],
-          contactEmail: actor + "@example.com", street: "Teststraße", houseNumber: "1", phone: "+49201123456", locationCount: 1 });
+          contactEmail: actor + "@example.com", language: index ? "en" : "de", street: "Teststraße", houseNumber: "1", phone: "+49201123456", locationCount: 1 });
         expect(created.body).toMatchObject({ id, emailSent: true });
         expect(created.status).toBe(202);
-        const receipt = (await messages()).find((message) => message.to === actor.toLowerCase() + "@example.com" && message.subject.endsWith("eingegangen"));
+        const receipt = (await messages()).find((message) => message.to === actor.toLowerCase() + "@example.com" && message.subject.includes(index ? "received" : "erhalten"));
         const tracking = receipt?.text.split("#").at(-1);
         expect((await request(app).post("/api/business-intake/status").set(ip).send({ token: tracking })).body).toMatchObject({ id, status: "received" });
         expect((await request(app).post("/api/business-intake/status").set(ip).send({ token: id })).status).toBe(400);
@@ -472,7 +473,11 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         expect(publication.body.code).toBe("FIRST_PAYMENT_PENDING");
         await expect(db.update(locations).set({ published: true }).where(eq(locations.id, pendingLocation.id))).rejects.toThrow();
         await deliverBusinessActivation();
-        expect((await messages()).filter((message) => message.subject.endsWith("freigegeben") && message.text.includes(approvedId))).toHaveLength(1);
+        const activation = (await messages()).filter((message) =>
+          message.subject.includes(index ? "approved" : "freigegeben") && message.text.includes(approvedId));
+        expect(activation).toHaveLength(1);
+        expect(activation[0]!.text).toContain(index ? "existing business account" : "bestehenden Geschäftskontos");
+        expect(activation[0]!.text).toContain(index ? "Once payment is confirmed" : "Sobald die Zahlung bestätigt ist");
         expect((await authed("get", "/api/organizations/" + approvedId + "/pos-vouchers", actor).set(ip)).body.code).toBe("FIRST_PAYMENT_PENDING");
         await Promise.all([runNextTestApplicationPayment(), runNextTestApplicationPayment()]);
         expect(chargeCount).toBe(1);
@@ -1191,9 +1196,9 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const notifications = await allNotifications();
       expect(notifications).toHaveLength(1);
       const confirmation = notifications[0]!.notification;
-      expect(confirmation.payload.subject).toContain("Termin bestätigt");
+      expect(confirmation.payload.subject).toContain("wurde bestätigt");
       expect(confirmation.payload.to).toBe(owner + "@example.com");
-      expect(confirmation.payload.text).toMatch(/^Bookity\n\nTermin bestätigt/);
+      expect(confirmation.payload.text).toMatch(/^Bookity\n\nDein Termin/);
       expect(confirmation.payload.html).toContain("<strong>Bookity</strong>");
       expect(confirmation.payload.text).toContain("Second professional");
       expect(formatBookingEmailRange(new Date("2026-12-24T15:30:00Z"), new Date("2026-12-24T16:15:00Z"), "de", "Europe/Berlin"))
@@ -1312,8 +1317,9 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const lifecycle = await allNotifications();
       expect(lifecycle).toHaveLength(3);
       const cancellation = lifecycle.find(({ event }) => event.kind === "cancelled")!.notification;
-      expect(cancellation.payload.subject).toContain("Appointment cancelled");
+      expect(cancellation.payload.subject).toContain("has been cancelled");
       expect(cancellation.payload.html).toContain('lang="en"');
+      expect(cancellation.payload.text).toContain("Book a new appointment: http://localhost:18082/salons/");
       const captureDirectory = await mkdtemp(join(tmpdir(), "beautyhub-booking-capture-"));
       try {
         const capture = captureBookingEmails(captureDirectory);
@@ -1563,7 +1569,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         try {
           expect(await deliverNextBookingEmail(captureBookingEmails(local))).toBe(true);
           const captured = JSON.parse(readFileSync(join(local, cancellation.eventId + ".json"), "utf8"));
-          expect(captured.subject).toContain("Appointment cancelled");
+          expect(captured.subject).toContain("has been cancelled");
           expect((await marketing("get", quotaPath)).body).toMatchObject({ remaining: 0, used: 1501, essentialOverage: 1 });
         } finally {
           await rm(local, { recursive: true, force: true });
@@ -1804,7 +1810,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "http://localhost:18082/");
       vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_REMINDERS", "1");
-      const [previousOptIn] = await db.select({ emailNotifications: users.emailNotifications }).from(users).where(eq(users.id, ownerId));
+      const [previousOptIn] = await db.select({ emailNotifications: users.emailNotifications, emailLanguage: users.emailLanguage }).from(users).where(eq(users.id, ownerId));
       try {
         await db.update(users).set({ emailNotifications: true }).where(eq(users.id, ownerId));
         const shift = (days: number) => {
@@ -1822,7 +1828,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
           .where(and(eq(bookingEvents.bookingId, reminderBooking.id), eq(bookingEvents.kind, "reminder")));
         const [originalReminder] = await reminderRows();
         expect(+originalReminder!.available).toBe(+reminderBooking.startsAt - 86400000);
-        expect(originalReminder!.payload.subject).toContain("Terminerinnerung");
+        expect(originalReminder!.payload.subject).toContain("Erinnerung: Dein Termin");
         await db.transaction(async (tx) => {
           const [rescheduledVisit] = await tx.update(reservations).set(shift(10))
             .where(eq(reservations.id, reminderBooking.id)).returning();
@@ -1837,6 +1843,49 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
         for (let i = 0; i < 40 && await deliverNextBookingEmail(deliver, replacement!.available); i++) { /* drain due items */ }
         expect(await reminderRows()).toEqual([]);
         expect(deliver.mock.calls).not.toContainEqual([replacement!.id, replacement!.payload]);
+        vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "resend");
+        vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "https://bookity.example.invalid");
+        vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_FROM", "Bookity <bookity@example.invalid>");
+        vi.stubEnv("RESEND_API_KEY", "fixture");
+        await db.update(users).set({ emailNotifications: true, emailLanguage: "en" }).where(eq(users.id, ownerId));
+        await db.transaction(async (tx) => {
+          const [visit] = await tx.update(reservations).set(shift(12)).where(eq(reservations.id, reminderBooking.id)).returning();
+          await recordBookingEvent(tx, visit!, "rescheduled");
+        });
+        const [resendReminder] = await reminderRows();
+        expect(resendReminder!.payload.subject).toContain("Reminder: Your appointment");
+        expect(resendReminder!.payload.text).toContain("on behalf of");
+        const captured = new Map<string, unknown>();
+        vi.stubGlobal("fetch", vi.fn(async (url: string, options: RequestInit) => {
+          expect(url).toBe("https://api.resend.com/emails");
+          captured.set((options.headers as Record<string, string>)["Idempotency-Key"]!, JSON.parse(String(options.body)));
+          return Response.json({ id: "fixture" });
+        }));
+        try {
+          const provider = configuredBookingEmailProvider()!;
+          for (let i = 0; i < 40 && await deliverNextBookingEmail(provider, new Date(+resendReminder!.available - 1)); i++) { /* drain earlier messages */ }
+          expect(captured.has(resendReminder!.id)).toBe(false);
+          expect(await deliverNextBookingEmail(provider, resendReminder!.available)).toBe(true);
+          expect(captured.get(resendReminder!.id)).toMatchObject({
+            subject: resendReminder!.payload.subject, text: resendReminder!.payload.text, html: resendReminder!.payload.html,
+          });
+          await db.update(users).set({ emailLanguage: "de" }).where(eq(users.id, ownerId));
+          await db.transaction(async (tx) => {
+            const [visit] = await tx.update(reservations).set(shift(14)).where(eq(reservations.id, reminderBooking.id)).returning();
+            await recordBookingEvent(tx, visit!, "rescheduled");
+          });
+          const suppressed = (await reminderRows()).find((entry) => entry.id !== resendReminder!.id)!;
+          expect(suppressed.payload.subject).toContain("Erinnerung:");
+          await db.transaction(async (tx) => {
+            const [visit] = await tx.update(reservations).set({ status: "cancelled" }).where(eq(reservations.id, reminderBooking.id)).returning();
+            await recordBookingEvent(tx, visit!, "cancelled");
+          });
+          for (let i = 0; i < 40 && await deliverNextBookingEmail(provider, suppressed.available); i++) { /* drain due items */ }
+          expect(captured.has(suppressed.id)).toBe(false);
+          expect([...captured.values()]).toContainEqual(expect.objectContaining({ subject: expect.stringContaining("wurde storniert") }));
+        } finally { vi.unstubAllGlobals(); }
+        vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_MODE", "capture");
+        vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_APP_URL", "http://localhost:18082/");
         vi.stubEnv("BEAUTYHUB_BOOKING_EMAIL_FOLLOW_UPS", "1");
         await db.update(users).set({ emailNotifications: true }).where(eq(users.id, ownerId));
         const followUps = () => db.select({ id: bookingNotifications.eventId, payload: bookingNotifications.payload,
@@ -2727,13 +2776,13 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
   });
 
   it("verifies company evidence and reserves a trial once across concurrent applications", async () => {
-    const ids = [randomUUID(), randomUUID(), randomUUID()];
+    const ids = Array.from({ length: 7 }, () => randomUUID());
     const path = (id: string) => "/api/admin/business-applications/" + id + "/company-trial-evidence";
     const payload = {
       evidence: { type: "name_address", legalForm: "sole", fullNames: ["Registered Test Person"] },
       history: "unknown", confirmed: true,
     };
-    vi.stubEnv("BEAUTYHUB_COMPANY_TRIAL_HMAC_KEY", "12".repeat(32));
+    vi.stubEnv("BEAUTYHUB_COMPANY_TRIAL_HMAC_KEY", "");
     vi.stubEnv("BEAUTYHUB_ENFORCE_COMPANY_TRIALS", "1");
     await db.update(users).set({ isPlatformAdmin: true }).where(eq(users.id, workerId));
     try {
@@ -2745,7 +2794,14 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       })));
       expect((await authed("put", path(ids[0]!), consumer).send(payload)).status).toBe(403);
       await expect(db.transaction((tx) => assertCompanyTrialAvailable(tx, ids[2]!))).rejects.toMatchObject({ code: "COMPANY_TRIAL_REVIEW_REQUIRED" });
-      const unknown = await authed("put", path(ids[0]!), worker).send(payload);
+      const [unknown, parallel] = await Promise.all(ids.slice(0, 2).map((id) => authed("put", path(id), worker).send(payload)));
+      expect(parallel.status).toBe(200);
+      expect(parallel.body.companyId).toBe(unknown.body.companyId);
+      vi.stubEnv("BEAUTYHUB_COMPANY_TRIAL_HMAC_KEY", "12".repeat(32));
+      const mismatch = await authed("put", path(ids[0]!), worker).send(payload);
+      expect(mismatch.status).toBe(503);
+      expect(mismatch.text).not.toContain("12".repeat(32));
+      vi.stubEnv("BEAUTYHUB_COMPANY_TRIAL_HMAC_KEY", "");
       expect(unknown.status).toBe(200);
       expect(unknown.body).toMatchObject({ historyReviewed: false, trialUsed: false });
       await expect(db.transaction((tx) => assertCompanyTrialAvailable(tx, ids[0]!))).rejects.toMatchObject({ code: "COMPANY_TRIAL_REVIEW_REQUIRED" });
@@ -2766,6 +2822,37 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(attempts).toContainEqual({ status: "rejected", reason: expect.objectContaining({ code: "COMPANY_TRIAL_ALREADY_USED" }) });
       const after = await authed("put", path(ids[1]!), worker).send({ ...payload, history: "unused" });
       expect(after.body).toMatchObject({ trialUsed: true });
+
+      const historical = { ...payload, evidence: { ...payload.evidence, fullNames: ["Historical Fixture Person"] } };
+      expect((await authed("put", path(ids[3]!), worker).send(historical)).body).toMatchObject({ historyReviewed: false });
+      await db.update(businessApplications).set({ organizationId: orgId, status: "approved" }).where(eq(businessApplications.id, ids[3]!));
+      const requestId = randomUUID();
+      await db.insert(saasChanges).values({ organizationId: orgId, requestId, planCode: "professional", action: "trial",
+        amountCents: 0, periodEndsAt: new Date("2025-01-15T00:00:00Z") });
+      try {
+        const automatic = await authed("put", path(ids[4]!), worker).send(historical);
+        expect(automatic.status).toBe(200);
+        expect(automatic.body).toMatchObject({ historyReviewed: true, trialUsed: true });
+        await expect(db.transaction((tx) => assertCompanyTrialAvailable(tx, ids[4]!))).rejects.toMatchObject({ code: "COMPANY_TRIAL_ALREADY_USED" });
+      } finally {
+        await db.delete(saasChanges).where(eq(saasChanges.requestId, requestId));
+      }
+
+      await db.delete(businessApplications).where(eq(businessApplications.id, ids[3]!));
+      const demo = { ...payload, evidence: { ...payload.evidence, fullNames: ["Historical Demo Person"] } };
+      expect((await authed("put", path(ids[5]!), worker).send(demo)).body).toMatchObject({ historyReviewed: false });
+      await db.update(businessApplications).set({ organizationId: orgId, status: "approved" }).where(eq(businessApplications.id, ids[5]!));
+      const [staff] = await db.insert(platformStaff).values({ providerId: "trial-history-" + ids[5], displayName: "Trial history fixture" }).returning();
+      try {
+        await db.insert(platformBusinessAudit).values({ organizationId: orgId, staffId: staff!.id, action: "demo_granted",
+          demoEndsAt: new Date("2025-01-15T00:00:00Z"), demoPlanCode: "business_pro" });
+        const automatic = await authed("put", path(ids[6]!), worker).send(demo);
+        expect(automatic.status).toBe(200);
+        expect(automatic.body).toMatchObject({ historyReviewed: true, trialUsed: true });
+      } finally {
+        await db.delete(platformBusinessAudit).where(eq(platformBusinessAudit.staffId, staff!.id));
+        await db.delete(platformStaff).where(eq(platformStaff.id, staff!.id));
+      }
     } finally {
       const ownedVerifications = await db.select({ id: companyTrialVerifications.companyId }).from(companyTrialVerifications)
         .where(inArray(companyTrialVerifications.applicationId, ids));
@@ -2892,6 +2979,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
     const get = () => authed("get", endpoint, billing!.providerId).query({ search: id });
     try {
       await db.insert(organizations).values({ id, name: "Invoice fixture " + id });
+      await db.insert(memberships).values({ organizationId: id, userId: ownerId, role: "owner" });
       expect((await get()).body.rows[0]).toMatchObject({ paymentSignal: "unknown", dueOn: null, daysOverdue: null });
       const oldest: string[] = [];
       for (const [days, signal] of [[6, "normal"], [7, "orange"], [29, "orange"], [30, "red"]] as const) {
@@ -2914,6 +3002,36 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect((await settle()).status).toBe(200);
       expect(await db.select().from(platformInvoices).where(eq(platformInvoices.id, oldest.at(-1)!))).toEqual([paid]);
       expect((await get()).body.rows[0]).toMatchObject({ paymentSignal: "orange", daysOverdue: 29 });
+
+      const businessPath = "/api/organizations/" + id + "/saas";
+      expect((await authed("get", businessPath + "/invoices")).body.invoices).toEqual([]);
+      const pdf = await PDFDocument.create();
+      pdf.addPage();
+      const bytes = Buffer.from(await pdf.save());
+      const metadata = { reference: "Externe Rechnung Ø-123", dueOn: "2099-12-01" };
+      const upload = (identity: string, content: Buffer = bytes) => authed("post", invoicePath, identity)
+        .set("Content-Type", "application/pdf").set("Bookity-Invoice-Metadata", encodeURIComponent(JSON.stringify(metadata))).send(content);
+      expect((await upload(reviewer!.providerId)).status).toBe(403);
+      expect((await upload(billing!.providerId, Buffer.from("Not a PDF"))).status).toBe(400);
+      expect((await authed("get", businessPath + "/invoices")).body.invoices).toEqual([]);
+      const uploaded = await upload(billing!.providerId);
+      expect(uploaded.status, uploaded.text).toBe(201);
+      expect((await upload(billing!.providerId)).status).toBe(409);
+      const downloadPath = businessPath + "/external-invoices/" + uploaded.body.id;
+      const listed = await authed("get", businessPath + "/invoices");
+      expect(listed.body.invoices).toEqual([expect.objectContaining({ id: uploaded.body.id,
+        number: metadata.reference, dueOn: metadata.dueOn, format: "external-pdf", canDownload: true, paidAt: null })]);
+      const downloaded = await authed("get", downloadPath);
+      expect(downloaded.status).toBe(200);
+      expect(downloaded.headers["content-disposition"]).toMatch(/^attachment;/);
+      expect(downloaded.headers["cache-control"]).toContain("no-store");
+      expect(downloaded.body).toEqual(bytes);
+      expect((await request(app).get(downloadPath)).status).toBe(401);
+      expect((await authed("get", downloadPath, outsider)).status).toBe(403);
+      expect((await authed("get", downloadPath.replace(id, otherOrg), outsider)).status).toBe(404);
+      expect((await authed("get", businessPath + "/external-invoices/" + oldest[0])).status).toBe(404);
+      expect((await authed("put", invoicePath + "/" + uploaded.body.id + "/paid", billing!.providerId).send({})).status).toBe(200);
+      expect((await authed("get", businessPath + "/invoices")).body.invoices[0].paidAt).toEqual(expect.any(String));
     } finally {
       await db.delete(platformBusinessAudit).where(eq(platformBusinessAudit.staffId, billing!.id));
       await db.delete(platformInvoices).where(eq(platformInvoices.organizationId, id));
@@ -3010,7 +3128,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const send = (route: string, payload: object) => authed("post", prefix + "/" + id + "/" + route, reviewer!.providerId).send(payload);
       const invitation = { action: "invite", language: "en", note: "Local preview", requestId: randomUUID() };
       const preview = await send("mail-preview", { action: invitation.action, language: invitation.language, note: invitation.note });
-      expect(preview.body).toMatchObject({ to: "ops-mail@example.invalid", version: "1", subject: "Bookity · Business application invitation" });
+      expect(preview.body).toMatchObject({ to: "ops-mail@example.invalid", version: "2", subject: "Bookity · Your Bookity business application – complete the next step" });
       expect(preview.body.text).toContain("[Invitation link]");
       expect(await readdir(directory)).toEqual([]);
       expect((await db.select().from(businessApplications).where(eq(businessApplications.id, id)))[0]!.status).toBe("received");
@@ -3060,7 +3178,7 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       const detail = await authed("get", prefix + "/" + id, reviewer!.providerId);
       expect(detail.body.timeline).toHaveLength(4);
       expect(detail.body.timeline).toEqual(expect.arrayContaining([expect.objectContaining({
-        platformStaffId: reviewer!.id, id: invitation.requestId, mailTemplate: "invite:en:v1", mailDelivery: "captured",
+        platformStaffId: reviewer!.id, id: invitation.requestId, mailTemplate: "invite:en:v2", mailDelivery: "captured",
       })]));
     } finally {
       vi.unstubAllEnvs();
@@ -3834,11 +3952,11 @@ describe("Stage 2 persisted identities, onboarding and tenant boundaries", () =>
       expect(firstMail.filter(({ kind }) => kind === "cancelled")).toHaveLength(1);
       const confirmed = secondMail.find(({ kind }) => kind === "confirmed")!.payload;
       const cancellation = secondMail.find(({ kind }) => kind === "cancelled")!.payload;
-      expect(confirmed.subject).toContain("Appointment confirmed");
+      expect(confirmed.subject).toContain("is confirmed");
       expect(confirmed.text).toContain("Balance due in person at booking:");
       expect(confirmed.text).toContain("55.00");
-      expect(cancellation.subject).toContain("Appointment cancelled");
-      expect(cancellation.text).toMatch(/Cancellation fee:.*4\.00/);
+      expect(cancellation.subject).toContain("has been cancelled");
+      expect(cancellation.text).toMatch(/Estimated cancellation fee:.*4\.00/);
       expect(cancellation.text).toMatch(/Credit returned to your gift voucher:.*6\.00/);
       expect(cancellation.calendar).toContain("STATUS:CANCELLED");
       expect(cancellation.text).not.toContain("Balance due in person at booking");

@@ -1013,3 +1013,16 @@ Der Offline-Prüfbefehl akzeptierte vollständige synthetische Angaben und beans
 - Die Ersatzkarte wurde im echten Stripe-Sandbox-Checkout mit Test-Mastercard hinterlegt. Der Wiederholungseinzug ging über 49,99 Euro ein und verlängerte das Abo genau einmal. Der ursprüngliche PaymentIntent wurde storniert.
 - Genau eine ZUGFeRD-Rechnung erhielt die nächste freie Nummer TEST-ZF-0004102. Das eingebettete XML bestand EN 16931 und Factur-X. Der lokale Mail-Mitschnitt enthielt einen bytegleichen archivierten Anhang mit derselben Nummer. Wiederholte Job- und Abschlussaufrufe erzeugten keine weitere Zahlung.
 - Der Stripe-Testkunde, lokale Mitschnitt und temporäre Datenbank wurden bereinigt. Kein Live-Versand, keine echte Abbuchung und kein Render-Deployment.
+
+### PDF-Anhang bei externen Forderungen
+
+- Migration 0110 in isoliertem PostgreSQL geprüft. 121 automatisierte Tests bestanden. Unter anderem geprüft: gültiges PDF mit Unicode-Rechnungsreferenz, ungültige Datei, doppelte Referenz, Abrechnungsrolle, fehlende Anmeldung, Fremdbetrieb, Status nach Zahlung und bestehende Zahlungsampel. Erfassung ohne PDF bleibt für die Zahlungsampel möglich und erscheint nicht als Download in der Rechnungsliste.
+- In lokalem Chromium mit echten Clerk-Development-Sitzungen im Management Center eine synthetische PDF-Datei hochgeladen und im Betriebsdashboard unter Organisation → Abo-Rechnungen heruntergeladen. Die PDF-Bytes waren identisch. Lokale Testdatenbank bereinigt, Mailversand deaktiviert und kein Render-Deployment.
+
+### Firmenprüfung aus dem Vollantrag
+
+Migration 0111 und Tests mit synthetischen Daten in einem separaten lokalen PostgreSQL-17-Container. 121 Tests in neun Dateien bestanden. Typecheck, ESLint und `git diff --check` bestanden. Der Integrationstest bestätigte die gleichzeitige erste Prüfung bei ungesetztem Schlüssel, die Ablehnung eines abweichenden konfigurierten Schlüssels, die manuelle Prüfung bei fehlender Historie, die automatische Erkennung belegter alter Trials und Demo-Freigaben sowie den Schutz vor doppelter Vergabe. Die vorausgefüllte Oberfläche wurde typgeprüft. Ein separater Browserlauf fand nicht statt. Keine Render-Änderung.
+
+### Zweisprachige E-Mails für Termine und Betriebsanträge
+
+121 lokale Tests mit isoliertem PostgreSQL, Typecheck, ESLint und `git diff --check` bestanden. PostgreSQL-Integrationstests prüften deutsche und englische Antragseingänge mit gültigem Statuslink, Einladungslinks, die Freigabe mit Dashboard-Zugang bei offener Zahlung, Buchungsbestätigung, Stornierung und Kalenderdatei. Ein abgefangener Resend-Request bestätigte die Zustellung einer englischen Erinnerung zum Fälligkeitszeitpunkt. Tests bestätigten außerdem die Neuplanung nach Umbuchung und die Unterdrückung nach Abwahl oder Storno. Resend-Aufrufe wurden simuliert. Kein Live-Versand, kein Render-Deployment.
